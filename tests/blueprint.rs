@@ -235,3 +235,39 @@ fn pictures_of_boxes_know_what_is_see_through() {
     let list = pictures(&r.material, &r.controls, 1, &w.shows, 64, Live::default()).map_err(|_| "").unwrap();
     for p in list { assert_eq!(p.solid.is_some(), p.id == grate, "{}", p.id) }
 }
+
+#[test]
+fn boxes_keep_the_size_they_were_pulled_to() {
+    let mut b = starters().remove(0).2;
+    let plain = b.write(None).source;
+    let id = b.blocks.iter().find(|x| Board::has_picture(x)).unwrap().id;
+    let (before, top) = (b.size(id), b.top(b.block(id).unwrap()));
+    b.block_mut(id).unwrap().size = [430.0, 260.0];
+    // The part with the picture grows with it, everything below keeps its height.
+    assert_eq!(b.block(id).unwrap().pic(), 260.0);
+    assert_eq!(b.size(id), [430.0, before[1] - top + 260.0 + 14.0]);
+
+    let w = b.write(None);
+    let (read, changed) = Board::read(&w.source).unwrap();
+    assert!(read == b && !changed);
+    // The size changes nothing about the texture, and boxes that were left alone are written as before.
+    assert_eq!(text_of(&w.source), text_of(&plain));
+    b.block_mut(id).unwrap().size = [0.0; 2];
+    assert_eq!(b.write(None).source, plain);
+
+    // Copies are as large, and in order nothing lies on anything else.
+    for x in &mut b.blocks { x.size = [250.0 + 60.0 * (x.id % 5) as f32, 100.0 + 50.0 * (x.id % 3) as f32] }
+    let copy = b.double(&HashSet::from([id]));
+    let copy = *copy.iter().next().unwrap();
+    assert_eq!(b.block(copy).unwrap().size, b.block(id).unwrap().size);
+    b.add("note", [0.0; 2]);
+    b.tidy();
+    let place: Vec<_> = b.blocks.iter().map(|x| (x.at, b.size(x.id))).collect();
+    for (i, (p, s)) in place.iter().enumerate() {
+        for (q, t) in &place[..i] { assert!((0..2).any(|k| p[k] + s[k] <= q[k] || q[k] + t[k] <= p[k]), "{p:?} {s:?} {q:?} {t:?}") }
+    }
+    // Nonsense in a file does no harm.
+    let odd = w.source.replace("[430.0,260.0]", "[\"x\",-1e300]");
+    assert_ne!(odd, w.source);
+    assert_eq!(Board::read(&odd).unwrap().0.block(id).unwrap().size, [0.0; 2]);
+}

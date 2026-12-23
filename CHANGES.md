@@ -1,5 +1,16 @@
 # What is new
 
+## 1.5.0
+
+**The window is yours to arrange.**
+
+- Drag the strips between the library, the middle and the settings to make each part as large as you like. The strip above the save settings gives the preview more room.
+- **Blueprint:** drag the edge of a box to make it wider, or its corner to make its picture larger. Boxes beside it move aside.
+- **Blueprint:** the 3D preview can leave its place. Press the button with the two squares, then move it and make it any size.
+- The new **Layout** menu makes everything larger or smaller, from 80% to 175% (also with Ctrl and + or -), swaps the sides, and brings back the usual layout.
+- All of it is remembered.
+
+
 ## 1.4.0
 
 **Texture Maker now updates itself.** The window says when a new version is out, and one click gets it. Your own materials, favorites and settings stay. If you have 1.3.0, download this version once by hand: 1.3.0 cannot do it yet.

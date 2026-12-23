@@ -7,7 +7,7 @@ use egui::emath::TSTransform;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use texmaker::blueprint::{Block, Board, Edit, HEAD, In, KINDS, Kind, OUT, PIC, ROW, Type, WIDE, Written, kind};
+use texmaker::blueprint::{Block, Board, Edit, HEAD, In, KINDS, Kind, NARROWEST, OUT, PIC, ROW, Type, WIDE, WIDEST, Written, kind};
 use texmaker::materials::{self, Entry, Material, Values};
 
 /// A wire in the hand: the end that is fixed, and whether that is an output.
@@ -50,6 +50,8 @@ pub struct Desk {
     band: Option<Pos2>,
     /// The number that is being typed: box, value, text.
     typing: Option<(u32, String, String)>,
+    /// How far the mouse is from the edge that it pulls, how the box lay when that began, and where all of them began.
+    grip: (Vec2, Rect, Vec<(u32, Pos2)>),
 }
 
 /// What the page needs from the library.
@@ -89,7 +91,7 @@ impl Desk {
     pub fn new(board: Board, source: &str, around: Option<Values>) -> Desk {
         Desk {
             written: board.write(None), board, source: source.into(), around, changed: Change::No, fit: Fit::Open, pics: HashMap::new(), chosen: HashSet::new(), view: TSTransform::IDENTITY, area: Rect::ZERO,
-            order: vec![], pull: None, menu: None, band: None, typing: None,
+            order: vec![], pull: None, menu: None, band: None, typing: None, grip: (Vec2::ZERO, Rect::ZERO, vec![]),
         }
     }
 
@@ -153,7 +155,7 @@ impl Desk {
         let step = WIDE + 64.0;
         // The finished texture moves aside to make room.
         self.board.block_mut(end).unwrap().at = [at.x + step, at.y];
-        let low = self.board.blocks.iter().filter(|b| b.at[0] < at.x + WIDE && b.at[0] + WIDE > at.x - 2.0 * step && b.id != end).map(|b| self.rect(b).bottom()).fold(at.y, f32::max) + 30.0;
+        let low = self.board.blocks.iter().filter(|b| b.at[0] < at.x + WIDE && b.at[0] + b.wide() > at.x - 2.0 * step && b.id != end).map(|b| self.rect(b).bottom()).fold(at.y, f32::max) + 30.0;
         let layer = self.board.add("layer", at.into());
         let over = self.board.add_texture(name, controls, [at.x - step, low]);
         let low = low + self.board.size(over)[1] + 26.0;
@@ -178,7 +180,7 @@ impl Desk {
         let at = Vec2::from(self.board.block(end).unwrap().at);
         let step = WIDE + 64.0;
         self.board.block_mut(end).unwrap().at = [at.x + step, at.y];
-        let low = self.board.blocks.iter().filter(|b| b.at[0] < at.x + WIDE && b.at[0] + WIDE > at.x - step && b.id != end).map(|b| self.rect(b).bottom()).fold(at.y, f32::max) + 30.0;
+        let low = self.board.blocks.iter().filter(|b| b.at[0] < at.x + WIDE && b.at[0] + b.wide() > at.x - step && b.id != end).map(|b| self.rect(b).bottom()).fold(at.y, f32::max) + 30.0;
         let stick = self.board.add("stick", at.into());
         self.board.block_mut(stick).unwrap().set("places", serde_json::json!(""));
         let sticker = self.board.add_texture(name, controls, [at.x - step, low]);
@@ -196,7 +198,7 @@ impl Desk {
         let at = Pos2::from(b.at);
         if out {
             let k = b.kind().outs.iter().position(|o| o.name == name)?;
-            return Some(at + vec2(WIDE, HEAD + 4.0 + (k as f32 + 0.5) * OUT));
+            return Some(at + vec2(b.wide(), HEAD + 4.0 + (k as f32 + 0.5) * OUT));
         }
         let k = self.board.rows(b).0.iter().position(|i| i.name == name)?;
         Some(at + vec2(0.0, HEAD + self.board.top(b) + (k as f32 + 0.5) * ROW))
@@ -264,7 +266,7 @@ impl Desk {
         let mut back = inner.interact(seen, Id::unique("board"), Sense::click_and_drag());
         let mut buttons = egui::DragPanButtons::SECONDARY | egui::DragPanButtons::MIDDLE;
         if !shift && self.band.is_none() { buttons |= egui::DragPanButtons::PRIMARY }
-        egui::Scene::new().zoom_range(0.15..=1.6).scroll_zooms(true).drag_pan_buttons(buttons).register_pan_and_zoom(&inner, &mut back, &mut self.view);
+        egui::Scene::new().zoom_range(0.15..=2.5).scroll_zooms(true).drag_pan_buttons(buttons).register_pan_and_zoom(&inner, &mut back, &mut self.view);
         // Nobody gets lost: a part of the boxes always stays in view.
         if let Some(all) = self.board.blocks.iter().map(|b| self.rect(b)).reduce(|a, b| a.union(b)) {
             let (r, a) = (self.view * all, area.shrink2(area.size().min(vec2(200.0, 200.0)) / 2.0));
@@ -390,7 +392,7 @@ impl Desk {
             let k = ((at.y - b.at[1] - HEAD - 4.0) / OUT).floor();
             let under = if k >= 0.0 { outs.get(k as usize) } else { None };
             let fits = |o: &&texmaker::blueprint::Out| self.board.fits((id, o.name), (pull.end.0, &pull.end.1)).is_ok();
-            let Some(o) = under.filter(|_| at.x > b.at[0] + WIDE * 0.4).or_else(|| outs.iter().find(fits)).or(outs.first()) else { return acts.push(Act::Say(format!("{} gives nothing.", b.title()))) };
+            let Some(o) = under.filter(|_| at.x > b.at[0] + b.wide() * 0.4).or_else(|| outs.iter().find(fits)).or(outs.first()) else { return acts.push(Act::Say(format!("{} gives nothing.", b.title()))) };
             ((id, o.name.to_string()), pull.end)
         };
         self.connect(&from, &to, acts);
@@ -434,7 +436,10 @@ impl Desk {
             }
             if self.board.wires.iter().any(|w| w.from.0 == b.id || w.to.0 == b.id) && ui.button("Take off all wires").clicked() { self.board.wires.retain(|w| w.from.0 != b.id && w.to.0 != b.id); self.changed = Change::Look }
             if ui.button(if b.open == 0 { "Unfold" } else { "Fold up" }).clicked() { self.open(b, if b.open == 0 { 1 } else { 0 }) }
+            if b.size != [0.0; 2] && ui.button("Back to its usual size").clicked() { self.resize(b.id, [0.0; 2]) }
         });
+        let wide = b.wide();
+        let pulled = self.edges(ui, b, r, &title);
 
         // The card.
         let chosen = self.chosen.contains(&b.id);
@@ -442,7 +447,7 @@ impl Desk {
         p.rect_filled(r.translate(vec2(0.0, 3.0)).expand(1.0), 7.0, Color32::from_black_alpha(34));
         p.rect_filled(r, 6.0, if b.kind == "note" { FIELD } else { BODY });
         let (fill, on) = match (b.kind, b.kind().group) { ("result", _) => (INK, Color32::WHITE), (_, "Surfaces") => (DARK, Color32::WHITE), (_, "Patterns") => (MIDDLE, Color32::WHITE), (_, "Settings") => (FIELD, INK), _ => (LIGHT, INK) };
-        let top = Rect::from_min_size(r.min, vec2(WIDE, HEAD));
+        let top = Rect::from_min_size(r.min, vec2(wide, HEAD));
         p.rect_filled(top, egui::CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 }, fill);
         let name = p.layout(title.clone(), head(15.5), on, f32::INFINITY);
         p.with_clip_rect(Rect::from_min_max(top.min, top.max - vec2(30.0, 0.0)).intersect(ui.clip_rect())).galley(pos2(top.left() + 11.0, top.center().y - name.size().y / 2.0), name, on);
@@ -459,12 +464,19 @@ impl Desk {
         if fold.clicked() { self.open(b, if b.open == 0 { 1 } else { 0 }) }
         if hit.hovered() && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| top.contains(self.view.inverse() * p)) { hit.clone().on_hover_text_at_pointer(b.material().and_then(Result::ok).map_or(b.kind().about.to_string(), |m| m.program.about.clone())); }
 
+        // The corner that makes it larger.
+        if b.open > 0 {
+            let c = r.max - vec2(4.0, 4.0);
+            for k in [4.0, 8.0] { ui.painter().line_segment([c - vec2(k, 0.0), c - vec2(0.0, k)], Stroke::new(1.5, if pulled { INK } else if hit.hovered() || chosen { SOFT } else { LINE })); }
+        }
+        if pulled { ui.painter().rect_stroke(r, 6.0, Stroke::new(2.0, INK), StrokeKind::Outside); }
+
         if b.kind == "note" { if b.open > 0 { self.note(ui, b, r) } return }
 
         // What it gives, with a picture of it.
         if Board::has_picture(b) {
-            let pic = Rect::from_min_size(r.min + vec2(11.0, HEAD + 8.0), Vec2::splat(PIC));
-            if let Some((t, _)) = self.pics.get(&b.id) { crate::stick::squares(ui.painter(), pic, PIC / 8.0); egui::Image::from_texture(egui::load::SizedTexture::new(t.id(), pic.size())).corner_radius(3).paint_at(ui, pic) } else { ui.painter().rect_filled(pic, 3.0, LIGHT); }
+            let pic = Rect::from_min_size(r.min + vec2(11.0, HEAD + 8.0), Vec2::splat(b.pic()));
+            if let Some((t, _)) = self.pics.get(&b.id) { crate::stick::squares(ui.painter(), pic, pic.width() / 8.0); egui::Image::from_texture(egui::load::SizedTexture::new(t.id(), pic.size())).corner_radius(3).paint_at(ui, pic) } else { ui.painter().rect_filled(pic, 3.0, LIGHT); }
             ui.painter().rect_stroke(pic, 3.0, Stroke::new(1.0, Color32::from_black_alpha(70)), StrokeKind::Inside);
         }
         for o in &b.kind().outs {
@@ -477,7 +489,7 @@ impl Desk {
         // What goes in.
         let (rows, hidden) = self.board.rows(b);
         for (k, i) in rows.iter().enumerate() {
-            let row = Rect::from_min_size(pos2(r.left(), r.top() + HEAD + self.board.top(b) + k as f32 * ROW), vec2(WIDE, ROW));
+            let row = Rect::from_min_size(pos2(r.left(), r.top() + HEAD + self.board.top(b) + k as f32 * ROW), vec2(wide, ROW));
             let wire = self.board.wire_to(b.id, &i.name).cloned();
             self.row(ui, b, i, row, wire.is_some(), shelf, acts);
             if let Some(kind) = i.kind {
@@ -486,7 +498,7 @@ impl Desk {
             }
         }
         if hidden || b.open == 2 && b.ins().iter().any(|i| i.more) {
-            let row = Rect::from_min_size(pos2(r.left() + 11.0, r.bottom() - 6.0 - ROW), vec2(WIDE - 22.0, ROW));
+            let row = Rect::from_min_size(pos2(r.left() + 11.0, r.bottom() - 6.0 - ROW), vec2(wide - 22.0, ROW));
             if b.open == 1 {
                 let n = b.ins().len() - rows.len();
                 let more = ui.interact(row, id.with("more"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -501,16 +513,77 @@ impl Desk {
             }
         }
         if let Some(e) = wrong {
-            let text = ui.painter().layout(e, FontId::proportional(13.0), Color32::WHITE, WIDE - 20.0);
+            let text = ui.painter().layout(e, FontId::proportional(13.0), Color32::WHITE, wide - 20.0);
             let at = r.left_bottom() + vec2(0.0, 6.0);
-            ui.painter().rect_filled(Rect::from_min_size(at, vec2(WIDE, text.size().y + 12.0)), 4.0, BAD);
+            ui.painter().rect_filled(Rect::from_min_size(at, vec2(wide, text.size().y + 12.0)), 4.0, BAD);
             ui.painter().galley(at + vec2(10.0, 6.0), text, Color32::WHITE);
         }
     }
 
     fn open(&mut self, b: &Block, how: u8) { if let Some(b) = self.board.block_mut(b.id) { b.open = how; if self.changed == Change::No { self.changed = Change::Moved } } }
 
+    fn resize(&mut self, id: u32, size: [f32; 2]) {
+        let Some(b) = self.board.block_mut(id) else { return };
+        if b.size != size { b.size = size; if self.changed == Change::No { self.changed = Change::Moved } }
+    }
+
+    /// The right edge makes a box wider, the corner below also its picture larger. Says whether the mouse is there.
+    fn edges(&mut self, ui: &mut Ui, b: &Block, r: Rect, title: &str) -> bool {
+        let mut at_work = false;
+        let picture = Board::has_picture(b) || b.kind == "note" && b.open > 0;
+        for corner in [false, true] {
+            if corner && b.open == 0 { continue }
+            let zone = if corner { Rect::from_min_max(r.max - Vec2::splat(13.0), r.max + Vec2::splat(6.0)) } else { Rect::from_min_max(pos2(r.right() - 5.0, r.top() + HEAD), pos2(r.right() + 6.0, r.bottom())) };
+            if zone.height() < 1.0 { continue }
+            let hit = ui.interact(zone, Id::unique(("edge", b.id, corner)), Sense::click_and_drag()).on_hover_cursor(if corner { egui::CursorIcon::ResizeNwSe } else { egui::CursorIcon::ResizeHorizontal });
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, format!("{} of {title}", if corner { "Size" } else { "Width" })));
+            at_work |= hit.hovered() || hit.dragged();
+            if hit.double_clicked() { self.resize(b.id, [0.0; 2]); continue }
+            let Some(m) = hit.interact_pointer_pos() else { continue };
+            if hit.drag_started_by(egui::PointerButton::Primary) { let first = ui.input(|i| i.pointer.press_origin()).map_or(m, |p| self.view.inverse() * p); self.grip = (r.max - first, r, self.board.blocks.iter().filter(|x| x.id != b.id).map(|x| (x.id, x.at.into())).collect()) }
+            if hit.dragged_by(egui::PointerButton::Primary) {
+                let to = m + self.grip.0 - r.min;
+                let w = to.x.clamp(NARROWEST, WIDEST).round();
+                // What is not picture or text keeps its height.
+                let rest = r.height() - if b.kind == "note" { b.text_height() } else { b.pic() };
+                let h = if corner && picture { (to.y - rest).clamp(if b.kind == "note" { ROW } else { PIC / 2.0 }, WIDEST).round() } else { b.size[1] };
+                // Beside the names there is a little room to spare, that is not yet a larger picture.
+                let h = if corner && b.kind != "note" && h > PIC && h + 14.0 < b.kind().outs.len() as f32 * OUT + 9.0 { PIC } else { h };
+                // Pulled down only, a picture still needs its room to the side.
+
+                let w = if corner && b.kind != "note" && picture { w.max((h + WIDE - PIC).min(WIDEST)) } else { w };
+                self.resize(b.id, [w, h]);
+                self.make_room(b.id);
+            }
+        }
+        at_work
+    }
+
+    /// What lies to the right of a box that grows moves on, and so does what lies below it. It comes
+    /// back as far as it was if the box shrinks again before the mouse lets go.
+    fn make_room(&mut self, id: u32) {
+        let Some(new) = self.board.block(id).map(|b| self.rect(b)) else { return };
+        let (_, old, starts) = &self.grip;
+        let rects: Vec<(u32, Rect)> = starts.iter().filter_map(|(x, at)| Some((*x, Rect::from_min_size(*at, self.board.block(*x).map(|b| self.rect(b).size())?)))).collect();
+        let need = |gap: f32, from: f32, to: f32| (to + gap.clamp(0.0, 40.0) - from - gap).max(0.0);
+        let right = rects.iter().filter(|(_, r)| r.left() >= old.right() && r.top() < new.bottom() && r.bottom() > new.top()).map(|(_, r)| need(r.left() - old.right(), old.right(), new.right())).fold(0.0, f32::max);
+        let below = rects.iter().filter(|(_, r)| r.top() >= old.bottom() && r.left() < new.right() && r.right() > new.left() && r.left() < old.right()).map(|(_, r)| need(r.top() - old.bottom(), old.bottom(), new.bottom())).fold(0.0, f32::max);
+        for (x, r) in rects {
+            let mut at = r.min;
+            if r.left() >= old.right() { at.x += right } else if r.top() >= old.bottom() && r.right() > new.left() { at.y += below }
+            if let Some(b) = self.board.block_mut(x) { b.at = at.round().into() }
+        }
+    }
+
+
+    /// How many pixels the pictures in the boxes need.
+    pub fn pixels(&self) -> usize {
+        let most = self.board.blocks.iter().filter(|b| Board::has_picture(b)).map(Block::pic).fold(0.0, f32::max);
+        if most > 300.0 { 512 } else if most > 140.0 { 256 } else { 128 }
+    }
+
     fn note(&mut self, ui: &mut Ui, b: &Block, r: Rect) {
+
         let mut text = b.values.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
         let inside = Rect::from_min_max(r.min + vec2(8.0, HEAD + 4.0), r.max - vec2(8.0, 6.0));
         ui.scope_builder(UiBuilder::new().max_rect(inside).id_salt(("note", b.id)), |ui| {
@@ -809,7 +882,41 @@ mod tests {
         assert_eq!([shown(0.35, true, 0.0), shown(0.006, true, 0.0), shown(0.0015, true, 0.0), shown(12.0, false, 1.0), shown(-0.5, true, 0.0), shown(1.0, false, 0.0)], ["35%", "0.6%", "0.15%", "12", "-50%", "1"].map(String::from));
     }
 
+    /// Pulling a corner makes the box larger, its neighbour moves aside and comes back again.
+    #[test]
+    fn a_box_can_be_pulled_larger() {
+        use egui::{Event, Modifiers, PointerButton};
+        let ctx = egui::Context::default();
+        dress(&ctx);
+        let list: Vec<Arc<Material>> = materials::built_in().to_vec();
+        let mut desk = Desk::new(Board::around("cobblestone", &Values::new()), "", None);
+        let id = desk.board.blocks.iter().find(|b| b.kind == "library").unwrap().id;
+        let end = desk.board.blocks.iter().find(|b| b.kind == "result").unwrap().id;
+        let frame = |desk: &mut Desk, events: Vec<Event>| {
+
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 900.0))), events, ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| { desk.show(ui, &Shelf { list: &list, picture: &|_, _| None, tint: INK }); });
+        };
+        frame(&mut desk, vec![]);
+        let (old, next) = (desk.rect(desk.board.block(id).unwrap()), desk.rect(desk.board.block(end).unwrap()));
+        let press = |at: Pos2, pressed: bool| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let from = desk.view * (old.max - vec2(3.0, 3.0));
+        for e in [Event::PointerMoved(from), Event::PointerMoved(from), press(from, true)] { frame(&mut desk, vec![e]) }
+        let k = desk.view.scaling;
+        for by in [vec2(20.0, 20.0), vec2(150.0, 90.0), vec2(200.0, 160.0)] { frame(&mut desk, vec![Event::PointerMoved(from + by * k)]) }
+        let new = desk.rect(desk.board.block(id).unwrap());
+        assert!((new.size() - old.size() - vec2(200.0, 160.0)).length() < 3.0, "{old:?} {new:?}");
+        assert!(desk.rect(desk.board.block(end).unwrap()).left() >= new.right() + 30.0);
+        assert_eq!((desk.changed == Change::Moved, desk.changed == Change::Look, desk.pixels()), (true, false, 256));
+
+        for by in [vec2(80.0, 60.0), vec2(1.0, 0.0)] { frame(&mut desk, vec![Event::PointerMoved(from + by * k)]) }
+        assert_eq!(desk.rect(desk.board.block(end).unwrap()), next);
+        frame(&mut desk, vec![press(from, false)]);
+        assert!((desk.rect(desk.board.block(id).unwrap()).size() - old.size()).length() < 3.0);
+    }
+
     /// Random clicks, drags and keys on boards with every kind of box: nothing may panic, and what
+
     /// comes out must always be a material that can be drawn.
     #[test]
     fn rough_handling_never_breaks_a_board() {

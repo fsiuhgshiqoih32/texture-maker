@@ -11,6 +11,7 @@ pub const FIELD: Color32 = Color32::from_rgb(0xe9, 0xe9, 0xe8);
 pub const INK: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x1b);
 pub const SOFT: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x48);
 pub const LINE: Color32 = Color32::from_rgb(0xad, 0xad, 0xab);
+pub const STRIP: Color32 = Color32::from_rgb(0xbf, 0xbf, 0xbd);
 pub const BAD: Color32 = Color32::from_rgb(0x7d, 0x1f, 0x16);
 
 pub fn head(size: f32) -> FontId { FontId::new(size, FontFamily::Name("head".into())) }

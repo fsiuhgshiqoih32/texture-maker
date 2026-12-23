@@ -46,7 +46,7 @@ pub enum For {
 }
 
 /// A blueprint whose boxes want pictures.
-type Boxes = (Recipe, Vec<(u32, Show)>);
+type Boxes = (Recipe, Vec<(u32, Show)>, usize);
 
 /// How the texture is to be shown.
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -101,9 +101,9 @@ impl Work {
                 let memory = Memory::new(160 << 20);
                 while let Ok(mut b) = wanted.recv() {
                     while let Ok(newer) = wanted.try_recv() { b = newer }
-                    let (r, shows) = b;
+                    let (r, shows, side) = b;
                     let live = Live { memory: Some(&memory), stop: None };
-                    if let Ok(list) = safely(|| blueprint::pictures(&r.material, &r.controls, r.seed, &shows, 128, live).map_err(|_| String::new())) { tell(News::Boxes(list)) }
+                    if let Ok(list) = safely(|| blueprint::pictures(&r.material, &r.controls, r.seed, &shows, side, live).map_err(|_| String::new())) { tell(News::Boxes(list)) }
                 }
             });
         }
@@ -126,7 +126,8 @@ impl Work {
         self.number
     }
 
-    pub fn boxes(&self, recipe: Recipe, shows: Vec<(u32, Show)>) { let _ = self.boxes.send((recipe, shows)); }
+    pub fn boxes(&self, recipe: Recipe, shows: Vec<(u32, Show)>, side: usize) { let _ = self.boxes.send((recipe, shows, side)); }
+
 
     pub fn thumb(&self, m: &Arc<Material>) { let _ = self.thumbs.send(m.clone()); }
 

@@ -394,6 +394,8 @@ pub struct Block {
     pub values: Values,
     /// 0 is only the title, 1 the usual, 2 everything.
     pub open: u8,
+    /// How wide it was pulled, and how high its picture or its text. 0 is as it comes.
+    pub size: [f32; 2],
 }
 
 /// An end of a wire: a box and the name of a socket.
@@ -484,6 +486,14 @@ const RESERVED: [&str; 24] = ["if", "else", "for", "in", "fn", "return", "out", 
 impl Block {
     pub fn kind(&self) -> &'static Kind { kind(self.kind).unwrap() }
 
+    pub fn wide(&self) -> f32 { if self.size[0] > 0.0 { self.size[0].clamp(NARROWEST, WIDEST) } else { WIDE } }
+
+    /// The side of its picture. The names of what it gives need their room beside it.
+    pub fn pic(&self) -> f32 { (if self.size[1] > 0.0 { self.size[1].max(PIC / 2.0) } else { PIC }).min(self.wide() - (WIDE - PIC)) }
+
+    /// How high the text of a note is.
+    pub fn text_height(&self) -> f32 { if self.size[1] > 0.0 { self.size[1].clamp(ROW, WIDEST) } else { 3.0 * ROW } }
+
     /// The library texture that this box shows.
     pub fn material(&self) -> Option<Result<Arc<Material>, String>> {
         (self.kind == "library").then(|| find(self.values.get("material").and_then(Value::as_str).unwrap_or_default()).map_err(|e| e.split(" Available: ").next().unwrap_or_default().trim_end().to_string()))
@@ -552,7 +562,7 @@ impl Board {
 
     pub fn add(&mut self, kind: &'static str, at: [f32; 2]) -> u32 {
         let id = self.blocks.iter().map(|b| b.id).max().unwrap_or(0) + 1;
-        self.blocks.push(Block { id, kind, at, values: Map::new(), open: 1 });
+        self.blocks.push(Block { id, kind, at, values: Map::new(), open: 1, size: [0.0; 2] });
         id
     }
 
@@ -599,7 +609,7 @@ impl Board {
         for b in part.blocks.iter().filter(|b| b.kind != "result") {
             let id = self.add(b.kind, [b.at[0] + by[0], b.at[1] + by[1]]);
             let n = self.block_mut(id).unwrap();
-            (n.values, n.open) = (b.values.clone(), b.open);
+            (n.values, n.open, n.size) = (b.values.clone(), b.open, b.size);
             new.insert(b.id, id);
         }
         for w in &part.wires {
@@ -732,6 +742,7 @@ impl Board {
         const GAP: [f32; 2] = [64.0, 26.0];
         let mut lowest = 0f32;
         let mut tops: HashMap<u32, f32> = HashMap::new();
+        let mut left = WIDE + GAP[0]; // where the column to the right begins
         for c in 0..=last {
             let mut list: Vec<(f32, u32)> = self.order().into_iter().filter(|id| column[id] == c && !apart.contains(id)).map(|id| {
                 // Level with the boxes it goes into, so that the main line runs along the top.
@@ -743,17 +754,20 @@ impl Board {
                 (if to.is_empty() { 0.0 } else { to.iter().sum::<f32>() / to.len() as f32 }, id)
             }).collect();
             list.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // The widest box says how wide the column is, and they all end at the same line.
+            let right = left - GAP[0];
+            left = right - list.iter().map(|x| self.size(x.1)[0]).fold(0.0, f32::max);
             let mut free = f32::MIN;
             for (want, id) in list {
                 let y = want.max(free).round();
-                self.block_mut(id).unwrap().at = [-(c as f32) * (WIDE + GAP[0]), y];
+                self.block_mut(id).unwrap().at = [right - self.size(id)[0], y];
                 tops.insert(id, y);
                 free = y + self.size(id)[1] + GAP[1];
                 lowest = lowest.max(free);
             }
         }
-        let mut x = 0.0;
-        for id in apart { self.block_mut(id).unwrap().at = [-x, lowest + 40.0]; x += WIDE + 30.0 }
+        let mut x = WIDE;
+        for id in apart { x -= self.size(id)[0]; self.block_mut(id).unwrap().at = [x, lowest + 40.0]; x -= 30.0 }
     }
 
     /// The inputs that a box shows, and whether there is a line below them that opens it wide.
@@ -770,14 +784,14 @@ impl Board {
     /// How high the part with the picture and the outputs is.
     pub fn top(&self, b: &Block) -> f32 {
         let outs = if b.kind().outs.is_empty() { 6.0 } else { b.kind().outs.len() as f32 * OUT + 8.0 };
-        if Board::has_picture(b) { outs.max(PIC + 14.0) } else { outs }
+        if Board::has_picture(b) { outs.max(b.pic() + 14.0) } else { outs }
     }
 
     pub fn size(&self, id: u32) -> [f32; 2] {
         let Some(b) = self.block(id) else { return [WIDE, 0.0] };
-        if b.kind == "note" { return [WIDE, if b.open == 0 { HEAD } else { HEAD + 3.0 * ROW }] }
+        if b.kind == "note" { return [b.wide(), if b.open == 0 { HEAD } else { HEAD + b.text_height() }] }
         let (rows, more) = self.rows(b);
-        [WIDE, HEAD + self.top(b) + (rows.len() + more as usize) as f32 * ROW + 8.0]
+        [b.wide(), HEAD + self.top(b) + (rows.len() + more as usize) as f32 * ROW + 8.0]
     }
 
     // --------------------------------------------------------- to code and back
@@ -831,7 +845,11 @@ impl Board {
         for (k, (id, line)) in w.code.iter().enumerate() { lines.push((first + k, *id)); text += line; text.push('\n') }
         let board = json!({
             "v": 1, "code": mark_of(&text),
-            "boxes": self.blocks.iter().map(|b| json!([b.id, b.kind, b.at[0].round(), b.at[1].round(), b.open, b.values])).collect::<Vec<_>>(),
+            "boxes": self.blocks.iter().map(|b| {
+                let mut x = vec![json!(b.id), json!(b.kind), json!(b.at[0].round()), json!(b.at[1].round()), json!(b.open), json!(b.values)];
+                if b.size != [0.0; 2] { x.push(json!(b.size.map(f32::round))) }
+                x
+            }).collect::<Vec<_>>(),
             "wires": self.wires.iter().map(|w| json!([w.from.0, w.from.1, w.to.0, w.to.1])).collect::<Vec<_>>(),
         });
         Written { source: format!("{text}{MARK}{board}\n"), lines, shows: w.shows, controls, wrong: w.wrong }
@@ -841,7 +859,8 @@ impl Board {
         let mut b = Board::default();
         for x in v.get("boxes")?.as_array()? {
             let kind = kind(x.get(1)?.as_str()?)?.name;
-            b.blocks.push(Block { id: x.get(0)?.as_u64()? as u32, kind, at: [x.get(2)?.as_f64()? as f32, x.get(3)?.as_f64()? as f32], open: x.get(4)?.as_u64()?.min(2) as u8, values: x.get(5)?.as_object()?.clone() });
+            b.blocks.push(Block { id: x.get(0)?.as_u64()? as u32, kind, at: [x.get(2)?.as_f64()? as f32, x.get(3)?.as_f64()? as f32], open: x.get(4)?.as_u64()?.min(2) as u8, values: x.get(5)?.as_object()?.clone(),
+                size: [0, 1].map(|k| x.get(6).and_then(|s| s.get(k)).and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, WIDEST as f64) as f32) });
         }
         let ids: HashSet<u32> = b.blocks.iter().map(|b| b.id).collect();
         if ids.len() != b.blocks.len() || b.blocks.iter().filter(|b| b.kind == "result").count() != 1 { return None }
@@ -880,6 +899,9 @@ impl Board {
 
 /// Sizes of a box, shared by the window and `tidy`.
 pub const WIDE: f32 = 232.0;
+pub const NARROWEST: f32 = 190.0;
+pub const WIDEST: f32 = 900.0;
+
 pub const HEAD: f32 = 30.0;
 pub const ROW: f32 = 27.0;
 pub const OUT: f32 = 22.0;

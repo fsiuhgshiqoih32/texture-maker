@@ -8,6 +8,8 @@ mod drive;
 mod fresh;
 mod paint;
 mod parts;
+mod room;
+
 mod shaders;
 mod stick;
 mod store;

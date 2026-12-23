@@ -5,6 +5,7 @@ use crate::boxes::{Act, Change, Desk, Fit, Shelf};
 use crate::paint::{Brush, Did, Easel, Scene, THINNEST, WIDEST};
 use crate::stick::{self, Hand, Sticker};
 use crate::parts::*;
+use crate::room::{self, Pulled, Room};
 use crate::view::{FLOOR, LIGHTS, SHAPES, SHOW, Shot, View, YOURS};
 use crate::work::{For, News, PAGE, Way, Work, folder_state};
 use crate::store;
@@ -77,9 +78,14 @@ pub struct App {
     found: Option<(String, Vec<Entry>)>,
     /// Which look the settings come from; 0 is the material as it comes.
     look: usize,
-    /// The group in view, and how wide the library is.
+    /// The group in view.
     group: String,
-    shelf: f32,
+    room: Room,
+    zoomed: bool,
+    /// How high everything above the save button wants to be.
+    needs: f32,
+    /// How many pixels the pictures in the boxes have.
+    fine: usize,
 
     page: Page,
     /// The boxes and wires on the Blueprint page.
@@ -163,8 +169,6 @@ impl Hands {
 #[derive(Clone, Copy, PartialEq)]
 enum How { Lay, Paint, Stick }
 
-/// The library is at least this wide: three pictures side by side.
-const SHELF: f32 = 292.0;
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, was: Map<String, Value>) -> Result<App, String> {
@@ -184,7 +188,8 @@ impl App {
             sent: None, way: Way::default(), stuck: 1.0, shown: (0, 0), history: vec![], future: vec![], step_open: false,
             kept: was.get("kept").and_then(Value::as_object).into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_object()?.clone()))).collect(),
             touched: None,
-            list: vec![], broken: vec![], folder_seen: HashMap::new(), folder_look: Instant::now(), pages: HashMap::new(), thumbs: HashMap::new(), photo: None, search: String::new(), found: None, look: 0, group: String::new(), shelf: (number("shelf", 380.0) as f32).clamp(SHELF, 700.0),
+            list: vec![], broken: vec![], folder_seen: HashMap::new(), folder_look: Instant::now(), pages: HashMap::new(), thumbs: HashMap::new(), photo: None, search: String::new(), found: None, look: 0, group: String::new(), room: Room::read(&was), zoomed: false, needs: 250.0,
+ fine: 128,
             page: if was.get("page").and_then(Value::as_str) == Some("blueprint") { Page::Blueprint } else { Page::Settings },
             model: None, model_file: None, wrap: was.get("wrap").and_then(Value::as_bool).unwrap_or(false), desk: None, easel: None, hand: Hand::default(), brush: { let b = |k: usize, or: f64| was.get("brush").and_then(|b| b.get(k)).and_then(Value::as_f64).unwrap_or(or); let d = Brush::default(); Brush { size: b(0, d.size).clamp(THINNEST, WIDEST), soft: b(1, d.soft).clamp(0.0, 1.0), power: b(2, d.power).clamp(0.05, 1.0) } }, beside: was.get("beside").and_then(Value::as_bool).unwrap_or(true),
             drafts: was.get("drafts").and_then(Value::as_array).into_iter().flatten().filter_map(|d| Some((d.get(0)?.as_str()?.to_string(), d.get(1)?.as_str()?.to_string()))).filter(|d| has_board(&d.1)).take(DRAFTS).collect(),
@@ -326,7 +331,7 @@ impl App {
         let Some(d) = &self.desk else { return };
         let Ok(m) = Material::new("board", &d.written.source) else { return };
         let Ok(controls) = m.resolve(&d.written.controls) else { return };
-        self.work.boxes(Recipe { material: Arc::new(m), controls, seed: self.rec.seed, relief: 1.0, tiles: 1 }, d.written.shows.clone());
+        self.work.boxes(Recipe { material: Arc::new(m), controls, seed: self.rec.seed, relief: 1.0, tiles: 1 }, d.written.shows.clone(), self.fine);
     }
 
     /// What was changed on the boxes becomes the material on the table.
@@ -451,11 +456,12 @@ impl App {
             if let Some(m) = own { self.choose(&m, 0) }
             if ui.add_enabled(ready, egui::Button::new("Tidy up")).on_hover_text("Puts the boxes in order").clicked() && let Some(d) = &mut self.desk { d.tidy() }
             if ui.add_enabled(ready, egui::Button::new("Show all")).on_hover_text("Key F").clicked() && let Some(d) = &mut self.desk { d.fit = Fit::All }
+            self.layout_menu(ui, false);
         }));
         if self.desk.is_some() {
             egui::Panel::bottom("hint").show_separator_line(false).frame(Frame::new().fill(PAPER).inner_margin(Margin::symmetric(14, 6))).show(ui, |ui| {
                 let empty = self.desk.as_ref().is_some_and(|d| d.board.blocks.len() < 2);
-                let text = if empty { "Click a texture on the left to begin with it, or right-click here for a box of your own." } else { "Drag from one dot to another to connect them. Right-click for a new box. The wheel zooms, Del removes a box." };
+                let text = if empty { "Click a texture on the left to begin with it, or right-click here for a box of your own." } else { "Drag from dot to dot to connect. Drag the edge or corner of a box to resize it. Right-click for a new box, Del removes one." };
                 ui.add(egui::Label::new(RichText::new(text).small().color(SOFT)).truncate());
             });
         }
@@ -464,7 +470,10 @@ impl App {
         let Some(mut d) = self.desk.take() else { return self.no_boxes(ui) };
         let acts = egui::CentralPanel::no_frame().show(ui, |ui| d.show(ui, &Shelf { list: &shelf_list, picture: &|m, k| self.picture(m, k), tint })).inner;
         let ready = d.changed == Change::Look || d.changed == Change::Moved && !ui.input(|i| i.pointer.any_down());
+        // A box that was pulled large needs a sharper picture.
+        let fine = d.pixels();
         self.desk = Some(d);
+        if fine != self.fine && !ui.input(|i| i.pointer.any_down()) { self.fine = fine; if !ready { self.ask_pictures() } }
         for a in acts { match a { Act::Say(text) => self.say(text, true), Act::Pick(id) => self.work.pick(For::Box(id)), Act::Paint(id) => self.easel = self.desk.as_ref().and_then(|d| Hands::of(d, id)) } }
         if ready { self.from_desk() }
     }
@@ -757,7 +766,7 @@ impl App {
         json!({
             "window": self.window.0, "maximized": self.window.1, "light": LIGHTS[self.shot.light].name, "shape": SHAPES[self.shot.shape], "tiles": self.shot.tiles, "spin": self.spin,
             "page": if self.page == Page::Blueprint { "blueprint" } else { "settings" }, "beside": self.beside, "model": self.model_file, "wrap": self.wrap, "brush": [self.brush.size, self.brush.soft, self.brush.power], "drafts": self.drafts,
-            "updates": self.fresh.alone, "shelf": self.shelf, "stars": self.stars, "size": self.size, "engine": ENGINES[self.engine].0, "out": self.out, "rec": rec, "kept": self.kept,
+            "updates": self.fresh.alone, "room": self.room.json(), "stars": self.stars, "size": self.size, "engine": ENGINES[self.engine].0, "out": self.out, "rec": rec, "kept": self.kept,
         }).as_object().unwrap().clone()
     }
 
@@ -834,11 +843,11 @@ impl App {
                 let now = self.fresh.now();
                 let text = match &now { Now::Looking => "Looking for a new version".into(), Now::Newest => format!("Version {VERSION}, the newest"), _ => format!("Version {VERSION}") };
                 ui.label(RichText::new(text).small().color(SOFT));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.menu_button(RichText::new("Updates").small(), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| { ui.menu_button(RichText::new("Updates").small(), |ui| {
                     ui.set_width(250.0);
                     if ui.add_enabled(!matches!(now, Now::Looking | Now::Getting(_) | Now::Ready(_)), egui::Button::new("Look for a new version")).clicked() { self.fresh.look(true); ui.close() }
                     if ui.checkbox(&mut self.fresh.alone, "Look every time it opens").on_hover_text("Asks GitHub for the number of the newest version. Nothing about you or your textures is sent.").changed() { self.store_at = Some(Instant::now()) }
-                }));
+                }); self.layout_menu(ui, true) });
             });
         });
 
@@ -1030,7 +1039,7 @@ impl App {
         let title = if is_photo(&self.rec.material) { "Your picture".into() } else { nice(&self.rec.material.name) };
         // Beside the title is not always room for the tools: then they become smaller and go below it.
         let small = self.page == Page::Blueprint;
-        let narrow = all.width() < 690.0;
+        let narrow = all.width() < 680.0;
         let tools = if narrow { all.width() - 40.0 } else { 392.0 };
         let room = if narrow { all.width() - 40.0 } else { all.width() - tools - 70.0 };
         let p = ui.painter();
@@ -1056,8 +1065,11 @@ impl App {
             let was = [self.shot.shape, self.shot.light, self.shot.show];
             let mut now = was;
             if narrow {
-                ui.horizontal(|ui| for (k, (name, list)) in lists.iter().enumerate() {
-                    egui::ComboBox::from_id_salt(name).width(92.0).show_index(ui, &mut now[k], list.len(), |i| list[i].clone());
+                let docked = small && !self.room.loose;
+                let each = ((tools - 12.0 - if docked { 38.0 } else { 0.0 }) / 3.0).clamp(60.0, 92.0);
+                ui.horizontal(|ui| {
+                    for (k, (name, list)) in lists.iter().enumerate() { egui::ComboBox::from_id_salt(name).width(each).show_index(ui, &mut now[k], list.len(), |i| list[i].clone()); }
+                    if docked && room::out_button(ui).clicked() { self.room.loose = true }
                 });
             } else {
                 for (k, (name, list)) in lists.iter().enumerate() { if let Some(x) = strip(ui, name, list, was[k], None) { now[k] = x } }
@@ -1123,7 +1135,10 @@ impl App {
     // ---------------------------------------------------------------- the settings
 
     fn settings(&mut self, ui: &mut Ui) {
-        egui::Panel::bottom("save").frame(Frame::new().fill(TRAY).inner_margin(Margin::symmetric(20, 16))).show(ui, |ui| self.save_tray(ui));
+        let span = ui.available_width();
+        // With the preview elsewhere, there is nothing between the buttons above and those for saving.
+        let loose = self.page == Page::Blueprint && self.room.loose;
+        if !loose { self.saving_part(ui, span) }
         egui::Panel::top("edit").frame(Frame::new().inner_margin(Margin::symmetric(20, 14))).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let w = (ui.available_width() - 12.0) / 3.0;
@@ -1148,12 +1163,38 @@ impl App {
         if self.page == Page::Code { return self.code_page(ui) }
         if self.page == Page::Blueprint {
             if !self.in_library() && self.desk.is_some() { egui::Panel::top("own").show_separator_line(false).frame(Frame::new().inner_margin(Margin { left: 20, right: 20, top: 12, bottom: 12 })).show(ui, |ui| self.library_button(ui)); }
-            egui::CentralPanel::no_frame().show(ui, |ui| self.studio(ui));
+            if loose {
+                egui::CentralPanel::no_frame().frame(Frame::new().fill(TRAY)).show(ui, |ui| egui::ScrollArea::vertical().id_salt("all of saving").auto_shrink(false).show(ui, |ui| {
+                    Frame::new().inner_margin(Margin::symmetric(20, 16)).show(ui, |ui| { ui.set_width(span - 40.0); self.save_tray(ui); self.save_foot(ui) });
+                }));
+            } else { egui::CentralPanel::no_frame().show(ui, |ui| self.studio(ui)); }
             return;
         }
         egui::ScrollArea::vertical().id_salt(&self.rec.material.name).auto_shrink(false).show(ui, |ui| {
-            Frame::new().inner_margin(Margin { left: 20, right: 8, top: 14, bottom: 20 }).show(ui, |ui| { ui.set_width(300.0); self.controls(ui) });
+            Frame::new().inner_margin(Margin { left: 20, right: 8, top: 14, bottom: 20 }).show(ui, |ui| { ui.set_width(span - 40.0); self.controls(ui) });
         });
+    }
+
+    /// What is saved and how. The part above the button can be pulled lower, for a larger preview.
+    fn saving_part(&mut self, ui: &mut Ui, wide: f32) {
+        let show_foot = Frame::new().fill(TRAY).inner_margin(Margin { left: 20, right: 20, top: 8, bottom: 16 });
+        egui::Panel::bottom("save").show_separator_line(false).frame(show_foot).show(ui, |ui| self.save_foot(ui));
+        let edge = ui.available_rect_before_wrap().bottom();
+        let most = self.needs.min((ui.available_height() - 280.0).max(80.0));
+        let high = self.room.tray.unwrap_or(f32::MAX).min(most).round();
+        if high >= 1.0 {
+            egui::Panel::bottom("how to save").exact_size(high).resizable(false).show_separator_line(false).frame(Frame::new().fill(TRAY)).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("saving").min_scrolled_height(0.0).auto_shrink(false).show(ui, |ui| {
+                    self.needs = Frame::new().inner_margin(Margin { left: 20, right: 20, top: 14, bottom: 0 }).show(ui, |ui| { ui.set_width(wide - 40.0); self.save_tray(ui) }).response.rect.height().ceil();
+                });
+            });
+        }
+        match room::strip_panel(egui::Panel::bottom("saving edge")).show(ui, |ui| room::pull(ui, "saving", "the part for saving", false, edge, high)).inner {
+            Pulled::To(x) => self.room.tray = if x > self.needs - 3.0 { None } else if x < 36.0 { Some(0.0) } else { Some(x.min(most)) },
+
+            Pulled::Back => self.room.tray = None,
+            Pulled::No => {}
+        }
     }
 
     fn controls(&mut self, ui: &mut Ui) {
@@ -1349,6 +1390,11 @@ impl App {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(RichText::new(format!("Folder: {}", self.out.display())).small().color(SOFT)).truncate()).on_hover_text(self.out.to_string_lossy()));
             });
         });
+    }
+
+    /// The button that saves, and what came of it.
+    fn save_foot(&mut self, ui: &mut Ui) {
+        let full = ui.available_width();
         // Above the button, so that the button never moves away from under the mouse.
         match &self.saving {
             Saving::Done(folder, name, size) => {
@@ -1478,9 +1524,83 @@ fn turn_hue(hex: &str, degrees: f64) -> String {
     format!("#{:02x}{:02x}{:02x}", out[0], out[1], out[2])
 }
 
+impl App {
+    /// The library, the middle and the settings, with a strip between them that can be pulled.
+    fn divide(&mut self, ui: &mut Ui, boxes: bool) {
+        let before = self.room.clone();
+        let (page, all) = (self.page as usize, ui.available_width());
+        let with = !boxes || self.beside && self.easel.is_none();
+        let [shelf, right] = self.room.sides(all, page, with);
+        let swap = self.room.swap;
+        let side = |name: &'static str, left: bool| if left != swap { egui::Panel::left(name) } else { egui::Panel::right(name) };
+        let edge = |r: Rect, left: bool| if left != swap { r.left() } else { r.right() };
+        if with {
+            let r = side(if boxes { "library beside" } else { "library" }, true).exact_size(shelf).resizable(false).show_separator_line(false).frame(Frame::new().fill(PAPER)).show(ui, |ui| self.library(ui)).response.rect;
+            let k = boxes as usize;
+            match room::strip_panel(side("library edge", true)).show(ui, |ui| room::pull(ui, "library", "the library", true, edge(r, true), shelf)).inner {
+                Pulled::To(x) => { self.room.shelf[k] = x; self.room.shelf[k] = self.room.sides(all, page, with)[0] }
+                Pulled::Back => self.room.shelf[k] = Room::default().shelf[k],
+                Pulled::No => {}
+            }
+        }
+        let r = side("settings", false).exact_size(right).resizable(false).show_separator_line(false).frame(Frame::new().fill(PAPER)).show(ui, |ui| self.settings(ui)).response.rect;
+        match room::strip_panel(side("settings edge", false)).show(ui, |ui| room::pull(ui, "settings", "the settings", true, edge(r, false), right)).inner {
+            Pulled::To(x) => { self.room.right[page] = x; self.room.right[page] = self.room.sides(all, page, with)[1] }
+            Pulled::Back => self.room.right[page] = Room::default().right[page],
+            Pulled::No => {}
+        }
+        let middle = egui::CentralPanel::no_frame().show(ui, |ui| if boxes { self.blueprint(ui) } else { self.studio(ui) }).response.rect;
+        if boxes && self.room.loose { self.loose_preview(ui.ctx(), middle) }
+        if self.room != before { self.store_at.get_or_insert_with(|| Instant::now() + Duration::from_secs(3)); }
+    }
+
+    /// The preview in a window of its own, over the boxes.
+    fn loose_preview(&mut self, ctx: &egui::Context, middle: Rect) {
+        let [x, y, w, h] = self.room.at;
+        let at = if w > 50.0 { Rect::from_min_size(pos2(x, y), vec2(w, h)) } else { room::first_place(middle) };
+        let mut open = true;
+        let shown = egui::Window::new("Preview").id(egui::Id::unique("loose preview")).open(&mut open).collapsible(false).resizable(true).default_rect(at).min_size([240.0, 180.0]).constrain_to(middle)
+            .frame(Frame::window(&ctx.global_style()).inner_margin(0)).show(ctx, |ui| {
+                let r = ui.available_rect_before_wrap();
+                ui.allocate_rect(r, Sense::hover());
+                ui.scope_builder(UiBuilder::new().max_rect(r), |ui| { ui.set_clip_rect(ui.clip_rect().intersect(r)); self.studio(ui) });
+            });
+        if let Some(s) = shown { let r = s.response.rect; self.room.at = [r.left(), r.top(), r.width(), r.height()].map(f32::round) }
+
+        if !open { self.room.loose = false }
+    }
+
+    /// How large everything is, and where.
+    fn layout_menu(&mut self, ui: &mut Ui, small: bool) {
+        let text = RichText::new("Layout");
+        ui.menu_button(if small { text.small() } else { text }, |ui| {
+            const W: f32 = 390.0;
+            ui.set_width(W);
+            ui.label("Size of everything");
+            let is = ui.ctx().zoom_factor();
+            let most = Room::most(ui.ctx().content_rect().size() * is);
+            let list: Vec<f32> = room::ZOOMS.into_iter().filter(|z| *z <= most + 0.001).collect();
+            let labels: Vec<String> = list.iter().map(|z| format!("{}%", (z * 100.0).round())).collect();
+            if let Some(k) = strip(ui, "Size of everything", &labels, list.iter().position(|z| (z - is).abs() < 0.01).unwrap_or(usize::MAX), Some(W)) { self.room.zoom = list[k]; ui.close() }
+            let more = if list.len() < room::ZOOMS.len() { " A larger window allows more." } else { "" };
+            ui.label(RichText::new(format!("Also with Ctrl and + or -.{more}")).small().color(SOFT));
+            ui.add_space(6.0);
+            if self.page == Page::Blueprint { ui.checkbox(&mut self.room.loose, "Preview in its own window").on_hover_text("Move it by its title, resize it at its edges"); }
+            ui.checkbox(&mut self.room.swap, "Library on the right, settings on the left");
+            ui.add_space(6.0);
+            if ui.add_enabled(self.room.changed(), egui::Button::new("Back to the usual layout")).clicked() { self.room = Room { shelf: [self.room.shelf[0], room::SHELF], ..Room::default() }; ui.close() }
+            ui.label(RichText::new("Drag the strips between the parts to make them wider.").small().color(SOFT));
+        });
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Larger boxes need another view of them, as soon as the new size holds: one frame later.
+        if std::mem::take(&mut self.zoomed) && let Some(d) = &mut self.desk { d.fit = Fit::Open }
+        self.zoomed = self.room.zoom(&ctx);
+
         self.hear(&ctx);
         self.look_around();
         self.fresh.tick();
@@ -1494,15 +1614,7 @@ impl eframe::App for App {
         let again = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y) || i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z));
         if again && !ctx.text_edit_focused() { self.redo() }
         let boxes = self.page == Page::Blueprint;
-        let most = (ui.available_width() - 340.0 - 400.0).max(SHELF);
-        if boxes {
-            if self.beside && self.easel.is_none() { egui::Panel::left("library beside").exact_size(SHELF).resizable(false).frame(Frame::new().fill(PAPER)).show(ui, |ui| self.library(ui)); }
-        } else {
-        let left = egui::Panel::left("library").default_size(self.shelf.min(most)).size_range(SHELF..=most).resizable(true).frame(Frame::new().fill(PAPER)).show(ui, |ui| self.library(ui));
-        if ctx.input(|i| i.pointer.any_down()) { self.shelf = left.response.rect.width() }
-        }
-        egui::Panel::right("settings").exact_size(match self.page { Page::Code => 540.0, Page::Blueprint => 372.0, Page::Settings => 340.0 }).resizable(false).frame(Frame::new().fill(PAPER)).show(ui, |ui| self.settings(ui));
-        egui::CentralPanel::no_frame().show(ui, |ui| if boxes { self.blueprint(ui) } else { self.studio(ui) });
+        self.divide(ui, boxes);
         self.dialogs(&ctx);
 
         if !same(&before, &self.rec) {
@@ -1524,7 +1636,7 @@ impl eframe::App for App {
             self.sent = Some((self.rec.clone(), best, number, Instant::now()));
             self.store_at.get_or_insert_with(|| Instant::now() + Duration::from_secs(3));
         }
-        if let Some((size, max)) = ctx.input(|i| Some((i.viewport().inner_rect?.size(), i.viewport().maximized.unwrap_or(false)))) { if !max && size.x > 100.0 { self.window.0 = [size.x, size.y] } self.window.1 = max }
+        if let Some((size, max)) = ctx.input(|i| Some((i.viewport().inner_rect?.size(), i.viewport().maximized.unwrap_or(false)))) { let z = ctx.zoom_factor(); if !max && size.x > 100.0 { self.window.0 = [size.x * z, size.y * z] } self.window.1 = max }
         if self.store_at.is_some_and(|t| Instant::now() > t) { self.store_at = None; store::save(self.keep()) }
         ctx.request_repaint_after(Duration::from_millis(700)); // look around for news from an AI
     }

@@ -1,6 +1,6 @@
 [package]
 name = "texture-maker"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 description = "Seamless PBR textures for games, made by sliders or by an AI assistant."
 license = "MIT"

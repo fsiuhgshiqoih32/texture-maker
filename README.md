@@ -39,6 +39,9 @@ that is the only thing it does online, and you can turn it off under **Updates**
 - The star on a texture makes it a **favorite**. **Save all** then writes all your favorites at once.
 - **Blueprint** is the page to build a material by hand from boxes and wires, see below.
 - **Code** shows the text behind the material. Change a number and watch.
+- **Layout**: drag the strips between the parts to make each as large as you like. The Layout menu at
+  the bottom left makes everything larger or smaller, swaps the sides and brings back the usual layout.
+
 - **Save texture** writes the files, from 256 to 4096 pixels.
 
 ![All 1491 textures](docs/gallery.jpg)
@@ -66,7 +69,10 @@ to the next box, and the last one is the finished texture.
   fits. Right-click the empty place, or press **Add a box**, for all of them.
 - Drag across a value to change it, double-click it to type a number. Right-click it and choose
   **Make it a setting** to get a slider for it on the Settings page.
+- Drag the edge of a box to make it wider, or its corner to make its picture larger. The button with
+  the two squares takes the 3D preview out of its place: then move it and make it any size.
 - The wheel zooms, dragging the empty place moves the view, Shift and drag selects several boxes.
+
   Del removes, Ctrl+D copies, Ctrl+Z goes back.
 - **Start with** has examples to take apart. **Add to library** keeps yours, and it can then be a box in
   the next one.
