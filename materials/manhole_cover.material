@@ -1,0 +1,97 @@
+about "A cast iron cover set into a street or yard, round or square."
+group "Stickers"
+on "asphalt"
+choice shape = round | square "Outline of the cover."
+choice face = blocks | rings | rays | checker | studs "Pattern that gives grip."
+dial size = 0.6 "How large the cover is."
+dial rust = 0.35 "Orange brown rust."
+dial wear = 0.45 "Tops polished bright by feet and wheels."
+dial dirt = 0.4 "Grit packed into the hollows."
+color color = #55534f "Colour of the iron."
+look "Street cover": shape=round, face=blocks
+look "Old and rusty": face=rings, rust=0.85, wear=0.2, dirt=0.6
+look "Sun rays": face=rays, wear=0.7, rust=0.15
+look "Square hatch": shape=square, face=checker
+look "Studded lid": shape=round, face=studs, size=0.45
+look "New iron": face=checker, rust=0, wear=0.3, dirt=0.05, color=#66696e
+
+x = u - 0.5
+y = v - 0.5
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+blot = noise("blot", 6, octaves = 6, gain = 0.65)
+R = 0.25 + 0.18 * size
+r = hypot(x, y)
+// Distance outward from the middle, the same for both outlines.
+q = shape == "square" ? max(abs(x), abs(y)) * 1.04 : r
+q = q + 0.0006 * fine
+turn = atan2(y, x) / TAU
+
+frame = smooth(R + 0.002, R - 0.001, q) * smooth(R * 0.885, R * 0.885 + 0.003, q)
+gap = smooth(R * 0.858, R * 0.858 + 0.003, q) * smooth(R * 0.892 + 0.002, R * 0.892, q)
+lid = smooth(R * 0.864, R * 0.860, q)
+whole = smooth(R + 0.012, R + 0.008, q)
+mortar = whole * smooth(R, R + 0.003, q)
+
+// Raised pattern on the lid.
+bump = 0 * u
+inner = smooth(R * 0.745, R * 0.735, q)
+border = smooth(R * 0.775, R * 0.785, q) * smooth(R * 0.845, R * 0.835, q)
+if face == "blocks" {
+  b = bricks(14, 14)
+  bump = smooth(0.004, 0.010, b.d) * inner * smooth(R * 0.22, R * 0.235, r)
+}
+if face == "rings" {
+  bump = smooth(0.25, 0.55, sin(TAU * q / (R * 0.17))) * inner * (1 - smooth(0.006, 0.003, abs(frac(turn * 8 + 0.5 * floor(q / (R * 0.17))) - 0.5) * r))
+}
+if face == "rays" {
+  n = 24
+  spoke = abs(frac(turn * n) - 0.5) * 2
+  bump = smooth(0.35, 0.55, spoke) * inner * smooth(R * 0.30, R * 0.315, q)
+  bump = max(bump, smooth(R * 0.22, R * 0.21, q) * smooth(R * 0.12, R * 0.13, q))
+}
+if face == "checker" {
+  cx = floor(u * 16)
+  cy = floor(v * 16)
+  fx = frac(u * 16) - 0.5
+  fy = frac(v * 16) - 0.5
+  flip = frac((cx + cy) * 0.5) > 0.25
+  a = flip ? fx : fy
+  b = flip ? fy : fx
+  bump = smooth(0.02, -0.02, hypot(max(abs(a) - 0.24, 0), b) - 0.11) * inner
+}
+if face == "studs" {
+  s = 14
+  sx = frac(u * s + 0.5 * floor(v * s * 1.155)) - 0.5
+  sy = (frac(v * s * 1.155) - 0.5) / 1.155
+  bump = smooth(0.30, 0.22, hypot(sx, sy)) * inner * smooth(R * 0.20, R * 0.215, r)
+}
+// A hub in the middle and two slots to lift it by.
+hub = face == "blocks" || face == "studs" ? smooth(R * 0.185, R * 0.175, r) * smooth(R * 0.105, R * 0.115, r) : 0 * u
+bump = max(bump, hub, border * (0.75 + 0.25 * smooth(0.012, 0.02, abs(frac(turn * 36) - 0.5) * r * 1.0)))
+slot = smooth(0.0015, -0.0015, hypot(max(abs(x) - R * 0.035, 0), abs(abs(y) - R * 0.655) ) - R * 0.028) * lid
+bump = bump * (1 - slot)
+
+iron = max(frame, lid)
+top = max(bump * lid, frame * smooth(0.9, 1.0, 1 - 0.0 * fine))
+h = iron * 0.004 + bump * lid * 0.010 - gap * 0.014 - slot * 0.018 + mortar * 0.001
+h += iron * (0.0010 * fine + 0.0005 * grit)
+
+base_c = tint(color, 1 + 0.14 * blot + 0.10 * fine + 0.06 * grit)
+low = iron * (1 - top)
+col = mix(base_c * 0.82, base_c * 1.05, top)
+bright = wear * top * smooth(-0.35, 0.5, noise("shine", 7, octaves = 5, gain = 0.6) + 0.5 * wear)
+col = mix(col, tint(color * 1.9 + #24262a * 0.4, 1 + 0.10 * grit), bright * 0.85)
+red = cover(noise("rusty", 8, octaves = 6, gain = 0.7) + 0.35 * low - 0.3 * bright, rust ^ 1.5 * 0.85, 0.22) * iron * (rust > 0.01 ? 1 : 0)
+col = mix(col, tint(mix(#55301a, #8c5228, clamp(0.5 + fine + 0.5 * blot)), 1 + 0.2 * grit), red * 0.88)
+packed = max(low * lid, gap, slot * 0.7) * cover(noise("packed", 14, octaves = 5, gain = 0.65) + 0.2 * grit, clamp(dirt * 1.05), 0.2)
+col = mix(col, tint(#6d5f48, 1 + 0.25 * grit + 0.2 * fine), packed * 0.85)
+col = mix(col, #171513, gap * (1 - packed) * 0.85)
+col = mix(col, #0d0c0b, slot * (1 - packed * 0.6))
+col = mix(col, tint(#6a655c, 1 + 0.2 * grit), mortar)
+
+out color = col
+out alpha = whole * (1 - mortar * 0.25)
+out height = h + packed * 0.003
+out rough = clamp(mix(0.55, 0.32, bright) + 0.30 * red + 0.35 * packed + 0.4 * mortar + 0.08 * fine)
+out metal = iron * (1 - red) * (1 - packed) * (1 - slot) * 0.95

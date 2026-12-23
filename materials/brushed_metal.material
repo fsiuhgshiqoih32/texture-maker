@@ -1,0 +1,50 @@
+about "Bare metal sheet: brushed, or raised tread plate."
+group "Metal"
+color color = #b8babd "Metal colour. Try #d4a24e for brass or #b87350 for copper."
+choice pattern = flat | tread_plate "Flat sheet, or non-slip plate with raised bars."
+dial brushing = 0.6 "Fine lines from brushing."
+dial scratches = 0.3 "Random scratches from use."
+dial smudges = 0.35 "Fingerprints, oil and grime."
+dial gloss = 0.6 "0 = satin, 1 = near mirror."
+count size = 8 in 2..24 step 2 "Tread bars across the tile (tread_plate only)."
+look "Brass": color=#d4a24e, smudges=0.4
+look "Old copper": color=#b87350, smudges=0.8, scratches=0.6, gloss=0.5
+look "Tread plate": pattern=tread_plate
+
+lines = 0.6 * noise("l1", 2, 210, 2, 0.8) + 0.5 * noise("l2", 5, 420, 2, 0.8) + 0.45 * noise("l3", 1, 70, 3, 0.6)
+swirl = strokes("swirl", floor(260 * scratches), 0.16, 0.0006, 0, PI, 0.05)
+gouge = strokes("gouge", floor(26 * scratches), 0.3, 0.0013, 0, PI, 0.03)
+cloud = noise("cloud", 3, octaves = 6)
+a, b = warp("sw", 5, 0.05, 4)
+smear = smooth(-0.15, 0.85, noise("smear", 4, octaves = 7, gain = 0.62, u = a, v = b)) * smudges
+spots = smooth(0.25, 1.0, blur(noise("spots", 16, octaves = 4), 0.004)) * smudges
+
+col = color * (1 + brushing * 0.22 * lines + 0.05 * cloud)
+col = mix(col, color * rgb(0.52, 0.47, 0.40), 0.40 * smear + 0.15 * spots)
+rough = mix(0.50, 0.13, gloss) + 0.16 * brushing * lines + 0.05 * cloud + 0.24 * smear + 0.2 * spots + 0.16 * swirl
+h = 0.00012 * brushing * lines + 0.0004 * cloud - 0.00022 * swirl - 0.0011 * gouge
+metal = 1 - 0.18 * smear - 0.1 * spots
+col = mix(col, color * 1.15, 0.5 * gouge)
+
+if pattern == "tread_plate" {
+  k = size
+  x = u * k
+  y = v * k
+  turn = (floor(x) + floor(y)) % 2 * 2 - 1
+  fx = x % 1 - 0.5
+  fy = y % 1 - 0.5
+  along = (fx + turn * fy) * sqrt(0.5)
+  across = (fy - turn * fx) * sqrt(0.5)
+  lens = 1 - (along / 0.52) ^ 2 - abs(across) / 0.125
+  bar = smooth(0, 0.5, lens)
+  h += 0.075 / k * bar
+  foot = exp(-max(-lens, 0) * 2.2) * (1 - bar)
+  gunk = clamp(foot * (0.45 + 0.8 * smudges) * (0.8 + 0.6 * cloud))
+  col = mix(col, color * rgb(0.20, 0.175, 0.15), 0.7 * gunk)
+  rough = mix(rough + 0.3 * gunk, rough * 0.75, bar)
+  metal = metal * (1 - 0.5 * gunk)
+}
+out color = col
+out rough = rough
+out metal = metal
+out height = h

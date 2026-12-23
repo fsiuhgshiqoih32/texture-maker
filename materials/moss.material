@@ -1,0 +1,300 @@
+about "Soft cushions of moss."
+group "Ground"
+color color = #66782f "Moss colour."
+dial cushions = 0.6 "0 = an even carpet, 1 = thick pillows."
+count size = 7 in 3..20 "Cushions across the tile."
+dial dry = 0.15 "Brown and yellow parts."
+dial sprouts = 0.3 "Thin stalks with seed heads."
+choice kind = cushion | star | feather | lichen "Kind of moss."
+choice plants = none | flowers | clover | ferns "What grows in it."
+dial stones = 0 "Rocks that the moss grows over."
+dial frost = 0 "White frost."
+look "Dark forest": color=#3f5526, cushions=0.9, dry=0.05
+look "Sunny roof": color=#8c8a3a, dry=0.5, size=11, cushions=0.8
+look "Flower moss": plants=flowers, color=#6f8f35, cushions=0.45, dry=0.05, sprouts=0
+look "Red peat moss": kind=star, color=#9a3a30, size=6, cushions=1, dry=0.25, sprouts=0
+look "Mossy rocks": stones=0.8, color=#56702a, size=12, cushions=0.5, sprouts=0
+look "Frosted moss": frost=0.6, color=#51703a, cushions=1, size=6, sprouts=0.1
+look "Feather moss": kind=feather, color=#a8a63a, cushions=0.3, size=5, sprouts=0
+look "Clover patch": plants=clover, color=#6f7c34, cushions=0.3, dry=0, sprouts=0
+look "Reindeer lichen": kind=lichen, color=#d6dac2, size=8, cushions=0.5, dry=0.1, sprouts=0
+look "Fern glade": plants=ferns, color=#42602a, cushions=0.7, dry=0, sprouts=0
+
+a, b = warp("w", size, 0.35 / size, 5)
+fn pillows(tag, k) {
+  c = cells(tag, k, jitter = 1, u = a, v = b)
+  return sqrt(clamp(1 - (c.near / per(c.id, tag + "r", 0.45, 0.95)) ^ 2)) * per(c.id, tag + "tall", 0.5, 1)
+}
+pillow = blur(max(pillows("one", size), 0.75 * pillows("two", round(size * 1.6)), 0.5 * pillows("three", size * 3)), 0.05 / size)
+swell = noise("swell", 3, octaves = 5)
+tuft = noise("tuft", 46, octaves = 4, gain = 0.7)
+h = (0.18 * cushions / size) * pillow + 0.006 * swell + 0.0035 * tuft
+if stones {
+  // Boulders of two sizes push the moss up.
+  ra, rb = warp("rockw", 9, 0.012, 4)
+  one = cells("rock", 4, jitter = 0.8, u = ra, v = rb)
+  two = cells("rock2", 9, jitter = 0.9, u = ra, v = rb)
+  in1 = clamp(min(one.edge * 3.2, 1 - one.near / per(one.id, "rr", 0.50, 0.72)) * 1.6)
+  in2 = clamp(min(two.edge * 3.2, 1 - two.near / per(two.id, "rr2", 0.42, 0.66)) * 1.6) * (per(two.id, "ron") < 0.8 * stones)
+  boulder = max(0.075 * sqrt(clamp(1 - (1 - in1) ^ 2)), 0.034 * sqrt(clamp(1 - (1 - in2) ^ 2)))
+  hard = noise("hard", 16, octaves = 7, gain = 0.6)
+  chips = cells("facet", 22, jitter = 1)
+  boulder = boulder * (1 + 0.10 * hard) + 0.0035 * hard + 0.004 * per(chips.id, "fa", -1, 1) * chips.edge
+  h = 0.55 * h + (0.5 + 0.5 * stones) * boulder
+  // Bare rock on the steep and high parts, moss in the joints.
+  bald = cover(0.9 * smooth(0.010, 0.045, boulder) + 0.55 * noise("bald", 5, octaves = 7, gain = 0.6) - 0.3 * tuft * 0.5, 0.62 * stones, 0.07)
+}
+
+base = tint(color, 0.45 + 0.25 * tuft, 0.03 * swell)
+old = cover(noise("old", 5, octaves = 6, gain = 0.6) + 0.5 * (1 - pillow), 0.7 * dry, 0.25)
+// Thousands of tiny shoots, seen from above.
+if kind == "cushion" {
+  scatter shoots (150, each = 3) {
+    shape = "blade"
+    angle = rnd(0, TAU)
+    length = rnd(0.006, 0.011)
+    width = rnd(0.0007, 0.0012)
+    rise = rnd(0.5, 1.3)
+    droop = rnd(0.4, 1.4)
+    z = at(h)
+    crease = 0.4
+    shade = rnd(0.7, 1.35) * (0.72 + 0.35 * at(pillow))
+    color = mix(tint(color, shade, gauss(0.06)), #a08a45 * shade, clamp(at(old) * rnd(0.3, 1.2)))
+    rough = 0.85
+  }
+}
+if kind == "star" {
+  // Little stars of eight pointed leaves, seen from above.
+  scatter shoots (34, each = 10) {
+    shape = "leaf"
+    big = same(0.75, 1.25)
+    angle = same(0, TAU) + i * TAU * 0.382
+    ring = i < 4 ? 0.62 : 1
+    length = 0.0215 * big * ring * rnd(0.85, 1.15)
+    width = length * 0.15
+    rise = i < 4 ? 0.9 : 0.35
+    droop = i < 4 ? 0.4 : 0.6
+    z = at(h) + (i < 4 ? 0.0030 : 0.0015)
+    crease = 0.35
+    shade = same(0.60, 1.30) * (0.70 + 0.35 * at(pillow)) * (i < 4 ? 1.30 : 1)
+    color = mix(tint(color, shade, same_gauss(0.07)), #a89a50 * shade, clamp(at(old) * same(0.2, 1.1)))
+    tip = 0.30
+    tip_color = tint(color, shade * 1.35, 0.05)
+    rough = 0.75
+  }
+}
+if kind == "feather" {
+  // Flat feathers: a stem with side twigs that get shorter towards the tip.
+  base = base * 0.55
+  scatter shoots (20, each = 34, tag = "feather") {
+    way = same(0, TAU, tag = "way")
+    long = same(0.075, 0.125, tag = "long")
+    t = (i + 0.5) / 34
+    side = i % 2 == 0 ? 1 : -1
+    shape = "leaf"
+    x = x + cos(way) * t * long
+    y = y + sin(way) * t * long
+    angle = way + side * rnd(0.75, 0.95)
+    length = 0.36 * long * (1 - 0.85 * t) * smooth(-0.15, 0.2, t) + 0.0015
+    width = long * 0.0140 * (1 - 0.5 * t) + 0.0002
+    rise = 0.15
+    droop = 0.35
+    z = at(h) + 0.010 * same(0, 1, tag = "v") + 0.0015 * t
+    crease = 0.35
+    shade = same(0.50, 1.55, tag = "v") * (0.72 + 0.35 * at(pillow)) * (0.85 + 0.35 * t)
+    color = mix(tint(color, shade, same_gauss(0.06)), #8a7a40 * shade, clamp(at(old) * same(0.2, 1.1, tag = "o")))
+    rough = 0.75
+  }
+  scatter shoots (20, tag = "feather") {
+    shape = "stick"
+    angle = same(0, TAU, tag = "way")
+    length = same(0.075, 0.125, tag = "long")
+    width = 0.0011
+    z = at(h) + 0.010 * same(0, 1, tag = "v") + 0.0020
+    crease = 0.8
+    color = #8a5a30 * same(0.55, 1.30, tag = "v")
+    rough = 0.75
+  }
+}
+if kind == "lichen" {
+  // Bushy tufts of pale, forked twigs, in round heads with dark gaps.
+  bush = cells("bush", round(size * 1.6), jitter = 1, u = a + 0.05 / size * tuft, v = b)
+  head = sqrt(clamp(1 - (bush.near / per(bush.id, "br", 0.52, 0.80)) ^ 2)) * smooth(-0.02, 0.22, bush.edge) * per(bush.id, "bt", 0.6, 1)
+  h += 0.22 / size * head
+  base = mix(#3c4426 * (1 + 0.4 * tuft), base, smooth(0, 0.5, head))
+  scatter shoots (105, each = 4) {
+    shape = "strand"
+    angle = rnd(0, TAU)
+    length = rnd(0.005, 0.012)
+    width = rnd(0.0009, 0.0015)
+    bend = gauss(0.5)
+    rise = rnd(0.4, 1.3)
+    droop = rnd(0.2, 1.2)
+    z = at(h) + rnd(0, 0.003)
+    crease = 0.9
+    shade = rnd(0.70, 1.12) * (0.30 + 0.72 * at(head))
+    color = mix(tint(color, shade, gauss(0.03)), #8f8a6a * shade, clamp(at(old) * rnd(0.3, 1.2)))
+    keep = rnd() < 0.25 + 2 * at(head)
+    tip = 0.25
+    tip_color = tint(color, shade * 0.72, 0.06)
+    rough = 0.9
+  }
+}
+if sprouts {
+  scatter shoots (26) {
+    keep = rnd() < 0.8 * sprouts * smooth(0.2, 0.7, at(pillow))
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.012, 0.022)
+    width = 0.0006
+    rise = rnd(0.6, 1.2)
+    z = at(h) + 0.004
+    crease = 0.8
+    color = #8a5a30
+    tip = 0.28
+    tip_color = #c08a48
+  }
+}
+if plants == "flowers" {
+  // Five petals and a yellow middle, with three leaves below.
+  scatter shoots (15, each = 3, tag = "flower") {
+    keep = same(tag = "is") < 0.75
+    shape = "leaf"
+    angle = same(0, TAU, tag = "a") + i * TAU / 3 + gauss(0.1)
+    length = 0.0271 * same(0.8, 1.2, tag = "s")
+    width = length * 0.24
+    rise = 0.15
+    droop = 0.4
+    z = at(h) + 0.010
+    crease = 0.25
+    color = tint(#5b8436, rnd(0.75, 1.2))
+    rough = 0.65
+  }
+  scatter shoots (15, each = 5, tag = "flower") {
+    keep = same(tag = "is") < 0.75
+    shape = "petal"
+    angle = same(0, TAU, tag = "a") + i * TAU / 5 + gauss(0.04)
+    length = 0.0155 * same(0.8, 1.2, tag = "s")
+    width = 0.0068 * same(0.8, 1.2, tag = "s")
+    rise = 0.25
+    droop = 0.5
+    z = at(h) + 0.018
+    crease = 0.18
+    tone = same(tag = "tone")
+    color = tint(tone < 0.55 ? #ece8e6 : tone < 0.85 ? #dc9fc0 : #a58fd0, rnd(0.88, 1.04))
+    rough = 0.65
+  }
+  scatter shoots (15, tag = "flower") {
+    keep = same(tag = "is") < 0.75
+    shape = "disc"
+    r = 0.0033 * same(0.8, 1.2, tag = "s")
+    x -= r
+    length = 2 * r
+    width = r
+    z = at(h) + 0.0225
+    crease = 0.5
+    color = #d3a828
+    rough = 0.75
+  }
+}
+if plants == "clover" {
+  // Three round leaflets each, pale towards the middle.
+  scatter shoots (17, each = 3, tag = "clover") {
+    keep = same(tag = "is") < 0.85
+    shape = "petal"
+    angle = same(0, TAU, tag = "a") + i * TAU / 3 + gauss(0.05)
+    length = 0.027 * same(0.65, 1.2, tag = "s")
+    width = length * 0.46
+    rise = 0.25
+    droop = 0.6
+    z = at(h) + same(0.006, 0.022, tag = "z")
+    crease = 0.30
+    shade = same(0.65, 1.25, tag = "v") * rnd(0.92, 1.08)
+    color = tint(#8fb56a, shade)
+    tip = 0.72
+    tip_color = tint(#477c2e, shade, same_gauss(0.04))
+    rough = 0.65
+  }
+  // A few white flower heads.
+  scatter shoots (6, each = 22, tag = "head") {
+    keep = same(tag = "is") < 0.55
+    shape = "petal"
+    ring = i < 13 ? 1 : 0.55
+    angle = i * TAU * 0.382 + rnd(0, 0.3)
+    length = 0.0150 * ring * same(0.8, 1.2, tag = "s")
+    width = 0.0024
+    rise = i < 13 ? 0.3 : 1.0
+    droop = 0.7
+    z = at(h) + 0.026 + (i < 13 ? 0 : 0.004)
+    crease = 0.2
+    color = tint(#d9a9b4, rnd(0.85, 1.1))
+    tip = 0.7
+    tip_color = tint(#ece6e2, rnd(0.88, 1.03))
+    rough = 0.75
+  }
+}
+if plants == "ferns" {
+  scatter shoots (6, each = 32, tag = "fern") {
+    keep = same(tag = "is") < 0.95
+    way = same(0, TAU, tag = "way")
+    long = same(0.15, 0.26, tag = "long")
+    t = 0.06 + 0.94 * floor(i / 2) / 16
+    side = i % 2 == 0 ? 1 : -1
+    lean = way + 0.45 * same(-1, 1, tag = "lean") * t
+    shape = "leaf"
+    x = x + cos(way + 0.5 * (lean - way)) * t * long
+    y = y + sin(way + 0.5 * (lean - way)) * t * long
+    angle = lean + side * (1.15 - 0.35 * t)
+    length = 0.31 * long * (1 - 0.92 * t) * smooth(-0.25, 0.22, t) + 0.002
+    width = long * 0.0165 * (1 - 0.55 * t) + 0.0003
+    bend = -0.15 * side
+    rise = 0.10
+    droop = 0.35
+    z = at(h) + same(0.012, 0.032, tag = "z") + 0.004 * t
+    crease = 0.3
+    color = tint(#5e8a34, same(0.65, 1.25, tag = "v") * rnd(0.92, 1.08), same_gauss(0.06))
+    rough = 0.65
+  }
+  scatter shoots (6, tag = "fern") {
+    keep = same(tag = "is") < 0.95
+    shape = "stick"
+    angle = same(0, TAU, tag = "way")
+    length = same(0.15, 0.26, tag = "long")
+    width = 0.0013
+    bend = 0.45 * same(-1, 1, tag = "lean")
+    z = at(h) + same(0.012, 0.032, tag = "z") + 0.003
+    crease = 0.8
+    color = #6f7234
+    rough = 0.7
+  }
+}
+p = draw(shoots)
+top = max(h, mix(h, p.height, p.cover))
+deep = smooth(-0.004, 0.004, top - blur(top, 0.008))
+col = mix(base, p.color * (0.5 + 0.65 * deep), p.cover) * (0.62 + 0.38 * smooth(0.1, 0.7, pillow))
+rough = 0.90 - 0.08 * deep
+leafy = 0.7 * p.cover
+if stones {
+  grain = noise("rgrain", 110, octaves = 4, gain = 0.7)
+  rock = tint(mix(#6f6d68, #8a8072, 0.5 + 0.5 * noise("rtone", 4, octaves = 5)), 0.92 + 0.22 * hard + 0.16 * grain)
+  spot = cells("spot", 26, jitter = 1)
+  rock = mix(rock, mix(#a9ac98, #b39a55, per(spot.id, "sc") < 0.25 ? 1 : 0), 0.55 * smooth(0.34, 0.26, spot.near + 0.12 * grain) * (per(spot.id, "so") < 0.4))
+  stone_h = h + 0.0008 * grain
+  bald = bald * smooth(0.006, -0.002, top - h - 0.011)
+  col = mix(col, rock, bald)
+  rough = mix(rough, 0.82, bald)
+  top = mix(top, min(top, stone_h - 0.001), bald)
+  leafy = leafy * (1 - bald)
+}
+if frost {
+  // Rime sits on tips and edges, thicker on the cushions.
+  rime = noise("rime", 140, octaves = 3, gain = 0.8)
+  white = clamp(frost * (0.25 + 0.85 * smooth(-0.003, 0.005, top - blur(top, 0.006)) + 0.35 * noise("cold", 4, octaves = 5) + 0.35 * rime) + 0.6 * frost - 0.45)
+  col = mix(col, #dfe8ef * (0.94 + 0.08 * rime), 0.88 * white)
+  rough = mix(rough, 0.62, white)
+}
+out color = col
+out rough = rough
+out height = top
+n = mix(normals(h), p.normal, leafy)
+out normal = n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2)

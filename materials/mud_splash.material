@@ -1,0 +1,115 @@
+about "Mud thrown onto a wall or floor: a splat, spray from a wheel, or a thick clump."
+group "Stickers"
+on "concrete"
+choice form = splat | spray | clump "How it got there."
+dial amount = 0.55 "How much mud."
+dial wet = 0.4 "Fresh and shiny, or dried and pale."
+dial spray = 0.55 "Small drops around it."
+dial thick = 0.5 "How high it stands."
+color color = #4a3521 "Colour of the soil."
+look "Wet splat": form=splat, wet=0.9, amount=0.65
+look "Dried splat": form=splat, wet=0, color=#6e5538
+look "Wheel spray": form=spray, amount=0.6, wet=0.35, spray=0.7
+look "Thick clump": form=clump, amount=0.7, thick=1, wet=0.5
+look "Red clay": form=splat, color=#8a4526, wet=0.5
+look "Light dust mud": form=spray, amount=0.3, wet=0, color=#8a7154, thick=0.2
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y)
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+ripple = noise("ripple", 11, octaves = 5, gain = 0.6)
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 110, octaves = 2, gain = 0.7)
+cover_ = 0 * u
+deep = 0 * u
+
+if form == "splat" {
+  core = 0.06 + 0.11 * amount
+  d = core * (1 + 0.6 * noise("lumpy", 6, octaves = 4, gain = 0.65) + 0.2 * ripple) - r
+  for k in 0..30 {
+    turn = rand("point", k, 0, TAU)
+    t = x * cos(turn) + y * sin(turn)
+    s = abs(y * cos(turn) - x * sin(turn) + 0.006 * ripple)
+    long = core * (1.1 + rand("reach", k, 0.0, 1.1) ^ 2)
+    wide_ = rand("wide", k, 0.005, 0.018) * clamp((long - t) / (long - core * 0.4))
+    d = max(d, (t > 0) * (wide_ - s) - (t <= 0))
+  }
+  cover_ = smooth(-0.0015, 0.0015, d)
+  deep = smooth(-0.005, 0.07, d + 0.02 * fine)
+  scatter gobs (6, each = 9) {
+    turn = same(0, TAU, "turn") + gauss(0.07)
+    far = core + same(0.08, 0.28, "long") * (i / 9 + rnd(0, 0.15))
+    far = min(far, 0.43)
+    size = (1 - 0.55 * i / 9) * rnd(0.4, 1.2)
+    keep = rnd() < 0.35 + 0.5 * amount
+    shape = "petal"
+    length = 0.006 + 0.030 * size
+    width = 0.0022 + 0.0085 * size
+    angle = turn + PI + gauss(0.1)
+    x = 0.5 + cos(turn) * (far + length)
+    y = 0.5 + sin(turn) * (far + length)
+    z = 0
+    color = #ffffff
+  }
+  p = draw(gobs)
+  cover_ = max(cover_, p.cover)
+  deep = max(deep, 0.3 * p.cover)
+}
+if form == "spray" {
+  // Flung upward and outward from below, as off a turning wheel.
+  scatter flung (30, each = 2) {
+    t = rnd() ^ 1.4
+    turn = -PI / 2 + gauss(0.34) + same(-0.12, 0.12, "lean")
+    far = 0.06 + t * 0.66
+    size = rnd(0.2, 1.0) ^ 1.7 * (1.15 - 0.6 * t) * (0.5 + amount)
+    keep = rnd() < 0.3 + 0.7 * amount
+    shape = "petal"
+    length = 0.007 + 0.060 * size
+    width = 0.0016 + 0.0085 * size
+    angle = turn + PI + gauss(0.05)
+    x = 0.5 + cos(turn) * (far + length * 0.5)
+    y = 0.84 + sin(turn) * (far + length * 0.5)
+    z = rnd(0, 0.001)
+    color = #ffffff
+  }
+  p = draw(flung)
+  base = 0.04 + 0.05 * amount + 0.05 * noise("base", 7, octaves = 5, gain = 0.65) - hypot(x * 0.55, (y - 0.30) * 1.3)
+  cover_ = max(p.cover * smooth(0.445, 0.40, max(abs(x), abs(y))), smooth(-0.0015, 0.0015, base))
+  deep = max(0.35 * p.cover, smooth(0, 0.06, base))
+}
+if form == "clump" {
+  d = 0.07 + 0.11 * amount + 0.055 * noise("shape", 5, octaves = 5, gain = 0.6) + 0.018 * ripple - hypot(x, y * 1.12)
+  c = cells("lobe", 13, jitter = 1)
+  d = max(d, (per(c.id, "on") < 0.55 * amount) * (0.30 - c.near) / 13 * smooth(0.36, 0.17, r) - 0.001)
+  cover_ = smooth(-0.0015, 0.0015, d)
+  deep = smooth(0, 0.075, d)
+}
+if spray {
+  for j in 0..3 {
+    f = j == 0 ? 15 : j == 1 ? 29 : 55
+    c = cells("dots" + j, f, jitter = 1)
+    near_ = form == "spray" ? smooth(0.40, 0.10, hypot(x * 1.3, y - 0.05)) : smooth(0.46, 0.14, r)
+    on = per(c.id, "on" + j) < spray * (j == 0 ? 0.22 : j == 1 ? 0.19 : 0.14) * near_
+    s = per(c.id, "s" + j, 0.08, 0.30)
+    dot = on * smooth(s + 0.08, s - 0.05, c.near + 0.16 * fine + 0.22 * ripple)
+    cover_ = max(cover_, dot)
+    deep = max(deep, 0.25 * dot)
+  }
+}
+
+cover_ = cover_ * free
+clods = cells("clods", 30, jitter = 1)
+lump = smooth(0.55, 0.05, clods.near) * per(clods.id, "big", 0.1, 1) * smooth(0.25, 0.8, deep)
+stones = cells("stone", 55, jitter = 1)
+stone = (per(stones.id, "on") < 0.07) * smooth(0.34, 0.20, stones.near) * smooth(0.1, 0.4, deep)
+
+base_c = mix(color * 1.45 + #2a221a * 0.35, color * 0.72, wet)
+col = tint(base_c, 1 + 0.16 * fine + 0.14 * grit + 0.20 * noise("big", 8, octaves = 4) - 0.20 * deep * wet)
+// Thin mud dries paler and lets the wall through.
+col = mix(col, col * 1.18, (1 - smooth(0.0, 0.4, deep)) * (1 - wet))
+col = mix(col, tint(#8b8478, 1 + 0.3 * fine), stone * 0.8)
+out color = col
+out alpha = clamp(cover_ * mix(0.78, 1.0, smooth(0.0, 0.3, deep + 0.3 * wet + 0.1 * fine)))
+out height = cover_ * (0.0016 + (0.004 + 0.022 * thick) * deep ^ 0.8 + (0.001 + 0.010 * thick) * lump * 0.7 + 0.004 * stone + 0.0014 * fine * (0.3 + deep))
+out rough = clamp(mix(0.95, 0.16, wet * smooth(0.0, 0.35, deep + 0.15)) + 0.06 * grit + 0.14 * wet * fine)

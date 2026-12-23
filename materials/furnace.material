@@ -1,0 +1,142 @@
+about "A stone furnace as one block, with an arched fire opening. One tile is one side of the block, 1 x 1 m."
+group "Game"
+choice face = front | side | top "Which side of the block."
+color color = #8c8881 "Colour of the stones."
+color arch_color = #a3553a "Colour of the bricks around the fire."
+dial lit = 0 "Fire in the furnace."
+dial soot = 0.4 "Soot above the opening and in the joints."
+look "Burning furnace": lit=1
+look "Furnace, side": face=side
+look "Furnace, top": face=top
+look "Burning furnace, top": face=top, lit=1
+look "Clay furnace, burning": color=#b9825a, arch_color=#7d3a26, lit=1, soot=0.6
+look "Black furnace, burning": color=#46464c, arch_color=#6d6f78, lit=0.8, soot=0.2
+
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 5)
+x = u - 0.5
+y = v - 0.5
+to_side = 0.5 - abs(x)
+to_top = 0.5 - abs(y)
+to_edge = min(to_side, to_top)
+
+lumps = noise("lumps", 14, octaves = 5, gain = 0.55)
+// Four courses of stones, joints on the border of the block.
+t = bricks(2, 4)
+kd = box(t.x, t.y, t.w / 2 - 0.0075, t.h / 2 - 0.0075, 0.020) - 0.004 * lumps - 0.010 * smooth(0.3, 0.8, noise("chips", 12, octaves = 5))
+id = t.id
+near = 1
+arch = -1
+hole = -1
+if face == "front" {
+  // Opening: a half circle on two upright sides, with a ring of bricks around it.
+  ox = x
+  oy = y - 0.03
+  R = 0.235
+  dist = oy < 0 ? hypot(ox, oy) : abs(ox)
+  hole = min(R - dist, 0.330 - oy)
+  arch = min(R + 0.105 - dist, 0.330 + 0.050 - oy)
+  ang = atan2(-oy, ox)
+  part = oy < 0 ? floor(ang / PI * 9) : (ox > 0 ? 20 : 40) + floor((oy + 0.001) / 0.0825)
+  side_d = oy < 0 ? min(frac(ang / PI * 9), 1 - frac(ang / PI * 9)) * PI / 9 * dist : min(frac(oy / 0.0825), 1 - frac(oy / 0.0825)) * 0.0825
+  // The sill under the opening.
+  sill = oy > 0.330
+  part = sill ? 60 + floor((ox + 0.34) / 0.2267) : part
+  side_d = sill ? min(frac((ox + 0.34) / 0.2267), 1 - frac((ox + 0.34) / 0.2267)) * 0.2267 : side_d
+  ad = min(arch, sill ? oy - 0.330 : dist - R, side_d) - 0.0045 - 0.002 * lumps
+  near = -arch
+  kd = arch > -0.004 ? min(kd, -arch - 0.004) : kd
+}
+if face == "top" {
+  // An iron plate with a round lid.
+  hole = box(x, y, 0.345, 0.345, 0.040)
+  near = -hole
+  kd = min(kd, -hole - 0.006)
+}
+if face == "side" {
+  // Two slots for the air.
+  hole = box(abs(x) - 0.125, y - 0.0, 0.030, 0.085, 0.030)
+  near = -hole
+  kd = min(kd, -hole - 0.006)
+}
+body = smooth(0, 0.005, kd)
+round_ = 1 - (1 - smooth(0, 0.032, kd)) ^ 2
+f = cells("facet", 12, jitter = 1)
+cut = per(f.id, "z", -0.5, 0.5) + 6 * (per(f.id, "x", -1, 1) * f.x + per(f.id, "y", -1, 1) * f.y)
+h = body * (0.010 + 0.018 * round_ + 0.004 * lumps + 0.0025 * cut * smooth(0, 0.12, f.edge)) + 0.0012 * fine + 0.0005 * grit
+c = tint(color, 1 + per(id, "v", -0.17, 0.14) + 0.10 * lumps + 0.10 * fine + 0.09 * grit + 0.05 * cut, per(id, "w", -0.03, 0.04))
+c = c * mix(0.52, 1, body) * (0.86 + 0.14 * round_)
+rough = 0.84 + 0.05 * grit
+metal = 0
+glow_ = rgb(0, 0, 0)
+if face == "front" {
+  on = smooth(0, 0.004, ad) * (arch > 0)
+  in_arch = smooth(-0.002, 0.002, arch)
+  bc = tint(arch_color, (1 + per(part, "bv", -0.18, 0.16) + 0.12 * fine + 0.08 * grit) * mix(0.40, 1, on), per(part, "bw", -0.04, 0.05))
+  bh = 0.016 + on * (0.016 * (1 - (1 - smooth(0, 0.014, ad)) ^ 2)) + 0.0012 * fine
+  c = mix(c, bc, in_arch)
+  h = mix(h, bh, in_arch)
+  // Inside: dark brick, a bed of coal and the flames above it.
+  in_hole = smooth(-0.002, 0.003, hole)
+  bed = oy - 0.215 + 0.030 * noise("bed", 9, octaves = 3)
+  coal = cells("coal", 17, jitter = 1)
+  lump = smooth(0, 0.35, coal.edge)
+  on_bed = smooth(0, 0.010, bed)
+  cc = mix(#0d0b0a, #2a2624, 0.4 + 0.6 * lump) * (0.9 + 0.4 * fine)
+  back = tint(#2a211c, 0.55 + 0.35 * smooth(-0.2, 0.25, oy) + 0.15 * fine)
+  c = mix(c, mix(back, cc, on_bed), in_hole)
+  h = mix(h, mix(-0.030, -0.022 + 0.022 * lump, on_bed), in_hole)
+  rough = mix(rough, 0.9, in_hole)
+  if lit {
+    // Flames lick upward and get narrower.
+    wx = x + 0.035 * noise("lick", 6, 5, 3) + 0.012 * noise("lick2", 17, 13, 2)
+    up_ = clamp((0.225 - oy) / 0.40)
+    tongues = 0.55 + 0.75 * noise("tongue", 9, 3, 3, 0.5, wx, v)
+    flame = tongues * (0.62 + 0.55 * lit) - 1.25 * up_ - 2.6 * max(0, abs(wx) - 0.09) + 0.30
+    flame = clamp(flame * 1.4) * (1 - on_bed)
+    ember = on_bed * (1 - 0.85 * lump * per(coal.id, "e", 0.6, 1.15)) * (0.8 + 0.3 * fine)
+    fire = ramp(flame, 0, #000000, 0.18, #6a1503, 0.42, #e0500c, 0.72, #ff9a1e, 1, #ffe08a)
+    heat = ramp(clamp(ember * 1.15), 0, #000000, 0.3, #7a1804, 0.65, #ff6a14, 1, #ffc050)
+    glow_ = (fire + heat + #3a0f04 * (1 - on_bed) * 0.8) * in_hole * lit
+    c = mix(c, c + glow_ * 0.8, in_hole)
+    // Light on the bricks around it.
+    glow_ += arch_color * #ff7a2a * 0.55 * lit * smooth(0.075, 0, -hole) * (1 - in_hole)
+  }
+}
+if face == "top" {
+  r = hypot(x, y)
+  m = smooth(-0.002, 0.002, hole)
+  g1 = smooth(0.0080, 0.0050, abs(r - 0.245))
+  g2 = smooth(0.0070, 0.0045, abs(r - 0.135))
+  lift = box(x, y, 0.070, 0.017, 0.010)
+  bar = smooth(0, 0.003, lift)
+  rv = hypot(abs(x) - 0.305, abs(y) - 0.305)
+  rivet = smooth(0.018, 0.014, rv)
+  ih = 0.020 + 0.005 * smooth(0, 0.010, hole) + 0.006 * smooth(0.243, 0.232, r) - 0.014 * max(g1, g2) + 0.012 * bar + 0.006 * rivet + 0.0008 * fine
+  rust = cover(noise("rust", 9, octaves = 7, gain = 0.62), 0.10 + 0.15 * soot, 0.12)
+  ic = tint(#6b6d72, 1 + 0.12 * fine + 0.10 * cloud + 0.25 * worn(ih, 0.006)) * (1 - 0.75 * max(g1, g2))
+  ic = mix(ic, #6e4028, 0.7 * rust)
+  c = mix(c, ic, m)
+  h = mix(h, ih, m)
+  rough = mix(rough, 0.46 + 0.08 * fine + 0.35 * rust, m)
+  metal = m * (1 - rust) * (1 - max(g1, g2))
+  if lit {
+    glow_ = #ff6a18 * max(g1, g2) * (0.75 + 0.35 * cloud) * lit * m + #a02a08 * 0.40 * smooth(0.13, 0.02, abs(r - 0.18)) * m * lit
+  }
+}
+if face == "side" {
+  m = smooth(-0.002, 0.003, hole)
+  c = mix(c, #1b1714 * (0.8 + 0.3 * fine), m)
+  h = mix(h, -0.020, m)
+  if lit { glow_ = #c03a0a * 0.8 * m * smooth(-0.09, 0.08, y) * lit }
+}
+if soot {
+  black = cover(noise("soot", 5, octaves = 6, gain = 0.6) + (face == "front" ? 1.5 * smooth(0.13, 0, near) * (y < 0.05) + 0.9 * smooth(0.22, 0, abs(x)) * (y < -0.2) : 0.9 * smooth(0.10, 0, near)) + 0.4 * (1 - round_), 0.45 * soot, 0.6)
+  c = c * (1 - 0.72 * black * soot * (1 - metal) * (face == "front" ? 1 - in_hole : 1))
+}
+out color = c
+out rough = rough
+out metal = metal
+out height = h
+out glow = glow_

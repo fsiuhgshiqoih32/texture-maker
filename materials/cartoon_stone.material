@@ -1,0 +1,56 @@
+about "Cartoon stones or cliff: chunky blocks with bright edges."
+group "Cartoon"
+color color = #8e95a5 "Stone colour."
+color light_color = #c6cfdb "Colour of the bright edges."
+color gap_color = #4a4d62 "Colour of the gaps."
+count stones = 5 in 2..14 "Stones across the tile."
+dial variation = 0.4 "Colour difference between the stones."
+dial chips = 0.5 "Cracks and chipped corners."
+dial moss = 0 "Moss on top of the stones."
+look "Desert ruin": color=#d2a468, light_color=#f4d79c, gap_color=#8a5a3a
+look "Mossy cave": color=#6f7f86, light_color=#a5b8b8, gap_color=#35434a, moss=0.7
+look "Lava rock": color=#4a3d48, light_color=#83707c, gap_color=#c8481e, stones=6
+
+k = stones
+a, b = warp("w", 3, 0.16 / k, 2)
+c = cells("stone", k, jitter = 0.72, u = a, v = b)
+e = c.edge - 0.055
+body = smooth(0, 0.012, e)
+round_ = smooth(0, 0.24, e)
+// Flat facets, like cut with a knife.
+f = cells("facet", floor(k * 2.4), jitter = 1, u = a, v = b)
+facet = per(f.id, "f", -1, 1)
+tilt = per(f.id, "x", -1, 1) * f.x + per(f.id, "y", -1, 1) * f.y
+h = body * (0.16 * round_ + 0.035 * facet * round_ + 0.05 * tilt * round_ + 0.03 * per(c.id, "z")) / k
+
+value = 1 + variation * per(c.id, "v", -0.28, 0.22) + 0.07 * facet
+col = tint(color, value, variation * per(c.id, "w", -0.07, 0.07))
+// Light falls from the upper left: bright rim there, dark rim opposite.
+s = slope(blur(h, 0.10 / k * 0.25))
+side = clamp((s.x + s.y) * 1.6, -1, 1)
+rim = body * smooth(0.13, 0.02, e)
+col = mix(col, light_color, clamp(side) * 0.85 * smooth(0.22, 0.03, e))
+col = mix(col, mix(color, gap_color, 0.6), clamp(-side) * 0.75 * smooth(0.22, 0.03, e))
+col = col * (0.94 + 0.10 * smooth(1, 0, v * k % 1))
+if chips {
+  crack = cracks("crack", max(2, k - 1), 0.020 / k, 0.55 * chips) * body
+  low = cracks("crack", max(2, k - 1), 0.020 / k, 0.55 * chips)
+  col = mix(col, gap_color, 0.7 * crack)
+  h -= 0.03 / k * crack
+  n = cells("nick", k * 3, jitter = 1)
+  nick = smooth(0.17, 0.14, hypot(n.x, n.y * 1.8)) * (per(n.id, "p") < 0.10 * chips) * smooth(0.10, 0.2, e)
+  shade_ = smooth(0.17, 0.14, hypot(n.x + 0.05, n.y * 1.8 + 0.09)) * nick
+  col = mix(col, mix(color, gap_color, 0.45), 0.7 * nick)
+  h -= 0.02 / k * nick
+}
+rough = 0.85
+if moss {
+  m = cover(noise("moss", k, octaves = 3, gain = 0.4) + 0.9 * (1 - smooth(0, 0.9, (c.y + 0.5))) + 0.2 * per(c.id, "m", -1, 1), 0.65 * moss, 0.02) * smooth(-0.03, 0.01, e)
+  deep = cover(noise("moss", k, octaves = 3, gain = 0.4) + 0.9 * (1 - smooth(0, 0.9, (c.y + 0.5))) + 0.2 * per(c.id, "m", -1, 1), 0.5 * moss, 0.02) * m
+  col = mix(col, #4f8a3a, m)
+  col = mix(col, #8cc04a, 0.8 * deep)
+  h += 0.02 / k * m
+}
+out color = mix(gap_color, col, body)
+out rough = rough
+out height = h

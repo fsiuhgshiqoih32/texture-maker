@@ -1,0 +1,96 @@
+about "Claw marks to put on wood, stone, metal or cloth: a few gouges side by side, as from a large animal."
+group "Stickers"
+on "wood_planks"
+choice into = wood | stone | metal | hide "What was clawed."
+count claws = 4 in 2..6 "Claws on the paw."
+dial size = 0.55 "How long the marks are."
+dial deep = 0.6 "How deep they go."
+dial curve = 0.45 "How much the paw swept round."
+dial torn = 0.5 "Ragged edges and splinters."
+dial twice = 0.0 "A second swipe across the first."
+dial turn = 0.45 "Which way the swipe went."
+color fresh = #c49a66 "Colour freshly torn open."
+look "Bear on a door": into=wood, claws=4, size=0.75, deep=0.85, torn=0.8
+look "Big cat": into=wood, claws=4, size=0.5, deep=0.45, curve=0.7
+look "Scored stone": into=stone, fresh=#b6b0a6, claws=3, deep=0.5, torn=0.35
+look "Ripped steel": into=metal, fresh=#c9ccd0, claws=3, deep=0.7, torn=0.25
+look "Slashed hide": into=hide, fresh=#8a3a30, claws=4, torn=0.6, deep=0.7
+look "Crossed swipes": twice=1, claws=3, size=0.65
+look "Old marks": fresh=#6e5940, deep=0.45, torn=0.3, claws=5
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+cut = 0 * u
+lip = 0 * u
+floor_ = 0 * u
+
+// One swipe: claws side by side that share the same sweep.
+fn swipe(way, shift_x, shift_y, many, tag) {
+  dx = x - shift_x
+  dy = y - shift_y
+  a = dx * cos(way) + dy * sin(way)
+  b0 = dy * cos(way) - dx * sin(way)
+  long = 0.30 + 0.46 * size
+  t = clamp(a / long + 0.5)
+  // The sweep bends all marks alike.
+  b = b0 - (curve - 0.0) * 0.28 * ((2 * t - 1) ^ 2 - 0.35) * long
+  gap = 0.055 + 0.020 * size - 0.004 * many
+  spread = 1 + 0.25 * (t - 0.5)
+  c = 0 * u
+  l = 0 * u
+  f = 0 * u
+  for k in 0..6 {
+    if k < many {
+      off_ = (k - (many - 1) / 2) * gap * spread + rand(tag + "off", k, -0.008, 0.008)
+      start = -long * 0.5 + rand(tag + "start", k, 0.0, 0.10) * long + abs(k - (many - 1) / 2) * 0.012
+      stop = long * 0.5 - rand(tag + "stop", k, 0.0, 0.16) * long - abs(k - (many - 1) / 2) * 0.014
+      s = clamp((a - start) / (stop - start))
+      // Claws go in hard and leave in a thin tail.
+      w = (0.004 + 0.010 * deep) * rand(tag + "w", k, 0.75, 1.15) * smooth(0.0, 0.10, s) * (1 - s) ^ 0.55 * 1.5
+      wob = 0.0022 * noise(tag + "wob" + k, 26, octaves = 3) * torn + 0.0015 * noise(tag + "wob2" + k, 7, octaves = 2)
+      d = abs(b - off_ - wob) + torn * 0.45 * w * noise(tag + "rag" + k, 85, octaves = 3)
+      on = (a > start) * (a < stop)
+      g = on * smooth(w + pixel * 0.7, max(w - pixel * 0.7, 0), d)
+      c = max(c, g)
+      l = max(l, on * smooth(w * 2.6 + 0.004, w, d) * smooth(0.0, 0.0015, w))
+      f = max(f, g * clamp(1 - d / (w + 0.0001)))
+    }
+  }
+  return c, l, f
+}
+
+way = -PI / 2 - 0.3 + (turn - 0.5) * 3.0
+way = way + PI
+first = swipe(way, rand("sx", 0, -0.03, 0.03), rand("sy", 0, -0.03, 0.03), claws, "a")
+cut = first.x
+lip = first.y
+floor_ = first.id
+if twice > 0.01 {
+  second = swipe(way + 1.25, rand("sx", 1, -0.05, 0.05), rand("sy", 1, -0.05, 0.05), claws, "b")
+  cut = max(cut, second.x * clamp(twice * 1.5))
+  lip = max(lip, second.y * clamp(twice * 1.5))
+  floor_ = max(floor_, second.id * clamp(twice * 1.5))
+}
+
+// Splinters and crumbs lifted beside the cuts.
+splinter = strokes("splinter", 420, 0.022, 0.0020, angle = way, spread = 0.5) * smooth(0.05, 0.6, lip) * (1 - cut)
+splinter = clamp(splinter * 1.6) * torn
+grain = noise("grain", 9, 120, octaves = 3, gain = 0.6, u = u * cos(way) + v * sin(way), v = v * cos(way) - u * sin(way))
+open_ = tint(fresh, 1 + 0.16 * fine + 0.14 * grain + 0.08 * grit)
+col = mix(open_, open_ * 0.34, smooth(0.25, 0.95, floor_) * (0.45 + 0.55 * deep))
+dirt = tint(fresh * 0.45, 1 + 0.2 * fine)
+col = mix(dirt, col, clamp(cut + splinter))
+edge = lip * (1 - cut) * (0.14 + 0.35 * deep) * clamp(0.5 + fine)
+if into == "metal" {
+  col = mix(col, col * 0.6, smooth(0.5, 1.0, floor_) * 0.5)
+}
+depth = 0.004 + 0.020 * deep
+ridge = lip * (1 - clamp(cut * 1.5))
+out color = col
+out alpha = clamp(max(cut, splinter * 0.95, edge)) * free
+out height = (-depth * cut * (0.35 + 0.65 * floor_) + ridge * torn * 0.0025 + splinter * 0.004) * free
+out rough = clamp(into == "metal" ? mix(0.62, 0.28, cut) + 0.12 * fine : (into == "hide" ? 0.55 + 0.2 * fine : 0.88 + 0.1 * grit))
+out metal = into == "metal" ? smooth(0.4, 0.8, cut) : 0 * u

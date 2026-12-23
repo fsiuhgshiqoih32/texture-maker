@@ -1,0 +1,119 @@
+about "Rough chalk marks on a wall or floor: tally lines, an arrow, a cross, a circle, hopscotch or a stick figure."
+group "Stickers"
+on "concrete"
+choice form = tally | arrow | cross | circle | hopscotch | figure | house "What was drawn."
+dial size = 0.55 "How large the drawing is."
+dial press = 0.55 "How hard the chalk was pressed."
+dial shaky = 0.45 "How unsteady the hand was."
+dial smudge = 0.25 "Rubbed and washed away."
+dial thick = 0.5 "Width of the stick of chalk."
+count marks = 8 in 1..20 "Days counted, for tally lines."
+color color = #e9e6da "Colour of the chalk."
+look "Days counted": form=tally, marks=17
+look "Arrow": form=arrow, size=0.65
+look "Marked with a cross": form=cross, color=#d8473a, press=0.8
+look "Ringed": form=circle, color=#e8c23c
+look "Hopscotch": form=hopscotch, size=0.85, color=#8fc4e8
+look "Stick figure": form=figure, size=0.7
+look "A house": form=house, color=#f0b7c4, smudge=0.45
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+fine = noise("fine", 44, octaves = 4, gain = 0.65)
+a_, b_ = warp("hand", 7, 0.020 * shaky, octaves = 3)
+px = a_ - 0.5 + 0.003 * shaky * noise("tremble", 26, octaves = 3)
+py = b_ - 0.5 + 0.003 * shaky * noise("tremble2", 26, octaves = 3)
+sc = 0.55 + 0.75 * size
+w = 0.0045 + 0.0085 * thick
+
+// How strongly the chalk marked at each place along one straight stroke.
+fn seg(x0, y0, x1, y1) {
+  dx = x1 - x0
+  dy = y1 - y0
+  t = clamp(((px - x0 * sc) * dx * sc + (py - y0 * sc) * dy * sc) / ((dx * dx + dy * dy) * sc * sc + 0.000001))
+  d = hypot(px - (x0 + dx * t) * sc, py - (y0 + dy * t) * sc)
+  return smooth(w * 1.15, w * 0.45, d) * (0.82 + 0.18 * sin(PI * t))
+}
+
+fn ring(cx, cy, r, from, to) {
+  dx = px - cx * sc
+  dy = py - cy * sc
+  d = abs(hypot(dx, dy) - r * sc * (1 + 0.05 * shaky * sin(atan2(dy, dx) * 3)))
+  t = frac(atan2(dy, dx) / TAU - from)
+  return smooth(w * 1.15, w * 0.45, d) * (t < to ? 1 : 0)
+}
+
+m = 0 * u
+if form == "tally" {
+  groups = ceil(marks / 5)
+  per_row = min(groups, 2)
+  rows = ceil(groups / 2)
+  tall = min(0.15, 0.52 / rows)
+  for k in 0..20 {
+    if k < marks {
+      g = floor(k / 5)
+      n = k % 5
+      gx = (per_row == 1 ? 0 : (g % 2 == 0 ? -0.155 : 0.155))
+      gy = (floor(g / 2) - (rows - 1) * 0.5) * tall * 1.3
+      lean = rand("lean", k, -0.012, 0.012)
+      if n < 4 {
+        sx = gx - 0.075 + 0.05 * n + rand("jx", k, -0.006, 0.006)
+        m = max(m, seg(sx + lean, gy - tall * 0.5 + rand("top", k, -0.01, 0.01), sx - lean, gy + tall * 0.5 + rand("low", k, -0.01, 0.01)))
+      } else {
+        m = max(m, seg(gx - 0.115, gy + tall * 0.30, gx + 0.115, gy - tall * 0.30))
+      }
+    }
+  }
+}
+if form == "arrow" {
+  m = max(seg(-0.27, 0.02, 0.25, -0.02), seg(0.27, -0.022, 0.12, -0.14))
+  m = max(m, seg(0.27, -0.018, 0.13, 0.11))
+}
+if form == "cross" {
+  m = max(seg(-0.20, -0.21, 0.21, 0.20), seg(0.20, -0.20, -0.19, 0.22))
+}
+if form == "circle" {
+  m = max(ring(0, 0, 0.23, 0.0, 1.0), ring(0.012, -0.008, 0.235, 0.62, 0.42))
+}
+if form == "hopscotch" {
+  h_ = 0.115
+  for k in 0..5 {
+    top = 0.30 - (k + 1) * h_
+    two = k == 2 || k == 4
+    hw = two ? 0.12 : 0.062
+    m = max(m, seg(-hw, top, hw, top), seg(-hw, top + h_, hw, top + h_))
+    m = max(m, seg(-hw, top, -hw, top + h_), seg(hw, top, hw, top + h_))
+    if two {
+      m = max(m, seg(0, top, 0, top + h_))
+    }
+  }
+}
+if form == "figure" {
+  m = max(ring(0, -0.21, 0.075, 0.0, 1.0), seg(0, -0.135, 0.008, 0.08))
+  m = max(m, seg(0.0, -0.07, -0.13, 0.01), seg(0.0, -0.07, 0.13, -0.13))
+  m = max(m, seg(0.008, 0.08, -0.09, 0.27), seg(0.008, 0.08, 0.11, 0.26))
+}
+if form == "house" {
+  m = max(seg(-0.19, -0.04, -0.185, 0.24), seg(0.19, -0.04, 0.195, 0.24), seg(-0.19, 0.24, 0.195, 0.24))
+  m = max(m, seg(-0.23, -0.02, 0.0, -0.25), seg(0.0, -0.25, 0.23, -0.02), seg(-0.19, -0.04, 0.19, -0.04))
+  m = max(m, seg(-0.04, 0.24, -0.038, 0.09), seg(-0.038, 0.09, 0.055, 0.09), seg(0.055, 0.09, 0.055, 0.24))
+  m = max(m, seg(-0.14, 0.04, -0.085, 0.042), seg(-0.085, 0.042, -0.083, 0.10), seg(-0.083, 0.10, -0.14, 0.098))
+  m = max(m, seg(-0.14, 0.098, -0.14, 0.04), seg(0.11, -0.15, 0.11, -0.22), seg(0.11, -0.22, 0.155, -0.222))
+}
+
+// Chalk catches only on the high grains; pressed harder, it fills in.
+grain = noise("grain", 150, octaves = 2, gain = 0.8)
+tooth = noise("tooth", 52, octaves = 4, gain = 0.7)
+catch = smooth(-0.35, 0.35, 0.75 * tooth + 0.6 * grain + 1.1 * press - 0.34)
+gone = smooth(0.0, 0.45, noise("rub", 6, octaves = 5, gain = 0.65) + 1.7 * smudge - 1.0)
+line_ = m * catch * (0.68 + 0.32 * press)
+// Dragged dust beside and below the strokes.
+dust = blur(m, 0.012) * (0.10 + 0.35 * smudge)
+dust = max(dust, blur(at(m, u - 0.022 * smudge, v - 0.030 * smudge), 0.020) * smudge * 0.55)
+alpha = max(line_ * (1 - 0.85 * gone), dust * (0.55 + 0.9 * clamp(0.5 + tooth + fine)))
+
+out color = tint(color, 1 + 0.05 * fine + 0.04 * grain)
+out alpha = clamp(alpha) * free
+out height = line_ * 0.0012 * (0.3 + thick) * free
+out rough = 0.97

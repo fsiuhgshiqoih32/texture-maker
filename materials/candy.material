@@ -1,0 +1,89 @@
+about "A heap of sweets: gumballs, jelly beans, buttons or drops."
+group "Food and toys"
+color color = #d8323c "First colour."
+color color2 = #f2b51f "Second colour."
+color color3 = #3f9fd8 "Third colour."
+color color4 = #57ae3f "Fourth colour."
+choice sweets = balls | beans | buttons | drops "What kind of sweets."
+count size = 9 in 4..20 "Sweets across the tile."
+dial sugar = 0 "Coated with sugar."
+dial stripes = 0 "How many have white stripes."
+dial clear = 0 "0 = shiny shell, 1 = clear like jelly."
+look "Jelly beans": sweets=beans, size=9, color=#c93c78, color2=#e8932a, color3=#7f4fb5, color4=#8fbf3a
+look "Sour drops": sweets=drops, sugar=0.9, clear=0.6, size=8
+look "Peppermint": color=#e9e4dc, color2=#d02a35, color3=#e9e4dc, color4=#d02a35, stripes=1, size=7
+look "Chocolate buttons": sweets=buttons, color=#5b3320, color2=#4a2818, color3=#6b3d26, color4=#e8d6b0, size=8
+look "Black pearls": color=#25252b, color2=#34343c, color3=#1c1c22, color4=#4a4a55, size=13
+look "Pastel eggs": sweets=beans, color=#f3c3cf, color2=#cfe5f2, color3=#f5e8b4, color4=#cdebcf, size=6
+look "Glowing jelly": sweets=drops, clear=1, color=#e43f8a, color2=#f28a2e, color3=#4fc0e8, color4=#8adf4a, size=6
+
+fine = noise("fine", 60, octaves = 4, gain = 0.6)
+h = 0
+col = color * 0.12
+rough = 0.7
+thick = 0
+glowing = #000000
+// Layers of sweets: the higher one covers the lower.
+for q in 0..4 {
+  tag = "l" + q
+  n = q == 0 ? round(size * 1.25) : q == 1 ? round(size * 1.1) : size
+  c = cells(tag, n, jitter = sweets == "beans" ? 0.62 : 0.55, u = u + rand("ou", q), v = v + rand("ov", q))
+  there = q < 2 ? 1 : per(c.id, tag + "p") < (q == 2 ? 0.72 : 0.42)
+  turn = per(c.id, tag + "t", 0, TAU)
+  x = c.x * cos(turn) + c.y * sin(turn)
+  y = c.y * cos(turn) - c.x * sin(turn)
+  if sweets == "beans" {
+    y2 = y + 0.55 * x * x - 0.035
+    r = hypot(x * 0.68, y2 * 1.18) / 0.36
+    body = sqrt(clamp(1 - r * r)) * 0.40
+  }
+  if sweets == "balls" { r = hypot(x, y) / 0.455 ; body = sqrt(clamp(1 - r * r)) * 0.52 }
+  if sweets == "buttons" {
+    lean = 0.35 * (per(c.id, tag + "lx", -1, 1) * x + per(c.id, tag + "ly", -1, 1) * y)
+    r = hypot(x, y) / 0.45
+    body = (0.17 * sqrt(clamp(1 - clamp(r) ^ 6)) + 0.05 * (1 - r * r) + lean) * (r < 1)
+  }
+  if sweets == "drops" {
+    r = max(hypot(x, y) * 0.95, max(abs(x), abs(y))) / 0.40
+    body = 0.34 * (clamp(1 - clamp(r) ^ 4)) ^ 0.5
+  }
+  rise = 0.16 * q + per(c.id, tag + "z", 0, 0.16)
+  top = (rise + body) / n
+  on = there * (r < 1) * (top > h)
+  edge = there * smooth(1, 0.94, r) * smooth(0, 0.012 / n * 2, top - h)
+  g = per(c.id, tag + "c")
+  one = g < 0.28 ? color : g < 0.54 ? color2 : g < 0.78 ? color3 : color4
+  one = tint(one, per(c.id, tag + "v", 0.92, 1.08))
+  if stripes {
+    // Broad and thin bands wind around the ball.
+    is_ = per(c.id, tag + "s") < stripes
+    ang = atan2(y, x) / TAU + 0.55 * r * r
+    wave = 0.5 + 0.5 * sin(TAU * 6 * ang)
+    band = smooth(0.40, 0.55, wave)
+    white = grey(one) > 0.55
+    one = mix(one, white ? color2 : #f3eee6, band * is_)
+  }
+  // Clear sweets are deep in colour where they are thick, and light near the rim.
+  if clear {
+    deep_ = clamp(body / 0.36)
+    one = mix(one, mix(one * 1.55 + 0.05, one * one * 0.9 + one * 0.25, deep_), clear)
+  }
+  r1 = mix(0.10, 0.07, clear) + per(c.id, tag + "r", 0, 0.08) + 0.02 * fine
+  if sugar {
+    s = cells(tag + "sg", 110, jitter = 1)
+    grain = (per(s.id, "g") < 0.95 * sugar) * smooth(0.52, 0.30, s.near)
+    face = per(s.id, "gx", -1, 1) * s.x + per(s.id, "gy", -1, 1) * s.y
+    one = mix(one, mix(one, #ffffff, 0.75) * (0.85 + 0.4 * face), 0.75 * grain)
+    r1 = mix(r1, 0.42, grain)
+    top += 0.0022 * grain * (1 + face)
+  }
+  // Sweets below lie in the shadow of the ones above.
+  col = mix(col * mix(1, 0.62, there * smooth(1.35, 0.95, r)), one * mix(0.70, 1, smooth(1.0, 0.72, r)), edge)
+  rough = mix(rough, r1, edge)
+  glowing = mix(glowing, one * clear * 0.10 * smooth(0.55, 1, r), edge)
+  h = on ? top : h
+}
+out color = col
+out rough = rough
+out height = h * 0.8
+if clear { out glow = glowing }

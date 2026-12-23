@@ -1,0 +1,113 @@
+about "A real sawn log seen from its end: uneven year rings, dark heart, drying cracks and bark."
+group "Wood"
+color color = #c8a478 "Young wood outside."
+color heart_color = #96694a "Heart wood."
+color bark_color = #5c4a3c "Bark."
+count rings = 46 in 12..90 "Year rings."
+dial cracks = 0.5 "Drying cracks."
+dial sawn = 0.5 "Traces of the saw."
+dial age = 0.3 "Grey from lying outside."
+dial moss = 0 "Moss and green film."
+dial burnt = 0 "Charred by fire."
+look "Fresh pine": color=#d9b47f, heart_color=#b57f50, bark_color=#7d5a46, rings=34, cracks=0.15, age=0, sawn=0.8
+look "Old oak": color=#a88a69, heart_color=#7a563d, rings=70, cracks=0.8, age=0.6
+look "Birch": color=#d6c09a, heart_color=#bd9669, bark_color=#bdb6a9, cracks=0.3, age=0.1
+look "Forgotten stump": age=0.95, cracks=1, moss=0.6, sawn=0.1
+look "Chopping block": age=0.5, sawn=1, cracks=0.6
+look "Burnt": burnt=0.9, cracks=0.8
+
+x = u - 0.5 + 0.02 * noise("cx", 2, octaves = 2) * smooth(0.5, 0.3, max(abs(u - 0.5), abs(v - 0.5)))
+y = v - 0.5 + 0.02 * noise("cy", 2, octaves = 2) * smooth(0.5, 0.3, max(abs(u - 0.5), abs(v - 0.5)))
+r0 = hypot(x, y)
+turn = atan2(y, x) / TAU
+around = noise("around", 5, 1, octaves = 5, gain = 0.5, u = turn, v = 0 * v + 0.3)
+fine = noise("fine", 60, octaves = 5, gain = 0.68)
+grit = noise("grit", 210, octaves = 3, gain = 0.8)
+broad = noise("broad", 3, octaves = 6, gain = 0.55)
+edge_ = 0.415 + 0.016 * around
+thick = 0.030 + 0.006 * noise("thick", 9, 1, octaves = 4, u = turn, v = 0 * v + 0.6)
+// Rings follow the outline outside and become round inside; good and bad years differ in width.
+t = r0 / edge_
+wob = 0.010 * around * t + 0.004 * noise("wob", 6, octaves = 4) * smooth(0.02, 0.2, r0)
+s = t + wob
+years = s + 0.10 * noise("years", 3, 1, octaves = 4, gain = 0.6, u = clamp(s) * 0.97, v = 0 * v + 0.2) * smooth(0, 0.15, s) * smooth(1.1, 0.9, s)
+q = years * rings
+p = frac(q)
+id = floor(q)
+late = smooth(0.25, 0.95, p) * smooth(1, 0.95, p) * per(id, "late", 0.45, 1.2)
+rays = noise("rays", 150, 5, octaves = 3, gain = 0.7, u = turn, v = r0) * smooth(0.02, 0.12, r0)
+heart = smooth(0.66, 0.58, s + 0.05 * noise("hw", 7, octaves = 4))
+col = tint(mix(color, heart_color, heart * (0.75 + 0.2 * broad)), 1.04 - 0.30 * late + 0.08 * rays + 0.07 * broad + 0.06 * fine + 0.06 * grit + per(id, "v", -0.05, 0.05), 0.03 * per(id, "w", -1, 1) - 0.03 * late)
+h = 0.0007 * late * (0.5 + 2 * age) + 0.0005 * rays + 0.0004 * fine + 0.0002 * grit + 0.0010 * broad
+rough = 0.80 + 0.04 * grit
+if sawn {
+  // The blade left slightly bent, parallel marks.
+  way = v + 0.10 * (u - 0.5) ^ 2 + 0.05 * u * 0 + 0.004 * noise("sb", 3, octaves = 3)
+  marks = noise("marks", 3, 120, octaves = 3, gain = 0.8, u = u, v = way)
+  step = smooth(0.35, 0.6, noise("bite", 2, 16, octaves = 2, u = u, v = way))
+  h += sawn * (0.0007 * marks + 0.0010 * step) * (1 - 0.5 * age)
+  col = col * (1 + sawn * 0.09 * marks * (1 - 0.6 * age))
+}
+pith = smooth(0.0085, 0.0045, r0 + 0.001 * fine)
+col = mix(col, heart_color * 0.4, 0.85 * pith)
+if cracks {
+  cut = 0 * u
+  for k in 0..11 {
+    long = rand("long", k, 0.10, 0.42) * (0.45 + 0.75 * cracks)
+    here = rand("here", k) < 0.45 + 0.6 * cracks
+    from = k < 4 ? 0 : rand("from", k, 0.16, 0.30)
+    ang = (k * 4 + rand("ang", k, -0.36, 0.36)) / 11
+    off = wrap(turn - ang + 0.006 * noise("cb" + k, 1, 30, octaves = 5, gain = 0.6, u = 0 * u + 0.3, v = r0)) * TAU * r0
+    span = clamp((r0 - from) / 0.02) * smooth(from + long, from + 0.25 * long, r0)
+    if k >= 4 { span = smooth(from, 0.40, r0) }
+    w = 0.0050 * cracks * span * rand("w", k, 0.35, 1.2)
+    cut = max(cut, here * smooth(w, 0.35 * w, abs(off)) * (w > 0.0002))
+  }
+  h -= 0.016 * cut
+  col = col * (1 - 0.80 * cut)
+}
+else { cut = 0 * u }
+if age {
+  old = clamp(age * (0.85 + 0.4 * broad))
+  col = mix(col, tint(#87817a, 0.98 + 0.12 * fine + 0.12 * grit - 0.28 * late + 0.10 * rays), clamp(old)) * (1 - 0.75 * cut * age)
+  blot = cover(noise("blot", 5, octaves = 7, gain = 0.6) + 0.8 * smooth(0.7, 1, s), 0.30 * age, 0.4)
+  col = col * (1 - 0.32 * blot)
+}
+// Bark all around: an inner pale line, then rough plates.
+bast = smooth(1.0 - 0.012, 1.0 - 0.004, t) * smooth(1.012, 1.004, t)
+in_ = smooth(1.001, 0.997, t)
+b_in = (r0 - edge_) / thick
+plates = noise("plates", 26, 3, octaves = 5, gain = 0.6, u = turn, v = r0 * 4)
+bark = tint(bark_color, 0.88 + 0.32 * plates + 0.20 * fine + 0.16 * grit, 0.03 * plates)
+bark = mix(bark, tint(#a4744c, 1 + 0.2 * fine), 0.7 * smooth(0.30, 0.05, b_in))
+rim = 1 + 0.45 * plates
+out_ = smooth(rim, rim - 0.12, b_in)
+hb = 0.0010 + 0.0040 * plates + 0.0010 * fine - 0.012 * clamp(b_in - 0.75) * 2
+col = mix(bark, col, in_)
+h = mix(hb, h, in_)
+rough = mix(0.93, rough, in_)
+col = mix(col, #3c2a1e, 0.55 * bast)
+// Behind the log it is dark.
+col = mix(#1a1714, col, out_)
+h = mix(-0.045 + 0.002 * fine, h, out_)
+if burnt {
+  char_ = cover(noise("char", 4, octaves = 6, gain = 0.6) + 1.0 * smooth(0.4, 1, s), burnt, 0.3) * out_
+  crisp = cells("crisp", 34, jitter = 1)
+  line_ = smooth(0.09, 0.02, crisp.edge)
+  col = mix(col, tint(#242221, 0.75 + 0.4 * per(crisp.id, "v") + 0.3 * grit), 0.96 * char_)
+  h -= char_ * (0.0012 + 0.0022 * line_)
+  rough = mix(rough, 0.55 + 0.25 * per(crisp.id, "r"), char_)
+}
+if moss {
+  tuft = noise("tuft", 120, octaves = 4, gain = 0.8)
+  pad = noise("pad", 28, octaves = 4)
+  m = cover(0.8 * noise("mosswhere", 4, octaves = 7, gain = 0.62) + 0.7 * smooth(0.6, 1.02, s) + 0.5 * cut, 0.60 * moss, 0.14) * out_
+  film = cover(noise("film", 3, octaves = 6), 0.6 * moss, 0.8) * out_
+  col = mix(col, tint(#6c7350, 0.9 + 0.2 * fine), 0.35 * film)
+  col = mix(col, ramp(0.42 + 0.50 * tuft + 0.28 * pad, 0, #1d260c, 0.5, #485823, 1, #8f9849), 0.96 * m)
+  rough = mix(rough, 0.96, m)
+  h += 0.0040 * clamp(blur(m, 0.008) * m) * (1 + 0.5 * pad) + 0.0010 * tuft * m
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

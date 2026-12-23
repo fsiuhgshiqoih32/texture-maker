@@ -1,0 +1,90 @@
+about "Mould growing on a damp wall or ceiling: black spotting, green fur, a creeping stain or white fluff."
+group "Stickers"
+on "plaster"
+choice kind = black | green | white | pink "Which mould."
+choice grows = spots | patch | rising "Scattered spots, one patch, or climbing from below."
+dial size = 0.55 "How far it has spread."
+dial amount = 0.55 "How thick the growth is."
+dial damp = 0.45 "The wet stain around it."
+color color = #20241a "Colour of the growth."
+look "Black spots": kind=black, grows=spots
+look "Black patch": kind=black, grows=patch, amount=0.85
+look "Rising damp": kind=black, grows=rising, damp=0.85, size=0.7
+look "Green fur": kind=green, grows=patch, color=#5d6b3a
+look "White fluff": kind=white, grows=patch, color=#e2e0d4, damp=0.6
+look "Bathroom pink": kind=pink, grows=spots, color=#b4636a, damp=0.2
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.497, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 46, octaves = 4, gain = 0.7)
+grit = noise("grit", 130, octaves = 2, gain = 0.75)
+big = noise("big", 5, octaves = 6, gain = 0.62)
+mid = noise("mid", 12, octaves = 5, gain = 0.65)
+reach = 0.14 + 0.26 * size
+
+if grows == "rising" {
+  top = 0.34 - 0.62 * size + 0.11 * big + 0.05 * mid
+  field = smooth(top - 0.05, top + 0.30, y) * smooth(0.47, 0.28, abs(x) + 0.14 * mid + 0.06 * big) * smooth(0.47, 0.40, y + 0.03 * big)
+} else {
+  q = hypot(x, y * 1.05) + 0.11 * big + 0.05 * mid
+  field = smooth(reach, grows == "spots" ? reach * 0.15 : reach * 0.45, q)
+}
+
+// Colonies: round spots of several sizes, crowded where the damp is worst.
+crowd = 0 * u
+halo = 0 * u
+heap = 0 * u
+for j in 0..4 {
+  f = j == 0 ? 13 : j == 1 ? 27 : j == 2 ? 55 : 105
+  c = cells("colony" + j, f, jitter = 1)
+  clumped = clamp(0.55 + 1.1 * noise("clump" + j, 7, octaves = 4, gain = 0.6))
+  on = per(c.id, "on" + j) < field * clumped * (0.20 + 0.85 * amount)
+  r_ = per(c.id, "r" + j, 0.16, 0.50)
+  d = c.near + 0.16 * noise("fur" + j, f * 3, octaves = 3, gain = 0.7)
+  ragged_ = smooth(0.0, 0.15, c.edge + 0.14 * grit - 0.02)
+  dot = on * smooth(r_ + 0.10, r_ - 0.14, d) * ragged_
+  crowd = max(crowd, dot * per(c.id, "dense" + j, 0.55, 1.0))
+  halo = max(halo, on * smooth(r_ + 0.34, r_ - 0.05, d) * smooth(0.0, 0.25, c.edge + 0.1 * fine))
+  heap = max(heap, dot * sqrt(clamp(1 - c.near / (r_ + 0.12))) * (j == 0 ? 1 : j == 1 ? 0.6 : 0.3))
+}
+if grows != "spots" {
+  solid = smooth(0.45, 0.95, field + 0.45 * mid + 0.28 * fine - 0.55 + 0.75 * amount)
+  crowd = max(crowd, solid * (0.78 + 0.3 * fine))
+  heap = max(heap, solid * (0.35 + 0.4 * clamp(0.5 + mid)))
+}
+
+stain = smooth(0.05, 0.85, field + 0.35 * big + 0.16 * mid) * damp
+tide = smooth(0.05, 0.0, abs(field + 0.30 * big - 0.12)) * damp * smooth(-0.2, 0.3, mid)
+stain_c = tint(#7d6a42, 1 + 0.2 * mid + 0.1 * fine)
+
+mine = tint(color, 1 + 0.35 * fine + 0.25 * grit, 0.03 * mid)
+rough = 0.9
+h = crowd * 0.0006
+if kind == "green" {
+  mine = mix(mine, color * 1.7 + #101006, smooth(0.45, 0.9, heap + 0.3 * fine))
+  h = heap * 0.007 + crowd * 0.0015 * clamp(0.5 + grit)
+}
+if kind == "white" {
+  threads = strokes("threads", round(400 + 1400 * amount), 0.028, 0.0009, spread = 1.0, curve = 0.7) * smooth(0.02, 0.35, field) * smooth(-0.1, 0.45, mid + field - 0.3)
+  fluff = clamp(crowd + threads * 0.9)
+  mine = tint(color, 0.90 + 0.12 * heap + 0.08 * grit)
+  h = heap * 0.012 + threads * 0.0025 + 0.001 * grit * crowd
+  crowd = fluff
+}
+if kind == "black" {
+  mine = mix(mine, #4a4c36, smooth(0.0, 0.45, noise("olive", 9, octaves = 4)) * 0.7)
+}
+if kind == "pink" {
+  rough = 0.45
+}
+
+edge = (1 - crowd) * halo * 0.38
+col = mix(stain_c, mix(stain_c, mine, 0.6), clamp(edge * 2))
+col = mix(col, mine, crowd)
+alpha = max(crowd * (0.93 + 0.07 * grit), edge, stain * (0.30 + 0.12 * fine), tide * 0.55)
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough + 0.05 * grit - 0.3 * stain * (1 - crowd))

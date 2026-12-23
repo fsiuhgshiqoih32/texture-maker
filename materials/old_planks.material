@@ -1,0 +1,169 @@
+about "Real old boards: grey and cracked from sun and rain, with knots, nails and rust stains."
+group "Wood"
+color color = #a07c57 "Wood inside."
+color gray_color = #8b867d "Wood after years outside."
+color paint_color = #6d8a80 "Paint, if there is any."
+count boards = 9 in 2..16 "Boards across the tile."
+dial weather = 0.85 "How grey and grooved it has become."
+dial cracks = 0.5 "Splits along the grain."
+dial knots = 0.4 "Knots."
+dial gaps = 0.4 "Gaps between the boards."
+dial paint = 0 "How much paint is left."
+dial dirt = 0.4 "Dirt and green film."
+dial moss = 0 "Moss."
+dial wet = 0 "Wet."
+dial burnt = 0 "Charred by fire."
+look "Fresh sawn": weather=0.05, cracks=0.1, dirt=0.05, gaps=0.2, color=#bd9466
+look "Dark and damp": color=#6f5039, gray_color=#5b5148, wet=0.55, dirt=0.7, weather=0.5
+look "Mossy": moss=0.55, dirt=0.8, gray_color=#7d776a, wet=0.2
+look "Peeling paint": paint=0.6, gray_color=#8d8374
+look "Burnt": burnt=0.9, cracks=0.8, gaps=0.7
+look "Cabin floor": weather=0.2, color=#8e6846, cracks=0.3, gaps=0.15, dirt=0.35, boards=11
+look "Red barn": paint=0.7, paint_color=#7d3428, weather=0.8
+look "Driftwood grey": weather=1, gray_color=#a5a29a, dirt=0.15, cracks=0.7
+
+// Boards run upward; each ends somewhere else.
+k = boards
+s = u * k + 0.0028 * k * noise("crooked", 2, 2, octaves = 4)
+i = floor(s) % k
+x = s - floor(s)
+t = v + per(i, "start")
+long = per(i, "pieces") < 0.45 ? 1 : 2
+j = floor(t * long) % long
+y = t * long - floor(t * long)
+id = i * 2 + j
+side = min(x, 1 - x) / k
+endd = min(y, 1 - y) / long
+gu = u + per(id, "gu")
+gv = v + per(id, "gv")
+
+// Growth rings cut lengthwise: long arches that flow around the knots.
+bend = noise("bend", 5, 3, octaves = 4, gain = 0.45, u = gu, v = gv)
+kn = cells("knot", max(2, k), 5, jitter = 1, u = gu, v = gv)
+has = (per(kn.id, "on") < 0.7 * knots) * smooth(0.10, 0.28, min(x, 1 - x))
+// Every knot leans, has a ragged outline and its own size; most are small.
+lean = per(kn.id, "lean", -0.45, 0.45)
+kx = kn.x * cos(lean) + kn.y * k / 5 * sin(lean)
+ky = kn.y * k / 5 * cos(lean) - kn.x * sin(lean)
+ragged = noise("ragged", 7 * k, 34, octaves = 3, gain = 0.6, u = gu, v = gv)
+ks = 0.045 + 0.19 * per(kn.id, "size") ^ 2
+kr = hypot(kx + 0.02 * bend, ky * per(kn.id, "slim", 0.34, 0.95)) / (ks * (1 + 0.08 * bend + 0.24 * ragged))
+eye = smooth(1.10, 0.88, kr) * has
+around = exp(0 - 0.55 * kr * kr) * has
+pin = cells("pin", 3 * k, 24, jitter = 1, u = gu, v = gv)
+dot_ = smooth(1.15, 0.60, hypot(pin.x, pin.y * k / 8 * 0.7) / (per(pin.id, "s", 0.07, 0.19) * (1 + 0.3 * ragged))) * (per(pin.id, "on") < 0.10 * knots)
+field = noise("arch", max(2, k), 1, octaves = 2, gain = 0.35, u = gu, v = gv) * 1.1 + 0.9 * (x - 0.5) * per(id, "tilt", -1, 1) + 0.25 * bend
+lines = field * per(id, "dense", 7, 15) + 2.6 * around
+f = lines - floor(lines)
+late = smooth(0.35, 0.92, f) * smooth(1.0, 0.94, f)
+ringk = kr * 2.7 + 0.9 * ragged + 0.3 * bend
+fk = ringk - floor(ringk)
+late = mix(late, 0.55 * smooth(0.2, 0.8, fk) * smooth(1, 0.8, fk), eye)
+fibre = noise("fibre", 190, 7, octaves = 3, gain = 0.8, u = gu, v = gv)
+streak = noise("streak", 46, 3, octaves = 5, gain = 0.68, u = gu, v = gv)
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 210, octaves = 2, gain = 0.8)
+
+old = weather * clamp(0.75 + 0.35 * noise("where", 3, 2, octaves = 6, gain = 0.6) + 0.15 * per(id, "old", -1, 1))
+h = 0.0013 * (0.2 + old) * late + 0.0009 * (0.35 + old) * fibre + 0.0005 * streak + 0.0012 * per(id, "cup", -1, 1) * (4 * (x - 0.5) ^ 2)
+heart = has * smooth(0.55, 0.05, kr)
+rim = has * smooth(0.26, 0.0, abs(kr - 1.0 + 0.10 * ragged)) * per(kn.id, "dead", 0.15, 1.0)
+check_ = has * eye * (per(kn.id, "split") < 0.45) * smooth(0.11, 0.0, abs(kx + 0.018 * ragged) / ks) * smooth(1.0, 0.3, kr)
+h += eye * (0.0016 * old + 0.0004) - 0.0011 * check_ - 0.0004 * rim
+fresh = tint(color, 0.98 - 0.26 * late + 0.10 * streak + 0.10 * fibre + per(id, "v", -0.10, 0.10), 0.035 * streak + per(id, "w", -0.03, 0.03) - 0.05 * late)
+fresh = mix(fresh, tint(color * 0.80, 1, 0.03), 0.45 * around * (1 - eye))
+fresh = mix(fresh, tint(color * 0.45, 0.85 + 0.35 * (1 - late) + 0.30 * ragged + 0.10 * fibre, 0.035), 0.90 * eye)
+fresh = fresh * (1 - 0.30 * heart - 0.45 * rim - 0.55 * check_)
+fresh = mix(fresh, color * 0.42, 0.85 * dot_)
+gray = tint(gray_color, 0.98 - 0.26 * late + 0.24 * streak + 0.30 * fibre + per(id, "gv", -0.13, 0.13), 0.02 * streak + per(id, "gw", -0.025, 0.025))
+gray = mix(gray, gray_color * (0.46 + 0.12 * ragged), 0.75 * eye)
+gray = gray * (1 - 0.20 * heart - 0.40 * rim - 0.55 * check_)
+gray = mix(gray, gray_color * 0.40, 0.75 * dot_)
+col = mix(fresh, gray, clamp(old * 1.15))
+rough = 0.72 + 0.18 * old + 0.05 * fibre
+// Traces of the saw on new boards.
+saw = noise("saw", 4, 110, octaves = 2, gain = 0.7, u = gu, v = gv + 0.004 * bend) * (1 - clamp(1.6 * old)) * smooth(-0.3, 0.6, noise("sawn", 5, 4, octaves = 4))
+h += 0.00016 * saw
+col = col * (1 + 0.035 * saw)
+
+// Splits start at the ends and follow the grain.
+if cracks {
+  sp = noise("split", 34, 2, octaves = 4, gain = 0.55, u = gu + 0.004 * bend, v = gv)
+  need = 0.62 - 0.30 * cracks * (0.5 + 0.5 * old) - 0.30 * smooth(0.16, 0.0, endd) * cracks
+  thin = 1 - abs(sp - 0.12) / 0.035
+  on_ = smooth(need, need + 0.12, noise("splitwhere", 9, 2, octaves = 3, gain = 0.5, u = gu, v = gv) + 0.25)
+  cut = clamp(thin) * on_
+  hair = smooth(0.50 - 0.18 * cracks * old, 0.72, noise("check", 150, 6, octaves = 2, gain = 0.6, u = gu, v = gv)) * old * cracks
+  h -= 0.0034 * cut + 0.0010 * hair
+  col = col * (1 - 0.72 * cut) * (1 - 0.40 * hair)
+}
+// Worn corners.
+round_ = smooth(0.0055, 0.0, side) + smooth(0.004, 0.0, endd)
+h -= 0.0016 * round_ * round_ * (0.4 + old)
+
+if paint {
+  hold = noise("hold", 7, 3, octaves = 7, gain = 0.62) + 0.45 * streak - 0.4 * round_ + 0.35 * late + 0.25 * per(id, "hold", -1, 1) - 0.3 * eye
+  on2 = cover(hold, paint, 0.03)
+  rim = cover(hold, min(1, paint + 0.06), 0.05) * (1 - on2)
+  lift = on2 * (1 - cover(hold, max(0, paint - 0.10), 0.08))
+  crackle = smooth(0.55, 0.9, ridges("crackle", 80, 12, 2, 0.6, 5, gu, gv)) * smooth(-0.4, 0.3, hold)
+  coat = tint(paint_color, 0.96 + 0.08 * noise("fade", 3, octaves = 6) + 0.06 * fibre, 0.03 * fine)
+  coat = mix(coat, mix(paint_color, #cfcabd, 0.55), 0.4 * lift)
+  coat = coat * (1 - 0.55 * crackle)
+  col = mix(col * (1 - 0.35 * rim), coat, on2)
+  rough = mix(rough, 0.62 + 0.08 * fine, on2)
+  h += on2 * (0.0007 + 0.0010 * lift) - 0.0006 * crackle * on2
+}
+// Two nails where a beam runs behind; rust runs down from them.
+ny = (v * 2) % 1 - 0.5
+off = per(i + 40 * floor(v * 2), "nail", -0.05, 0.05)
+nx = min(abs(x - 0.18 - 0.4 * off), abs(x - 0.82 + 0.4 * off)) / k
+nd = hypot(nx, ny / 2 + 0.2 * off)
+nail = smooth(0.0036, 0.0030, nd)
+stain = clamp(drip(smooth(0.0050, 0.0030, nd), 0.10) * 2.2) * (0.25 + 0.75 * old)
+col = mix(col, tint(#4a2f20, 0.9 + 0.3 * streak), 0.62 * stain)
+col = mix(col, tint(#4b3a30, 0.8 + 0.5 * clamp(0.5 + grit)), nail)
+rough = mix(rough, 0.70, nail)
+h = mix(h - 0.0009 * smooth(0.0060, 0.0036, nd), 0.0002 + 0 * h, nail)
+
+wide = (0.0006 + 0.0032 * gaps * per(i, "gap", 0.2, 1.3)) * (1 + 0.30 * noise("gapedge", 3, 14, octaves = 5, gain = 0.6))
+gap = smooth(wide, 0.55 * wide, side)
+butt = smooth(0.0016, 0.0008, endd + 0.0004 * fibre)
+gap = max(gap, butt)
+if dirt {
+  low = smooth(0.030, 0.0, side) * 0.45 + smooth(0.05, 0.0, endd) * 0.6
+  grime = cover(noise("grime", 4, 2, 7, 0.62) + low - 0.35 * late + 0.25 * streak, 0.75 * dirt, 0.6)
+  col = mix(col, col * rgb(0.50, 0.45, 0.38), 0.75 * grime)
+  film = cover(noise("film", 3, 2, 7, 0.6) + low, 0.40 * dirt, 0.7) * old
+  col = mix(col, tint(#6c7148, 0.8 + 0.3 * streak), 0.30 * film)
+  rough = mix(rough, 0.92, 0.5 * grime)
+}
+h += per(id, "z", -0.0012, 0.0012)
+if burnt {
+  char_ = cover(noise("char", 3, octaves = 7, gain = 0.6) + 0.4 * round_, 0.30 + 0.70 * burnt, 0.35) * burnt
+  crisp = cells("crisp", 7 * k, 34, jitter = 0.9, u = gu, v = gv)
+  scale_ = smooth(0.02, 0.22, crisp.edge)
+  h += char_ * (0.0030 * scale_ - 0.0030 + 0.0008 * per(crisp.id, "z"))
+  tone = tint(#262423, 0.55 + 0.45 * scale_ + 0.35 * per(crisp.id, "v") + 0.25 * fibre)
+  col = mix(col * mix(rgb(1, 1, 1), rgb(0.55, 0.42, 0.32), burnt), tone, char_)
+  ash = cover(noise("ash", 5, octaves = 7, gain = 0.65) + 0.3 * scale_, 0.12 * burnt, 0.3)
+  col = mix(col, #8f8b85, 0.45 * ash)
+  rough = mix(rough, 0.55 + 0.25 * per(crisp.id, "r"), char_ * (1 - ash))
+}
+if moss {
+  tuft = noise("tuft", 120, octaves = 4, gain = 0.8)
+  pad = noise("pad", 28, octaves = 4)
+  m = cover(0.9 * noise("mosswhere", 4, octaves = 7, gain = 0.62) + 0.9 * smooth(0.022, 0.0, side) + 0.5 * smooth(0.05, 0, endd), 0.75 * moss, 0.14)
+  col = mix(col, ramp(0.42 + 0.50 * tuft + 0.28 * pad, 0, #1d260c, 0.5, #485823, 1, #8f9849), 0.96 * m)
+  rough = mix(rough, 0.96, m)
+  h += 0.0036 * clamp(blur(m, 0.008) * m) * (1 + 0.5 * pad) + 0.0010 * tuft * m
+  gap = gap * (1 - 0.8 * m)
+}
+if wet {
+  damp = cover(noise("damp", 3, 2, 6, 0.55), 0.25 + 0.75 * wet, 0.5) * min(1, 1.5 * wet)
+  col = mix(col, saturate(col * 0.55, 1.15), damp)
+  rough = mix(rough, 0.30 + 0.12 * clamp(0.5 + fine), 0.85 * damp)
+}
+out color = mix(col, #15110d, 0.94 * gap)
+out rough = clamp(mix(rough, 0.95, gap), 0.05, 1)
+out height = h - 0.009 * gap

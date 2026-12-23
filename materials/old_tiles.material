@@ -1,0 +1,88 @@
+about "Real old wall tiles in an abandoned room: cracked, dirty, some fallen off to bare mortar."
+group "Tiles"
+color color = #cfd0c8 "Glaze."
+color grout_color = #8b857a "Joints."
+color wall_color = #9a9082 "Mortar behind the tiles."
+count across = 12 in 4..24 "Tiles across."
+dial broken = 0.35 "Cracked tiles and broken corners."
+dial missing = 0.18 "Tiles that fell off."
+dial dirt = 0.6 "Grime, limescale and rust."
+dial gloss = 0.7 "Shine that is left."
+dial mold = 0.2 "Black mould and green film."
+look "Hospital green": color=#9fb5a2, dirt=0.7
+look "Pool blue": color=#8fb2bd, missing=0.1, mold=0.5
+look "Kitchen": color=#ddd8c8, dirt=0.4, missing=0.04, broken=0.15
+look "Falling off": missing=0.6, broken=0.7, dirt=0.8
+look "Big beige tiles": color=#c9c3b2, across=8, dirt=0.75, broken=0.4
+look "Brown seventies": color=#8a6a4a, grout_color=#6f685e, dirt=0.5
+
+g = tiles(across)
+m = 1 / across
+broad = noise("broad", 3, octaves = 6, gain = 0.55)
+cloud = noise("cloud", 9, octaves = 8, gain = 0.64)
+fine = noise("fine", 60, octaves = 5, gain = 0.72)
+grit = noise("grit", 210, octaves = 3, gain = 0.85)
+lean = per(g.id, "turn", -0.010, 0.010)
+x = g.x + lean * g.y - per(g.id, "dx", -0.010, 0.010) * m
+y = g.y - lean * g.x - per(g.id, "dy", -0.010, 0.010) * m
+d = box(x, y, 0.470 * m, 0.470 * m, 0.02 * m)
+patch = noise("patch", 3, octaves = 5, gain = 0.55)
+gone = (at(patch, (floor(u * across) + 0.5) * m, (floor(v * across) + 0.5) * m) * 0.55 + per(g.id, "gone") * 1.0) < 1.05 * missing - 0.02
+// Cracks run straight through single tiles; corners break off along them.
+has = per(g.id, "crack") < 0.75 * broken
+ang = per(g.id, "ang", 0, PI)
+bent = 0.05 * m * noise("bent", 2 * across, octaves = 5, gain = 0.6)
+l1 = x * cos(ang) + y * sin(ang) - per(g.id, "l1", -0.25, 0.25) * m + bent
+l2 = y * cos(ang + 0.5) - x * sin(ang + 0.5) - per(g.id, "l2", -0.2, 0.2) * m - bent
+c1 = smooth(0.0011, 0.0004, abs(l1)) * has
+c2 = smooth(0.0011, 0.0004, abs(l2)) * has * (l1 > 0) * (per(g.id, "two") < 0.6)
+crack = max(c1, c2)
+corner_ = has * (per(g.id, "corner") < 0.55) * (l1 > 0) * (l2 > 0)
+half_gone = max(gone, corner_)
+on = smooth(-0.0004, 0.0004, d + 0.0006 * fine * has) * (1 - half_gone)
+chip = cover(noise("chip", 30, octaves = 5, gain = 0.6) + 1.1 * smooth(0.06 * m, 0, d) + 0.9 * blur(crack, 0.002), 0.20 * broken, 0.05) * on
+h_t = 0.0060 + 0.0016 * smooth(0, 0.05 * m, d) + 0.5 * (per(g.id, "tx", -0.012, 0.012) * x + per(g.id, "ty", -0.012, 0.012) * y) / m * m + per(g.id, "z", -0.0005, 0.0005) + 0.00020 * broad - 0.0020 * crack - 0.0012 * chip
+wavy = 0.00012 * noise("wavy", 24, octaves = 3)
+glaze = tint(color, 0.98 + per(g.id, "v", -0.045, 0.045) + 0.03 * broad + 0.015 * grit, per(g.id, "w", -0.012, 0.012))
+craze = cells("craze", 90, jitter = 1)
+net = smooth(0.05, 0.01, craze.edge) * smooth(0, 0.6, noise("crazed", 4, octaves = 4) + per(g.id, "cz", -0.5, 0.5))
+glaze = glaze * (1 - 0.16 * net * (0.3 + dirt))
+clay = tint(#b7a58c, 0.92 + 0.14 * fine + 0.14 * grit)
+tile_ = mix(glaze, clay, chip) * (1 - 0.70 * crack)
+// Behind: ridges of mortar left by the trowel.
+comb = sin(TAU * (across * 5 * v + 0.6 * per(g.id, "comb") + 0.25 * noise("comb", 5, octaves = 3)))
+behind = tint(wall_color, 0.90 + 0.12 * cloud + 0.14 * fine + 0.16 * grit + 0.05 * comb, 0.03 * cloud)
+h_b = 0.0004 + 0.0007 * comb * smooth(-0.5, 0.4, cloud + 0.3) + 0.0009 * fine + 0.0012 * cloud + 0.0003 * grit
+grout = tint(grout_color, 0.92 + 0.10 * cloud + 0.16 * grit)
+h_g = 0.0054 + 0.0006 * fine - 0.0036 * cover(noise("gl", 9, octaves = 6, gain = 0.62), 0.35 * broken, 0.12)
+joint = smooth(0.0004, -0.0004, d)
+near_gone = half_gone
+base = mix(behind, grout, joint * (1 - near_gone))
+hb = mix(h_b, h_g, joint * (1 - near_gone))
+col = mix(base, tile_, on)
+h = mix(hb, h_t + wavy, on)
+rough = mix(0.94, clamp(mix(0.62, 0.10, gloss) + 0.05 * fine + 0.5 * chip), on)
+if dirt {
+  edge_ = smooth(0.12 * m, 0, d) * on
+  grime = cover(noise("grime", 4, 3, 8, 0.64) + 0.45 * edge_ + 0.2 * per(g.id, "d", -1, 1), 0.62 * dirt, 0.7)
+  col = mix(col, col * rgb(0.60, 0.53, 0.42), 0.80 * grime)
+  run = clamp(drip(clamp(noise("source", 13, 6, 5, 0.6) - 0.22) + 0.35 * half_gone * smooth(0.1, 0.5, cloud), 0.20) * 1.5) * dirt
+  col = mix(col, col * rgb(0.66, 0.50, 0.36), 0.70 * run)
+  lime = cover(noise("lime", 6, 3, 7, 0.62), 0.15 * dirt, 0.3) * on
+  col = mix(col, #cdc8bb, 0.40 * lime)
+  col = mix(col, col * 0.45, 0.6 * dirt * joint * (1 - half_gone))
+  rough = mix(rough, 0.80, clamp(0.75 * grime + 0.4 * run + 0.5 * lime))
+}
+if mold {
+  k = cover(noise("mold", 4, octaves = 8, gain = 0.72) + 0.7 * joint + 0.3 * half_gone, 0.32 * mold, 0.25)
+  dots = cells("dots", 130, jitter = 1)
+  spot = smooth(0.5, 0.2, dots.near / per(dots.id, "s", 0.5, 1.6)) * cover(noise("mold", 4, octaves = 8, gain = 0.72), 0.55 * mold, 0.5)
+  col = mix(col, tint(#2b2d26, 0.9 + 0.3 * grit), 0.72 * clamp(k + 0.7 * spot))
+  film = cover(noise("film", 3, 2, 7, 0.6), 0.5 * mold, 0.8)
+  col = mix(col, tint(#6c7450, 0.9 + 0.2 * cloud), 0.30 * film)
+  rough = mix(rough, 0.85, 0.8 * k)
+}
+deep = clamp((blur(h, 0.006) - h) / 0.004)
+out color = col * (1 - 0.40 * deep)
+out rough = clamp(rough, 0.05, 1)
+out height = h

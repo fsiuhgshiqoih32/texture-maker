@@ -1,0 +1,106 @@
+about "Real wall of rough field stones, stacked dry or with mortar, with lichen and moss."
+group "Walls"
+color color = #837c71 "Stones."
+color second = #6f6a66 "Other stones in between."
+color mortar_color = #968c7b "Mortar."
+count rows = 9 in 4..18 "Rows of stones up the tile."
+dial mortar = 0 "Mortar between the stones. 0 is stacked dry."
+dial rough_cut = 0.6 "How rough the stones are."
+dial variety = 0.55 "How different the stones are."
+dial lichen = 0.4 "Lichen."
+dial moss = 0.2 "Moss in the joints."
+dial wet = 0 "Wet from rain."
+look "Mossy": moss=0.75, lichen=0.5
+look "With mortar": mortar=0.8, moss=0.05
+look "Old castle": mortar=0.6, color=#918a7d, second=#7d7568, moss=0.3, rows=8
+look "Dark slate": color=#5a5c61, second=#4c4a4a, rows=16, lichen=0.3, moss=0.1
+look "Warm sandstone": color=#a58862, second=#8a6f52, mortar=0.4, moss=0, lichen=0.2
+look "Rainy": wet=0.85, moss=0.4
+
+a, b = warp("w1", 9, 0.0060, 4)
+a, b = warp("w2", 46, 0.0012, 3, a, b)
+broad = noise("broad", 3, octaves = 5)
+cloud = noise("cloud", 9, octaves = 8, gain = 0.62)
+fine = noise("fine", 60, octaves = 5, gain = 0.72)
+grit = noise("grit", 200, octaves = 3, gain = 0.85)
+// Flat stones, wider than high; small ones fill the gaps.
+m = rows
+across = max(2, round(m * 0.55))
+c = cells("stone", across, m, jitter = 0.82, u = a, v = b)
+way = slope(c.edge)
+d = c.edge / max(hypot(way.x, way.y), 0.6 * across)
+small = cells("small", across * 3, m * 3, jitter = 0.9, u = a, v = b)
+way2 = slope(small.edge)
+d2 = small.edge / max(hypot(way2.x, way2.y), 1.8 * across)
+gap = (0.0036 + 0.0036 * per(c.id, "gap")) * 9 / m
+tall = per(c.id, "tall", 0.6, 1.25)
+size = 1 / m
+in_ = d - gap - 0.0014 * noise("rag", 40, octaves = 4)
+body = clamp(in_ / (0.20 * size))
+round_ = 1 - (1 - body) ^ 2.6
+f1 = cells("f1", 3 * across, 2 * m, jitter = 1, u = a, v = b)
+f2 = cells("f2", 9 * across, 6 * m, jitter = 1, u = a, v = b)
+chip = f1.near * f1.near + 0.30 * (per(f1.id, "lx", -1, 1) * f1.x + per(f1.id, "ly", -1, 1) * f1.y) * smooth(0, 0.1, f1.edge)
+chip2 = f2.near * f2.near + 0.30 * (per(f2.id, "lx", -1, 1) * f2.x + per(f2.id, "ly", -1, 1) * f2.y) * smooth(0, 0.1, f2.edge)
+skin = rough_cut * size * (0.060 * chip + 0.022 * chip2) + 0.0010 * cloud + 0.0009 * fine + 0.00035 * grit
+lay = noise("lay", 4, 60, octaves = 4, gain = 0.6, u = a + per(c.id, "lu"), v = b + per(c.id, "lv"))
+skin += 0.0011 * lay * (per(c.id, "layered") < 0.5)
+big = size * (0.22 * round_ * tall + (per(c.id, "tx", -0.05, 0.05) * c.x + per(c.id, "ty", -0.06, 0.06) * c.y)) + skin * smooth(0, 0.3, body)
+in2 = clamp((d2 - 0.0018) / (0.07 * size))
+fill = size * (-0.10 + 0.10 * (1 - (1 - in2) ^ 2.4) * per(small.id, "tall", 0.3, 1.0)) + 0.5 * skin
+back = size * -0.16 + 0.0012 * fine
+stone_h = in_ > 0 ? max(big, fill) : (per(small.id, "on") < 0.62 ? max(fill, back) : back)
+is_big = in_ > 0 && big > fill
+sid = is_big ? c.id : small.id + 3000
+kind = per(sid, "kind")
+tone = kind < 0.45 ? color : kind < 0.45 + 0.4 * variety ? second : kind < 0.93 ? mix(color, #a08c70, 0.5 * variety) : mix(color, #5c4c42, 0.6 * variety)
+col = tint(tone, 0.95 + variety * per(sid, "v", -0.17, 0.17) + 0.11 * cloud + 0.12 * fine + 0.12 * grit + 0.05 * lay, variety * per(sid, "w", -0.03, 0.03) + 0.02 * cloud)
+rust = cover(noise("rust", 6, octaves = 7, gain = 0.62) + 0.3 * per(sid, "r", -1, 1), 0.16, 0.4)
+col = mix(col, tint(#8a623f, 0.9 + 0.2 * fine), 0.40 * rust)
+dark = (in_ <= 0) * (1 - smooth(0, 0.6, in2) * (per(small.id, "on") < 0.62))
+col = mix(col, #2a2521, 0.80 * dark)
+rough = 0.88 + 0.05 * grit
+h = stone_h
+if mortar {
+  mh = size * (0.02 + 0.10 * mortar) + 0.0016 * noise("m", 24, octaves = 6, gain = 0.65) + 0.0007 * grit - size * 0.14 * cover(noise("mlost", 6, octaves = 6, gain = 0.6), 0.25 * (1 - 0.6 * mortar), 0.15)
+  on = smooth(-0.0006, 0.0006, mh - h)
+  col = mix(col, tint(mortar_color, 0.93 + 0.12 * cloud + 0.12 * fine + 0.20 * grit, 0.02 * cloud), on)
+  rough = mix(rough, 0.95, on)
+  h = max(h, mh)
+}
+deep = clamp((blur(h, 0.18 * size) - h) / (0.09 * size))
+high = clamp((h - blur(h, 0.18 * size)) / (0.09 * size))
+col = col * (1 - 0.55 * deep) * (1 + 0.05 * high)
+if lichen {
+  la, lb = warp("lw", 26, 0.008, 4)
+  crust = noise("crust", 130, octaves = 3, gain = 0.8)
+  for k in 0..3 {
+    n = k == 0 ? 10 : k == 1 ? 24 : 54
+    q = cells("lichen" + k, n, jitter = 1, u = la, v = lb)
+    here = noise("lwhere" + k, 3, octaves = 5, gain = 0.6) + 0.4 * high - 1.2 * deep
+    r = per(q.id, "size", 0.08, 0.42) * (per(q.id, "on") + 0.45 * here < 0.10 + 0.60 * lichen)
+    spot = smooth(0.0, 0.05, r - q.near * (1 + 0.3 * fine)) * (r > 0.05)
+    kk = per(q.id, "kind")
+    lt = kk < 0.5 ? #a7a899 : kk < 0.75 ? #7f8468 : kk < 0.92 ? #4d4c46 : #ad8c42
+    spot = spot * clamp(0.70 + 0.9 * crust) * (1 - deep)
+    col = mix(col, tint(lt, 0.86 + 0.34 * crust), 0.80 * spot)
+    h += 0.0006 * spot * (1 + crust)
+  }
+}
+if moss {
+  tuft = noise("tuft", 120, octaves = 4, gain = 0.8)
+  pad = noise("pad", 28, octaves = 4)
+  up = clamp(slope(blur(h, 0.10 * size)).y * 1.2, -1, 1)
+  mm = cover(0.8 * noise("mosswhere", 4, octaves = 7, gain = 0.6) + 0.5 * up + 0.8 * deep, 0.66 * moss, 0.14)
+  col = mix(col, ramp(0.42 + 0.50 * tuft + 0.28 * pad, 0, #1d260c, 0.5, #485823, 1, #8f9849), 0.96 * mm)
+  rough = mix(rough, 0.96, mm)
+  h = mix(h, mix(h, blur(h, 0.006), 0.6) + 0.0045 * clamp(blur(mm, 0.008) * mm) * (1 + 0.5 * pad) + 0.0011 * tuft, mm)
+}
+if wet {
+  damp = cover(noise("damp", 3, 2, 6, 0.55) + 0.2 * deep, 0.25 + 0.75 * wet, 0.5) * min(1, 1.5 * wet)
+  col = mix(col, saturate(col * 0.52, 1.15), damp)
+  rough = mix(rough, 0.28 + 0.12 * clamp(0.5 + fine), 0.85 * damp)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

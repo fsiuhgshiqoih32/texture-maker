@@ -1,0 +1,156 @@
+about "Straw: a thatched roof, or hay lying loose."
+group "Nature"
+color color = #c0a05c "Straw colour."
+choice kind = thatch | hay | palm | needles "Bundles laid in rows, loose hay, palm leaves or pine needles."
+dial age = 0.3 "Grey and dark parts."
+dial messy = 0.35 "How untidy it is."
+dial snow = 0 "Snow lying on it."
+dial moss = 0 "Moss growing on it."
+dial twigs = 0 "Twigs and cones in between."
+look "Fresh hay bale": kind=hay, color=#c9ad5e, age=0.1
+look "Old cottage roof": age=0.8, messy=0.5, color=#a58a58
+look "Dry reeds": color=#b59b74, messy=0.1
+look "Palm roof": kind=palm, color=#b8955a, age=0.25, messy=0.3
+look "Pine needles": kind=needles, color=#9a5a30, twigs=0.35, age=0.1, messy=0.5
+look "Snowy roof": snow=0.6, color=#a08452, age=0.5
+look "Mossy thatch": moss=0.7, age=0.7, color=#94804f, messy=0.5
+look "Bird nest": kind=hay, twigs=1, color=#8f7350, messy=1, age=0.6
+look "Green reeds": color=#7f9a45, messy=0.6, age=0
+
+rows = 5
+row_h = 0.03 * noise("rowbend", 3, octaves = 3)
+x_ = frac((v + 0.25 * row_h) * rows)
+patch = noise("patch", 4, octaves = 5, gain = 0.6)
+old = cover(patch + 0.3 * noise("old2", 20, octaves = 3), 0.8 * age, 0.4)
+if kind == "thatch" {
+  scatter stems (120, each = 5) {
+    shape = "stick"
+    angle = PI / 2 + gauss(0.05 + 0.28 * messy) + 0.25 * messy * at(patch)
+    length = rnd(0.08, 0.17)
+    width = rnd(0.0010, 0.0018)
+    bend = gauss(0.03 + 0.08 * messy)
+    // Every row starts high and runs down under the start of the next one.
+    z = 0.035 * at(x_) + rnd(0, 0.008)
+    crease = 0.9
+    own = tint(color, rnd(0.62, 1.2), gauss(0.06))
+    color = mix(own, #6b5f4e * rnd(0.6, 1.1), clamp(at(old) * rnd(0.5, 1.2)))
+    rough = 0.75
+  }
+}
+else if kind == "palm" {
+  // Dry palm leaves in rows: split fingers hang from a rib that runs along each row.
+  scatter stems (34, each = 26, tag = "palm") {
+    shape = "leaf"
+    way = PI / 2 + same_gauss(0.06 + 0.22 * messy)
+    side = i % 2 * 2 - 1
+    step = floor(i / 2) / 12
+    x += (step - 0.5) * 0.030 * side
+    angle = way + side * (0.10 + 0.50 * step) + gauss(0.04 + 0.10 * messy)
+    length = rnd(0.10, 0.19)
+    width = rnd(0.0028, 0.0050)
+    bend = -side * rnd(0, 0.16) + gauss(0.05)
+    rise = 0.05
+    z = 0.050 * at(x_) + same(0, 0.010) + 0.001 * (i % 13)
+    crease = 0.8
+    own = tint(color, same(0.70, 1.18) * rnd(0.82, 1.15), same_gauss(0.05))
+    color = mix(own, #6b5f4e * rnd(0.6, 1.1), clamp(at(old) * rnd(0.5, 1.2)))
+    tip = rnd(0.1, 0.5)
+    tip_color = mix(own, #5f452a, 0.6)
+    rough = 0.72
+  }
+}
+else if kind == "needles" {
+  // Pairs of long needles that share one foot.
+  scatter stems (78, each = 6, tag = "needles") {
+    pair = floor(i / 2)
+    shape = "stick"
+    angle = same(0, TAU) + pair * 2.1 + rnd(-0.12, 0.12) + 0.16 * (i % 2) + gauss(0.5 * messy)
+    x += (pair - 1) * 0.004
+    length = rnd(0.045, 0.095)
+    width = rnd(0.0007, 0.0011)
+    bend = gauss(0.10 + 0.10 * messy)
+    rise = rnd(0, 0.22)
+    droop = rnd(0, 0.4)
+    z = 0.012 * at(patch) + rnd(0, 0.022)
+    crease = 0.9
+    own = tint(rnd() < 0.05 ? #6f7f3a : color, rnd(0.55, 1.35), gauss(0.07))
+    color = mix(own, #5b5044 * rnd(0.6, 1.1), clamp(at(old) * rnd(0.5, 1.2)))
+    rough = 0.7
+  }
+}
+else {
+  scatter stems (105, each = 5) {
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.05, 0.20)
+    width = rnd(0.0008, 0.0019)
+    bend = gauss(0.16 + 0.25 * messy)
+    rise = rnd(0, 0.35)
+    droop = rnd(0, 0.6)
+    z = 0.012 * at(patch) + rnd(0, 0.030)
+    crease = 0.9
+    own = tint(rnd() < 0.12 ? mix(color, #7f8a42, 0.6) : color, rnd(0.62, 1.2), gauss(0.06))
+    color = mix(own, #6b5f4e * rnd(0.6, 1.1), clamp(at(old) * rnd(0.5, 1.2)))
+    rough = 0.75
+  }
+}
+p = draw(stems)
+top = mix(0, p.height, p.cover)
+deep = smooth(-0.008, 0.007, top - blur(top, 0.014))
+col = mix(#2a2015, p.color * (0.34 + 0.82 * deep), p.cover)
+rough = mix(0.95, p.rough + 0.12 * (1 - deep), p.cover)
+h = 0.8 * top
+n = p.normal * rgb(0.85, 0.85, 1)
+face_ = mix(rgb(0, 0, 1), n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2 + 0.0001), p.cover)
+if twigs {
+  scatter wood (17, each = 3) {
+    keep = rnd() < 0.85 * twigs
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.06, 0.20)
+    width = rnd(0.0022, 0.0048)
+    bend = gauss(0.18)
+    rise = rnd(0, 0.10)
+    droop = rnd(-0.1, 0.2)
+    z = rnd(0.010, 0.030)
+    crease = 1
+    color = tint(#5e4632, rnd(0.6, 1.3), gauss(0.05))
+    tip = 0.1
+    tip_color = #8f7350
+    rough = 0.8
+  }
+  w = draw(wood)
+  up = w.cover * (w.height > top - 0.004)
+  bark = noise("bark", 90, octaves = 3, gain = 0.7)
+  col = mix(col * (1 - 0.35 * blur(up, 0.006)), w.color * (1 + 0.3 * bark), up)
+  rough = mix(rough, 0.85, up)
+  h = mix(h, 0.8 * max(w.height, top), up)
+  face_ = mix(face_, w.normal, up)
+}
+if moss {
+  fine = noise("mossfine", 34, octaves = 5, gain = 0.65)
+  m = cover(noise("mosswhere", 4, octaves = 6, gain = 0.6) + 0.35 * fine - 0.35 * deep, 0.75 * moss, 0.16)
+  tuft = noise("tuft", 85, octaves = 3, gain = 0.8)
+  pad = noise("pad", 22, octaves = 3)
+  col = mix(col, ramp(0.42 + 0.5 * tuft + 0.3 * pad, 0, #252e11, 0.5, #5a6f2c, 1, #a3aa58), 0.95 * m)
+  rough = mix(rough, 0.96, m)
+  soft_ = blur(h, 0.012) + 0.006 * blur(m, 0.012) * (1.4 + pad) + 0.0016 * tuft
+  h = mix(h, soft_, m)
+  face_ = mix(face_, normals(soft_), m)
+}
+if snow {
+  drift = noise("drift", 4, octaves = 7, gain = 0.6)
+  // On a roof the snow lies on the lower half of every row and hangs a little over its edge.
+  y_ = frac((v + 0.25 * row_h - 0.014 + 0.030 * noise("hang", 7, octaves = 5, gain = 0.55)) * rows)
+  ledge = kind == "hay" || kind == "needles" ? 0 : y_ * smooth(1, 0.84, y_) * 1.25 - 0.5
+  m = cover(0.8 * drift + 0.9 * ledge + 14 * (blur(h, 0.004) - blur(h, 0.02)), 0.95 * snow, 0.14)
+  soft_ = blur(h, 0.016) + 0.012 * blur(m, 0.014) + 0.0012 * noise("snowfine", 26, octaves = 5)
+  col = mix(col, #e9eff6 * (0.95 + 0.05 * drift), 0.97 * m)
+  rough = mix(rough, 0.82, m)
+  h = mix(h, soft_, m)
+  face_ = mix(face_, normals(soft_), m)
+}
+out color = col
+out rough = rough
+out height = h
+out normal = face_

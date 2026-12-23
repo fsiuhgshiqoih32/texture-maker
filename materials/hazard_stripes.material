@@ -1,0 +1,164 @@
+about "Painted warning stripes, barriers, chevrons and checks on metal or concrete, new or worn."
+group "Metal"
+color color = #e0a81c "First paint."
+color color2 = #1f1f20 "Second paint."
+choice pattern = stripes | chevrons | checker | blocks "Shape of the paint."
+count count = 4 in 2..12 step 2 "Stripes or fields across the tile."
+choice ground = plate | concrete | tread "What is painted."
+dial wear = 0.4 "Paint that is scratched and gone."
+dial dirt = 0.3 "Rust, oil and tyre marks."
+dial gloss = 0.4 "Shine of the paint."
+look "Red barrier": pattern=stripes, color=#c4241c, color2=#e9e6df, count=2, ground=plate, wear=0.06, dirt=0.05, gloss=0.8
+look "Race flag": pattern=checker, color=#ece9e2, color2=#19191b, count=6, ground=plate, wear=0, dirt=0, gloss=0.9
+look "Sharp bend": pattern=chevrons, color=#efece4, color2=#b3201c, count=4, ground=plate, wear=0.12, dirt=0.15, gloss=0.5
+look "Loading dock": pattern=stripes, count=6, ground=concrete, wear=0.75, dirt=0.7, gloss=0.1
+look "Bunker door": pattern=chevrons, color=#b98f24, color2=#2b2a28, count=2, ground=plate, wear=0.8, dirt=1, gloss=0.1
+look "Blue ramp": pattern=blocks, color=#1f5fa8, color2=#e6e4dc, count=4, ground=tread, wear=0.5, dirt=0.4, gloss=0.5
+look "Kerb stones": pattern=blocks, color=#b8281f, color2=#dedbd2, count=2, ground=concrete, wear=0.55, dirt=0.5, gloss=0.2
+
+n = count
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 7, gain = 0.58)
+a, b = warp("hand", 40, 0.0005 + 0.0008 * wear, 3)
+e = 0.8 * pixel
+
+// ---- Which paint, and how far to the border between the two.
+if pattern == "stripes" {
+  s = frac((a + b) * n)
+  first = s < 0.5
+  d = (0.25 - abs(abs(s - 0.5) - 0.25)) / n * 0.7071
+}
+if pattern == "chevrons" {
+  // Arrowheads in two columns.
+  x = abs(wrap(a * 2)) / 2
+  s = frac((b + x) * n)
+  first = s < 0.5
+  d = (0.25 - abs(abs(s - 0.5) - 0.25)) / n * 0.7071
+}
+if pattern == "checker" {
+  t = tiles(n, n, a + 0.5 / n, b + 0.5 / n)
+  first = (floor(a * n + 0.5) + floor(b * n + 0.5)) % 2 == 0
+  d = t.d
+}
+if pattern == "blocks" {
+  // Upright fields side by side.
+  s = a * n + 0.5
+  first = floor(s) % 2 == 0
+  d = (0.5 - abs(frac(s) - 0.5)) / n
+}
+
+// ---- The ground.
+if ground == "plate" {
+  // Steel sheets with seams, rivets and shallow dents.
+  bolts = 8
+  t = tiles(2, 2)
+  dents = noise("dents", 5, octaves = 3, gain = 0.4)
+  seam = smooth(0.0035, 0.0012, t.d)
+  rx = t.x
+  ry = t.y
+  near_x = 0.25 - abs(rx)
+  near_y = 0.25 - abs(ry)
+  fx = abs(frac((rx + 0.25) * 2 * bolts) - 0.5) / (2 * bolts)
+  fy = abs(frac((ry + 0.25) * 2 * bolts) - 0.5) / (2 * bolts)
+  r1 = hypot(fx, near_y - 0.020)
+  r2 = hypot(fy, near_x - 0.020)
+  rv = min(r1, r2 + 9 * (near_y < 0.062))
+  rivet = sqrt(clamp(1 - (rv / 0.0095) ^ 2))
+  h = 0.0055 * dents * (0.3 + wear) + 0.0052 * rivet - 0.0050 * seam + 0.0008 * smooth(0.012, 0.004, t.d)
+  bare = tint(#8d8b88, 1 + 0.06 * cloud + 0.06 * strokes("mill", 140, 0.02, 0, 3) + 0.05 * grit)
+  bare_r = 0.42 + 0.08 * fine
+  bare_m = 1
+  raised = max(0.75 * rivet, 0.5 * smooth(0.010, 0.004, t.d) * (1 - seam))
+  low = max(seam, smooth(0.016, 0.010, rv) * (1 - smooth(0.0100, 0.0085, rv)))
+}
+if ground == "concrete" {
+  pores = cells("pores", 44, jitter = 1)
+  pore = smooth(0.34 * per(pores.id, "s", 0.1, 1) ^ 2, 0.02, pores.near) * (per(pores.id, "is") < 0.5)
+  swirl = noise("trowel", 9, 14, 6, 0.6)
+  joint = pattern == "blocks" ? smooth(0.0065, 0.0025, abs(wrap(u * n + 0.5)) / n) : smooth(0.0045, 0.0015, abs(wrap(v - 0.5)))
+  chipd = pattern == "blocks" ? smooth(0.016, 0.0, abs(wrap(u * n + 0.5)) / n - 0.010 * noise("chips", 22, octaves = 4)) : smooth(0.010, 0.0, abs(wrap(v - 0.5)) - 0.007 * noise("chips", 22, octaves = 4))
+  crack = cracks("crack", 3, 0.0022, 0.25 + 0.3 * wear)
+  h = 0.0016 * swirl + 0.0004 * grit - 0.0032 * pore - 0.0085 * max(joint, 0.5 * chipd) - 0.0035 * crack
+  bare = tint(#96918a, 1 + 0.10 * swirl + 0.08 * cloud + 0.10 * grit)
+  bare_r = 0.88 + 0.05 * grit
+  bare_m = 0
+  raised = 0.35 * smooth(0, 0.7, swirl)
+  low = max(pore, joint, 0.7 * chipd, crack)
+}
+if ground == "tread" {
+  // Raised bars, turned from one field to the next.
+  t = tiles(14)
+  turned = (floor(u * 14) + floor(v * 14)) % 2
+  lx = (t.x + t.y) * 0.7071 * 14
+  ly = (t.x - t.y) * 0.7071 * 14
+  p = turned ? lx : ly
+  q = turned ? ly : lx
+  lug = 1 - hypot(p / 0.52, q / 0.125)
+  bar = smooth(0, 0.45, lug)
+  h = 0.0062 * bar + 0.0020 * noise("dents", 5, octaves = 3) * (0.3 + wear)
+  bare = tint(#95938f, 1 + 0.06 * cloud + 0.05 * grit)
+  bare_r = 0.36 + 0.08 * fine
+  bare_m = 1
+  raised = bar
+  low = smooth(-0.35, -0.02, lug) * (1 - smooth(-0.02, 0.1, lug))
+}
+
+// ---- Paint: two coats, one over the other, with roller marks.
+over = smooth(-e, e, first ? d : -d)
+roll = noise("roll", 90, 30, 4, 0.65)
+body = first ? color * 1.0 : color2 * 1.0
+body = mix(color2 * 1.0, color * 1.0, over)
+body = tint(body, 1 + 0.05 * cloud + 0.035 * roll + 0.03 * grit * (1 - gloss))
+// The sun bleaches it, unevenly.
+body = mix(body, mix(body, #d8d2c4, 0.16), wear * smooth(-0.3, 0.6, noise("sun", 3, octaves = 5)))
+rough = mix(0.72, 0.13, gloss) + 0.05 * roll * (1 - 0.6 * gloss) + 0.04 * cloud
+metal = 0
+thick_ = 0.0008
+gone = 0
+if wear {
+  wf = noise("wf", 7, octaves = 8, gain = 0.66) + 0.85 * raised * (0.4 + wear) + 0.45 * low + 0.25 * noise("wide", 3, octaves = 3)
+  gone = cover(wf, 0.50 * wear ^ 1.3, 0.05)
+  // Scratches where things scraped along.
+  sc = smooth(0.70, 0.90, strokes("s1", 46, 0.018, 0.25, 4) + 0.22 * wear) + smooth(0.74, 0.92, strokes("s2", 60, 0.018, 2.75, 4) + 0.22 * wear)
+  gone = max(gone, clamp(sc) * smooth(0.0, 0.35, noise("sw", 4, octaves = 4) + 0.9 * wear - 0.3))
+  // Primer shows round the bare places.
+  prim = cover(wf, 0.50 * wear ^ 1.3 + 0.07 * wear, 0.05) * (1 - gone)
+  body = mix(body, mix(body, ground == "concrete" ? #b7b1a5 * 1.0 : #8f5a48 * 1.0, 0.6), 0.75 * prim)
+  rough = mix(rough, 0.8, 0.6 * prim)
+}
+col = mix(body, bare, gone)
+rough = mix(rough, bare_r, gone)
+metal = bare_m * gone
+h += thick_ * (1 - gone) + 0.00025 * over * (1 - gone) + 0.00012 * roll * (1 - gone)
+if dirt {
+  if ground == "concrete" {
+    // Tyres and oil.
+    tyre = smooth(0.10, 0.03, abs(wrap(2 * u + 0.06 * sin(TAU * v + rand("ty", 0, 0, TAU)) - rand("ty", 1))) / 2) * smooth(-0.35, 0.5, noise("tread", 70, 26, 4, 0.6) + 0.5 * cloud)
+    col = mix(col, #262423, 0.55 * dirt * tyre * (pattern != "blocks"))
+    rough = mix(rough, 0.62, 0.5 * dirt * tyre)
+    oil = cover(noise("oil", 4, octaves = 5, gain = 0.5), 0.10 * dirt, 0.10)
+    col = mix(col, col * 0.38, 0.8 * oil)
+    rough = mix(rough, 0.38, 0.8 * oil)
+  } else {
+    // Rust starts where the paint is gone and runs down.
+    src = clamp(gone * smooth(-0.2, 0.5, noise("rs", 9, octaves = 5)) + 0.6 * low)
+    runs = drip(src * smooth(0.0, 0.7, noise("lane", 70, 14, 3)), 0.16) * smooth(0.25, 1, dirt)
+    rust = clamp(cover(gone * 1.2 + 0.8 * low + noise("rust", 9, octaves = 7, gain = 0.66), 0.42 * dirt, 0.25) * max(gone, 0.35 * low))
+    rc = tint(mix(#57290f, #a4592a, smooth(-0.4, 0.5, noise("rc", 26, octaves = 5, gain = 0.65))), 1 + 0.15 * grit + 0.12 * fine)
+    col = mix(col, rc, 0.92 * rust)
+    col = mix(col, #7c4522, 0.55 * clamp(runs) * (1 - rust))
+    rough = mix(rough, 0.90, max(rust, 0.6 * clamp(runs)))
+    metal = metal * (1 - rust)
+    h += 0.0004 * rust * (0.6 + 0.4 * grit)
+  }
+  film = cover(0.9 * low + noise("film", 4, octaves = 8, gain = 0.63) - 0.3 * raised, 0.70 * dirt, 0.5)
+  col = mix(col, col * rgb(0.52, 0.47, 0.40), 0.60 * film * (0.4 + 0.6 * dirt))
+  rough = mix(rough, 0.86, 0.6 * film * dirt)
+}
+// Deep seams and pores stay dark.
+col = col * (1 - 0.55 * low * (ground == "tread" ? 0.4 : 1))
+out color = col
+out rough = clamp(rough, 0.06, 1)
+out metal = clamp(metal)
+out height = h

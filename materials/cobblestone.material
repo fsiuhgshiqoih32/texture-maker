@@ -1,0 +1,133 @@
+about "Rounded street stones set in earth, with optional moss and rain."
+group "Ground"
+color color = #7d7a74 "Stone colour."
+count stones = 7 in 3..20 "Stones across the tile."
+dial roundness = 0.6 "0 = flat worn paving, 1 = river pebbles."
+dial variation = 0.5 "Colour difference between stones."
+dial moss = 0.2 "Moss growing out of the gaps."
+dial wet = 0 "Rain: darker, shinier, puddles in the gaps."
+choice layout = wild | rows | round "Found stones, cut blocks laid in rows, or round river stones."
+dial grass = 0 "Grass growing between the stones."
+dial snow = 0 "Snow in the gaps and on the stones."
+look "After rain": wet=0.9, moss=0, roundness=0.85
+look "Mossy path": moss=0.85
+look "Big flagstones": stones=4, roundness=0.15, color=#8b8577, moss=0.1
+look "River stones": layout=round, stones=11, roundness=1, variation=1, moss=0, color=#94918b
+look "Grassy cobbles": grass=0.9, stones=6, moss=0.1, color=#8f8a80
+look "Snowy cobbles": snow=0.6, moss=0, stones=8, roundness=0.8, color=#6f7278
+look "Castle yard": layout=rows, stones=5, color=#968b78, roundness=0.35, moss=0.3
+look "Black lava stone": color=#343235, roundness=0.95, stones=9, moss=0, variation=0.3, wet=0.35
+look "Granite setts": layout=rows, stones=11, color=#a3a19d, roundness=0.45, moss=0, variation=0.8
+look "Sandstone": color=#c69a62, stones=5, roundness=0.3, moss=0, variation=0.7
+
+k = stones
+a, b = warp("shape", k, 0.10 / k, 3)
+a, b = warp("rag", k * 5, 0.018 / k, 3, a, b)
+c = cells("stones", k, jitter = 0.62, u = a, v = b)
+id = c.id
+border = c.edge
+if layout == "rows" {
+  a, b = warp("rowbend", 3, 0.10 / k, 2)
+  a, b = warp("rag", k * 5, 0.022 / k, 3, a, b)
+  e = bricks(k, 2 * max(1, round(k * 0.62)), u = a, v = b)
+  id = e.id
+  border = box(e.x, e.y, e.w / 2, e.h / 2, 0.16 / k) * k + per(id, "gap", -0.035, 0.015)
+}
+if layout == "round" {
+  turn = per(id, "turn", 0, TAU)
+  ex = c.x * cos(turn) + c.y * sin(turn)
+  ey = (c.y * cos(turn) - c.x * sin(turn)) * per(id, "long", 1, 1.35)
+  border = soft_min(c.edge * 1.3, per(id, "wide", 0.62, 0.82) - hypot(ex, ey), 0.07) + 0.05
+}
+t = clamp((border - 0.05) / mix(0.16, 0.42, roundness))
+dome = blur(sqrt(clamp(1 - (1 - t) ^ 2.2)), 0.012 / k)
+size = 1 / k
+tall = size * mix(0.09, 0.26, roundness)
+
+lumps = noise("lumps", k * 3, octaves = 6, gain = 0.55)
+grit = noise("grit", 150, octaves = 3, gain = 0.75)
+pits = smooth(0.4, 0.8, noise("pits", k * 9, octaves = 3))
+stone_h = tall * (dome * per(id, "tall", 0.82, 1.12)) + size * (0.018 * lumps * dome - 0.012 * pits)
+clods = noise("clods", k * 6, octaves = 5, gain = 0.6)
+earth_h = tall * 0.34 + size * 0.022 * clods
+if layout == "round" {
+  // Smaller pebbles lie between the large ones.
+  small = cells("small", round(k * 2.7), jitter = 0.9, u = a, v = b)
+  bead = sqrt(clamp(1 - (small.near / per(small.id, "sr", 0.42, 0.66)) ^ 2)) * smooth(0, 0.08, small.edge)
+  earth_h += tall * 0.42 * bead * per(small.id, "sh", 0.6, 1)
+}
+stone = smooth(-0.006 * size, 0.012 * size, stone_h - earth_h)
+h = max(stone_h, earth_h)
+
+value = 1 + variation * per(id, "val", -0.45, 0.42)
+veins = ridges("veins", k * 2, octaves = 2, sharp = 16)
+rock = tint(color, value * (1 + 0.26 * lumps + 0.22 * grit), variation * per(id, "warm", -0.09, 0.13))
+rock = mix(rock, color * 1.7, 0.16 * smooth(0.5, 0.95, veins))
+rock = mix(rock, color * 0.4, 0.5 * pits)
+rock = rock * (0.62 + 0.38 * smooth(0, 0.7, dome))
+earth = ramp(0.5 + 0.6 * clods + 0.25 * grit, 0, #201a14, 0.5, #40362b, 1, #6b5c4a)
+if layout == "round" { earth = mix(earth, tint(color, per(small.id, "sv", 0.45, 1.15) * (0.55 + 0.5 * bead) * (1 + 0.2 * grit), per(small.id, "sw", -0.08, 0.12)), smooth(0.05, 0.35, bead)) }
+col = mix(earth, rock, stone)
+rough = mix(0.95, 0.72 + 0.10 * grit - 0.1 * lumps, stone)
+
+if moss {
+  low = 1 - smooth(0.25, 1.15, h / tall)
+  field = 1.5 * low + 0.75 * noise("moss", 5, octaves = 6, gain = 0.6) + 0.3 * clods
+  m = cover(field, 0.7 * moss, 0.12)
+  tuft = noise("tuft", 90, octaves = 3, gain = 0.8)
+  green = ramp(0.45 + 0.65 * tuft + 0.3 * noise("mosshue", 6, octaves = 3), 0, #23290f, 0.5, #4d5a2a, 1, #858a4c)
+  col = mix(col, green, m)
+  rough = mix(rough, 0.97, m)
+  h += m * size * (0.022 + 0.016 * tuft)
+}
+if wet {
+  damp = wet * (0.75 + 0.25 * noise("damp", 4, octaves = 4))
+  col = col * (1 - 0.5 * clamp(damp))
+  rough = mix(rough, 0.24, clamp(damp) * 0.85)
+  level = tall * (0.2 + 0.42 * wet)
+  water = smooth(0, 0.012 * size, level - h)
+  h = max(h, level)
+  rough = mix(rough, 0.04, water)
+  col = mix(col, col * 0.45, water)
+}
+if grass {
+  gap = blur(1 - stone, 0.05 * size)
+  lush = noise("lush", 4, octaves = 4)
+  scatter blades (78, each = 5) {
+    keep = same() < 1.6 * grass * at(gap) + 0.25 * at(lush) - 0.25
+    shape = "blade"
+    x += gauss(0.004)
+    y += gauss(0.004)
+    angle = rnd(0, TAU)
+    length = rnd(0.012, 0.030) * (0.6 + 0.6 * grass)
+    width = rnd(0.0010, 0.0018)
+    rise = rnd(0.5, 1.3)
+    droop = rnd(0.5, 1.8)
+    bend = gauss(0.25)
+    z = at(earth_h)
+    crease = 0.4
+    color = tint(#58782f, rnd(0.6, 1.3), gauss(0.07) + same_gauss(0.05))
+    tip = rnd() < 0.25 ? 0.4 : 0
+    tip_color = #a59a5c
+    rough = 0.6
+  }
+  g = draw(blades)
+  col = mix(col * (1 - 0.45 * blur(g.cover, 0.006)), g.color, g.cover)
+  rough = mix(rough, 0.6, g.cover)
+  h = mix(h, max(h, h + 0.35 * (g.height - h)), g.cover)
+  out normal = mix(normals(h), g.normal, 0.85 * g.cover)
+}
+if snow {
+  soft_ = noise("drift", 4, octaves = 6, gain = 0.55)
+  bed = tall * (0.12 + 0.68 * snow) + size * (0.06 * soft_ + 0.010 * clods)
+  fill = smooth(-0.05 * size, 0.03 * size, bed - h)
+  dust = cover(noise("dust", k * 2, octaves = 7, gain = 0.62) + 0.5 * soft_ - 0.3 * lumps, 0.10 + 0.65 * snow, 0.6)
+  h = mix(h, soft_max(h, bed, 0.05 * size), fill)
+  white = clamp(max(fill, dust * stone))
+  col = mix(col, #e9eff5 * (0.90 + 0.05 * soft_ + 0.05 * grit), 0.96 * white)
+  rough = mix(rough, 0.78 + 0.06 * grit, white)
+  h += 0.0010 * dust * (1 - fill)
+}
+out color = col
+out rough = rough
+out height = h

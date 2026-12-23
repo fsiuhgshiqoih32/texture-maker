@@ -1,0 +1,49 @@
+about "Bright drawn water with white light lines; also lava, slime and poison."
+group "Cartoon"
+color color = #2f9bd6 "The liquid."
+color line_color = #e6fbff "The light lines."
+count size = 5 in 2..12 "Waves across."
+dial lines = 0.5 "How thick the lines are."
+dial depth = 0.5 "Darker shapes below the surface."
+dial glow = 0 "Light of its own."
+dial bubbles = 0.2 "Round bubbles."
+look "Tropical sea": color=#25b9c4, line_color=#f2fffb, size=6
+look "Deep ocean": color=#1f5fae, line_color=#9fd4f5, lines=0.3, depth=0.9
+look "Lava": color=#e2461c, line_color=#ffd75e, glow=0.8, lines=0.75, depth=0.9, bubbles=0.35
+look "Slime": color=#6cc22e, line_color=#d8f76a, size=3, lines=0.35, bubbles=0.8
+look "Poison": color=#7a35b8, line_color=#e79bff, size=4, glow=0.35, bubbles=0.7
+
+// Rounded cells: where two borders lie close together, light gathers to a line.
+a, b = warp("w", size, 0.14 / size, 2)
+c = cells("waves", size, jitter = 0.9, u = a, v = b)
+swell = noise("swell", 3, octaves = 2)
+thick = (0.02 + 0.075 * lines) * (1 + 0.8 * swell)
+soft = 2 * pixel * size
+corner = smooth(0.62, 0.95, c.near)              // lines grow wider where three cells meet
+light = 1 - smooth(thick + 0.10 * corner - soft, thick + 0.10 * corner + soft, c.edge)
+
+// The same net again, larger, shifted and dark: it seems to lie deeper.
+a2, b2 = warp("w2", size, 0.16 / size, 2, u + 0.31, v + 0.17)
+low = cells("low", max(size - 1, 2), jitter = 0.9, u = a2, v = b2)
+soft2 = 3 * pixel * size
+shade = 1 - smooth(0.10 + 0.05 * swell - soft2, 0.10 + 0.05 * swell + soft2, low.edge)
+
+// Bubbles with a dark rim and a highlight.
+o = cells("bubble", size * 3, jitter = 0.6)
+there = per(o.id, "is") < 0.35 * bubbles
+ball = per(o.id, "r", 0.14, 0.36)
+s3 = 2 * pixel * size * 3
+disc = there * smooth(ball + s3, ball - s3, o.near)
+rim = disc * smooth(ball * 0.74 - s3, ball * 0.74 + s3, o.near)
+shine = disc * smooth(ball * 0.2 + s3, ball * 0.2 - s3, hypot(o.x + ball * 0.36, o.y + ball * 0.36))
+
+body = tint(color, 1 + 0.18 * swell, 0.03 * swell)
+col = mix(body, hue(body, -8) * 0.62, 0.85 * depth * shade)
+col = mix(col, line_color, light * (1 - disc))
+col = mix(col, tint(color, 1.35), 0.7 * disc)
+col = mix(col, line_color, max(rim, shine))
+
+out color = col
+out height = 0.006 * blur(light, 0.006) - 0.004 * depth * blur(shade, 0.008) + 0.012 * sqrt(clamp(1 - (o.near / ball) ^ 2)) * there
+out rough = 0.28
+out glow = mix(color * 0.35, line_color, max(light, rim, shine)) * glow

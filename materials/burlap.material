@@ -1,0 +1,197 @@
+about "Coarse jute sacking: uneven twisted yarns, loose fibres, stains, holes and a hand-sewn seam."
+group "Cloth and paper"
+color color = #9d7f56 "Jute."
+color color2 = #7a2f28 "Dye of the stripes."
+count threads = 100 in 48..160 step 4 "Threads across the tile."
+dial hair = 0.55 "Loose fibres."
+dial stains = 0.35 "Water stains and grime."
+dial mud = 0 "Caked mud and soil."
+dial holes = 0 "Rotted, torn places."
+dial wet = 0 "Soaked."
+choice seam = none | sewn "A folded seam sewn with twine."
+choice stripes = none | woven "Dyed threads woven in as stripes."
+look "Sewn sack": seam=sewn, stains=0.45, mud=0.1
+look "Striped sack": stripes=woven, color=#a58a62, stains=0.3, seam=none
+look "Rotten and torn": holes=0.7, stains=0.85, color=#80684a, mud=0.25
+look "Bleached": color=#b9a98a, color2=#3d5a78, stripes=woven, stains=0.2, hair=0.35, seam=sewn
+look "Muddy": mud=0.85, stains=0.6, color=#8c714c
+look "Wet": wet=0.85, stains=0.4, seam=sewn
+
+// The weave hangs crooked and the spacing wanders.
+n = threads
+a, b = warp("bend", 3, 0.016, 3)
+a, b = warp("jit", 13, 0.0055, 3, a, b)
+x = a * n + 0.42 * noise("spacex", 17, 4, octaves = 2)
+y = b * n + 0.42 * noise("spacey", 4, 17, octaves = 2)
+i = floor(x) % n
+j = floor(y) % n
+fx = x - floor(x)
+fy = y - floor(y)
+
+// Every yarn has its own thickness, swelling in slubs, and runs a little sideways.
+ci = (i + 0.5) / n
+cj = (j + 0.5) / n
+slx = at(noise("slubx", n, 9, octaves = 3), ci, v)
+sly = at(noise("sluby", 9, n, octaves = 3), u, cj)
+wx = clamp(0.84 + 0.42 * slx + 0.16 * per(i, "thx", -1, 1), 0.46, 1.18)
+wy = clamp(0.84 + 0.42 * sly + 0.16 * per(j, "thy", -1, 1), 0.46, 1.18)
+ax = (fx - 0.5 - 0.30 * at(noise("wavx", n, 14, octaves = 2), ci, v)) * 2 / wx
+ay = (fy - 0.5 - 0.30 * at(noise("wavy", 14, n, octaves = 2), u, cj)) * 2 / wy
+
+fn over(i, j) = (i + j) % 2 == 0 ? 1 : -1
+here = over(i, j)
+fn lift(frac, ahead, behind, here) {
+  t = frac - 0.5
+  other = t > 0 ? ahead : behind
+  return mix(here, 0.5 * (here + other), smooth(0.1, 1, abs(t) * 2))
+}
+zx = lift(fy, over(i, j + 1), over(i, j - 1), here)
+zy = -lift(fx, over(i + 1, j), over(i - 1, j), here)
+
+// Rot takes threads out one by one, so single yarns still bridge the holes.
+gone_x = 0 * u
+gone_y = 0 * u
+rotted = 0 * u
+if holes {
+  ha, hb = warp("tear", 12, 0.03, 4)
+  dmg = noise("damage", 4, octaves = 5, gain = 0.6, u = ha, v = hb)
+  rotted = cover(dmg, 0.20 * holes, 0.10)
+  lim = rotted * 1.15
+  gone_x = smooth(0.0, 0.18, at(lim, ci, v) - per(i, "bx", 0.18, 1.12) + 0.12 * noise("bnx", 40, octaves = 2))
+  gone_y = smooth(0.0, 0.18, at(lim, u, cj) - per(j, "by", 0.18, 1.12) + 0.12 * noise("bny", 40, octaves = 2))
+}
+inx = smooth(1.04, 0.90, abs(ax)) * (gone_x < 0.5)
+iny = smooth(1.04, 0.90, abs(ay)) * (gone_y < 0.5)
+px = inx > 0 ? 0.62 * zx + sqrt(clamp(1 - ax * ax)) * (0.6 + 0.4 * wx) : -3
+py = iny > 0 ? 0.62 * zy + sqrt(clamp(1 - ay * ay)) * (0.6 + 0.4 * wy) : -3
+isx = smooth(-0.08, 0.08, px - py)
+top = max(px, py, -1.3)
+cloth = max(inx, iny)
+
+// Spun fibres run slanting along each yarn.
+grit = noise("grit", 260, octaves = 2, gain = 0.85)
+fibx = noise("fibx", n * 3, round(n * 0.45), 3, 0.75, u = a + 0.55 * fy / n, v = b)
+fiby = noise("fiby", round(n * 0.45), n * 3, 3, 0.75, u = a, v = b + 0.55 * fx / n)
+fibre = mix(fiby, fibx, isx)
+plyx = sin(TAU * (y * 0.85 + ax * 0.55 + per(i, "ph")))
+plyy = sin(TAU * (x * 0.85 + ay * 0.55 + per(j, "ph2")))
+ply = mix(plyy, plyx, isx)
+
+tx = tint(color, 1 + 0.19 * per(i, "vx", -1, 1) + 0.14 * at(noise("shadex", n, 6), ci, v), 0.02 * per(i, "wx", -1, 1))
+ty = tint(color, 1 + 0.19 * per(j, "vy", -1, 1) + 0.14 * at(noise("shadey", 6, n), u, cj), 0.02 * per(j, "wy", -1, 1))
+if stripes == "woven" {
+  fn band(q, c, w) = smooth(w + 0.002, w - 0.002, abs(wrap(q - c)))
+  s = max(band(ci, 0.20, 0.030), band(ci, 0.268, 0.008), band(ci, 0.132, 0.008))
+  s = max(s, band(ci, 0.68, 0.014), band(ci, 0.72, 0.014))
+  dyed = tint(color2, 1 + 0.25 * per(i, "dv", -1, 1) + 0.25 * noise("dyefade", 7, octaves = 5))
+  tx = mix(tx, dyed, s * clamp(0.82 + 0.5 * noise("dyewear", 60, octaves = 3)))
+}
+col = mix(ty, tx, isx)
+col = col * mix(0.42, 1.10, smooth(-0.75, 1.35, top)) * (1 + 0.20 * fibre + 0.075 * ply + 0.09 * grit)
+col = col * (1 + 0.08 * noise("cloud", 5, octaves = 6))
+// Dark bits of bark and pale stray fibres spun into the yarn.
+husk = max(strokes("husk", 900, 0.009, 0.0013, 0, PI, 0.003), strokes("husk2", 500, 0.016, 0.0007, 0.4, PI, 0.004))
+col = mix(col, color * 0.22, 0.75 * husk * cloth)
+pale = max(strokes("pale", 1100, 0.016, 0.0007, 0, PI, 0.006), strokes("pale2", 700, 0.009, 0.0009, 1.2, PI, 0.003))
+col = mix(col, tint(color, 1.9) + 0.03, 0.6 * pale * cloth)
+
+h = (0.34 * top + 0.09 * fibre + 0.055 * ply) / n + 0.00012 * grit + 0.0004 * pale * cloth
+h += 0.010 * noise("folds", 2, 3, 4, 0.45) + 0.0025 * noise("slack", 7, octaves = 4)
+rough = 0.90 + 0.06 * fibre - 0.04 * ply
+
+// Behind the gaps: the shaded inside of the sack.
+back = color * (0.16 + 0.05 * grit + 0.05 * noise("inside", 60, octaves = 3))
+open_ = smooth(0.0, 0.6, cloth)
+col = mix(back, col, open_)
+h = mix(h - 0.8 / n, h, open_)
+col = col * (1 - 0.3 * rotted)
+alpha = 1 + 0 * u
+if holes {
+  through = smooth(0.30, 0.75, rotted) * (1 - open_)
+  alpha = 1 - through
+}
+
+if seam == "sewn" {
+  // The edge is turned over twice and whipped down with twine.
+  e = wrap(u - 0.62 - 0.006 * noise("edge", 4, octaves = 3))
+  fold = smooth(-0.040, -0.034, e) * smooth(0.028, 0.022, e)
+  roll = sqrt(clamp(1 - ((e + 0.006) / 0.031) ^ 2))
+  h += fold * (0.0070 + 0.0045 * roll)
+  col = col * (1 - 0.6 * smooth(0.017, 0.0, abs(e - 0.028)) * (1 - fold)) * (1 - 0.45 * smooth(0.011, 0.0, abs(e + 0.041)) * (1 - fold))
+  col = col * (1 + 0.20 * fold * (roll - 0.55)) * (1 - 0.35 * fold * smooth(0.012, 0.0, abs(e - 0.012)))
+  alpha = max(alpha, fold)
+  col = mix(col, mix(back, col, clamp(open_ + 0.6)), fold)
+  s = v * 22 + 0.35 * noise("stitchj", 3, 30, octaves = 2)
+  k = floor(s) % 22
+  t = s - floor(s)
+  // One slanting pass of twine per stitch.
+  slant = (t - 0.5) / 22 - (e - 0.010) * 0.62 - 0.004 * per(k, "sl", -1, 1)
+  along = (e - 0.010 - 0.002 * per(k, "len", -1, 1)) / 0.026
+  d = abs(slant) * 0.85 + 0.0005 * noise("twj", 60, octaves = 3)
+  twine = smooth(0.0062, 0.0046, d) * smooth(1.05, 0.86, abs(along))
+  round_ = sqrt(clamp(1 - (d / 0.0062) ^ 2))
+  lay = sin(TAU * (along * 6 + slant * 330 + 0.25 * noise("twl", 40, octaves = 2)))
+  tcol = tint(mix(color, #bda67a, 0.55), 0.35 + 0.62 * round_ + 0.28 * lay + 0.18 * grit + 0.2 * fibre)
+  shadow = smooth(0.013, 0.006, d) * smooth(1.2, 0.9, abs(along)) * (1 - twine)
+  col = col * (1 - 0.55 * shadow)
+  col = mix(col, tcol, twine)
+  h += twine * (0.0042 * round_ + 0.0005 * lay) - 0.0018 * smooth(0.02, 0.0, abs(e - 0.010)) * smooth(0.014, 0.0, d)
+  alpha = max(alpha, twine)
+}
+
+if stains {
+  wa, wb = warp("stainw", 8, 0.03, 5)
+  s = noise("stain", 3, octaves = 5, u = wa, v = wb)
+  in_ = smooth(0.16, 0.19, s)
+  tide = exp(-((s - 0.175) / 0.014) ^ 2) * clamp(0.6 + 1.4 * noise("tidefade", 6, octaves = 3))
+  col = col * (1 - stains * (0.22 * in_ + 0.34 * tide))
+  grime = cover(noise("grime", 4, octaves = 8, gain = 0.66), 0.55 * stains, 0.6)
+  col = mix(col, saturate(col, 0.5) * 0.62, 0.7 * grime * stains)
+  blot = cover(noise("blot", 7, octaves = 8, gain = 0.72), 0.14 * stains, 0.6)
+  col = mix(col, col * rgb(0.45, 0.39, 0.32), 0.6 * blot)
+}
+if mud {
+  ma, mb = warp("mudw", 25, 0.008, 3)
+  low = clamp((blur(h, 0.02) - h) / 0.004)
+  m = cover(noise("mud", 5, octaves = 8, gain = 0.66, u = ma, v = mb) + 0.25 * noise("mudwhere", 2, octaves = 3), 0.55 * mud, 0.22)
+  thick = cover(noise("mud", 5, octaves = 8, gain = 0.66, u = ma, v = mb) + 0.25 * noise("mudwhere", 2, octaves = 3), 0.24 * mud, 0.12)
+  mc = tint(#6b563c, 0.88 + 0.2 * noise("mudfine", 90, octaves = 3, gain = 0.8) + 0.25 * grit + 0.12 * noise("mudpatch", 8, octaves = 4))
+  cover_ = m * clamp(0.35 + 0.65 * smooth(0.4, -0.6, top) + thick)
+  col = mix(col, mc, 0.92 * cover_)
+  h += thick * (0.0022 + 0.0012 * noise("clod", 45, octaves = 4, gain = 0.7)) + 0.0006 * cover_
+  rough = mix(rough, 0.95, cover_)
+  alpha = max(alpha, thick)
+}
+
+if hair {
+  scatter fibres (84, each = 3) {
+    keep = rnd() < 0.06 + 0.55 * hair
+    shape = "strand"
+    angle = rnd(0, TAU)
+    length = rnd(0.008, 0.030) * (0.7 + 0.6 * hair)
+    width = rnd(0.0003, 0.0006)
+    bend = gauss(1.1)
+    rise = rnd(0, 0.3)
+    droop = rnd(0, 0.5)
+    z = at(h) - 0.0004
+    crease = 0.7
+    color = tint(at(col), rnd(0.95, 1.65), gauss(0.04)) + 0.005
+    rough = 0.9
+    keep = keep * (at(alpha) > 0.5)
+  }
+  p = draw(fibres)
+  col = mix(col, p.color, 0.85 * p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+  alpha = max(alpha, p.cover)
+}
+
+if wet {
+  soak = cover(noise("soak", 2, octaves = 6, gain = 0.6), 0.35 + 0.65 * wet, 0.35) * min(1, 1.4 * wet)
+  col = mix(col, saturate(col, 1.15) * 0.42, soak)
+  rough = mix(rough, 0.45 + 0.12 * fibre - 0.15 * smooth(0.3, 1.3, top), soak)
+}
+
+out color = col
+out height = h
+out rough = clamp(rough, 0.2, 1)
+out alpha = alpha

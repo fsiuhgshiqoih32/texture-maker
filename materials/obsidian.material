@@ -1,0 +1,108 @@
+about "Black volcanic glass, broken into shells with razor-sharp ridges."
+group "Rock"
+color color = #1b1a1d "Colour of the glass."
+color band_color = #5a2f22 "Second colour that has flowed into it."
+count flakes = 5 in 2..14 "Broken faces across the tile."
+dial broken = 0.6 "0 = polished flat, 1 = deep, sharp breaks."
+dial bands = 0 "How much of the second colour."
+dial snow = 0 "White snowflake crystals inside."
+dial sheen = 0 "Rainbow shimmer."
+dial glow = 0 "Light in the cracks."
+look "Snowflake obsidian": snow=0.75, broken=0.2, bands=0, sheen=0, flakes=3
+look "Mahogany obsidian": bands=0.85, band_color=#8a3a22, sheen=0, broken=0.4, flakes=4
+look "Rainbow obsidian": sheen=1, bands=0, broken=0.3, flakes=3
+look "Green slag glass": color=#1c5140, band_color=#7fc2a2, bands=0.45, sheen=0, flakes=6
+look "Sharp shards": flakes=8, broken=1, color=#34323b
+look "Dark portal": color=#1d1428, band_color=#5a2a8a, bands=0.4, glow=0.9, flakes=5, sheen=0
+
+fine = noise("fine", 50, octaves = 5, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 5)
+k = flakes
+a, b = warp("w", 3, 0.10 / k, 2)
+
+// Every blow takes a shallow shell out of the glass, with faint rings around the place that was
+// hit. Later shells cut into earlier ones and leave curved, sharp ridges.
+base = cells("base", k, jitter = 1, u = a, v = b)
+h = (0.55 * (per(base.id, "bx", -1, 1) * base.x + per(base.id, "by", -1, 1) * base.y) + 0.16) / k
+id1 = base.id
+wave = 0 * u
+for j in 0..6 {
+  tag = "shell" + j
+  n = round(k * (j == 0 ? 1 : j == 1 ? 1.3 : j == 2 ? 1.7 : j == 3 ? 2.6 : j == 4 ? 4.3 : 7.5))
+  c = cells(tag, n, jitter = 1, u = a, v = b)
+  is = per(c.id, tag + "is") < (j < 3 ? 0.9 : 0.62)
+  way = per(c.id, tag + "way", 0, TAU)
+  reach = per(c.id, tag + "r", 0.40, 0.62)
+  along = (c.x * cos(way) + c.y * sin(way)) / reach
+  side = (c.y * cos(way) - c.x * sin(way)) / reach
+  r = hypot(along, side * per(c.id, tag + "sq", 0.8, 1.2))
+  hit = hypot(along - 1.15, side)                          // distance from the blow
+  bowl = -0.10 + 0.26 * (r ^ 2 - 0.5) + 0.20 * along + 0.45 * smooth(0.07, 0, c.edge) + 1 - is
+  t = hit * 5.2 + 0.7 * hit ^ 2 + 0.3 * noise(tag + "wob", n, octaves = 2)
+  ring = sin(TAU * t) * exp(-1.3 * hit) * smooth(0.25, 0.9, per(c.id, tag + "a"))
+  top = (bowl + 0.012 * ring) / n + 0.35 * blur(h, 0.3 / n)
+  cut = smooth(-0.004 / n, 0.004 / n, h - top)
+  id1 = cut > 0.5 ? c.id + 1000 * (j + 1) : id1
+  wave = mix(wave, ring, cut)
+  h = min(h, top)
+}
+h = 0.95 * broken * h + 0.0010 * cloud + 0.00012 * fine
+sharp = worn(h, 0.004)
+
+// Flow bands, drawn out while the glass was still soft.
+fa, fb = warp("flow", 2, 0.16, 3)
+fa, fb = warp("flow2", 7, 0.030, 3, fa, fb)
+stripe = noise("stripe", 2, 26, 4, 0.62, fa, fb)
+wide_ = noise("wide", 2, 7, 3, 0.5, fa, fb)
+band = cover(0.75 * stripe + 0.85 * wide_, 0.75 * bands, 0.30) * (bands > 0)
+
+tone = tint(color, 0.75 + 0.55 * per(id1, "v") + 0.22 * cloud)
+tone = mix(tone, band_color * (0.75 + 0.35 * stripe), 0.92 * band)
+// Thin edges let light through and look paler.
+thin = clamp(sharp) * broken
+col = mix(tone, mix(color * 2.2, #8d8a88, 0.45), 0.55 * thin)
+col = col * (1 + 0.5 * wave * broken)
+rough = 0.055 + 0.03 * cloud + 0.05 * per(id1, "ro") + 0.10 * clamp(sharp) + 0.05 * band + 0.02 * fine
+
+if snow {
+  for j in 0..3 {
+    tag = "snow" + j
+    n = j == 0 ? 9 : j == 1 ? 17 : 34
+    a2, b2 = warp(tag + "w", n * 3, 0.10 / n, 4)
+    c = cells(tag, n, jitter = 1, u = a2, v = b2)
+    r = per(c.id, tag + "r", 0.10, 0.46) * (per(c.id, tag + "is") < 0.25 + 0.7 * snow)
+    ang = atan2(c.y, c.x)
+    star = 0.72 + 0.28 * noise(tag + "sp", n * 7, octaves = 3)
+    m = smooth(0, 0.10, r * star - c.near) * (r > 0)
+    fibre = 0.5 + 0.5 * cos(ang * 23 + 5 * per(c.id, tag + "t"))
+    pale = mix(#8e8d8c, #cfcdc9, smooth(r * 0.1, r, c.near)) * (0.72 + 0.30 * fibre + 0.12 * grit)
+    col = mix(col, pale, m * (0.70 + 0.25 * fibre))
+    rough = mix(rough, 0.22 + 0.10 * fibre, m)
+  }
+}
+if sheen {
+  // Colours that change with depth, in soft layers like growth rings.
+  depth = 1.6 * noise("depth", 2, octaves = 2, gain = 0.3) + 0.55 * per(id1, "sh", -1, 1) + 0.12 * stripe
+  t = depth * 1.5
+  rainbow = rgb(0.5 + 0.5 * cos(TAU * t), 0.5 + 0.5 * cos(TAU * (t - 0.33)), 0.5 + 0.5 * cos(TAU * (t - 0.67)))
+  where = smooth(-0.35, 0.55, noise("shw", 3, octaves = 3) + 0.9 * sheen - 0.5)
+  col = mix(col, saturate(rainbow, 0.85) * 0.34 + color * 0.6, 0.80 * sheen * where * (0.6 + 0.4 * smooth(-0.6, 0.6, stripe)))
+}
+if glow {
+  g = cells("crack", round(k * 1.4), jitter = 1, u = a, v = b)
+  gap = g.edge / round(k * 1.4) + 0.004 * max(noise("fade", 5, octaves = 3), 0)
+  line_ = smooth(0.0042, 0.0008, gap + 0.0012 * fine)
+  halo = exp(-gap / 0.012)
+  pulse = 0.6 + 0.5 * noise("pulse", 4, octaves = 3)
+  hot = mix(saturate(band_color, 1.3), #ffffff, 0.35)
+  out glow = (hot * line_ * 1.1 + band_color * (0.55 * halo + 0.30 * band)) * glow * clamp(pulse, 0.2, 1)
+  col = mix(col, hot, 0.8 * line_ * glow)
+}
+dust = cover(noise("dust", 6, octaves = 7, gain = 0.62) - 0.5 * sharp, 0.10, 0.4)
+rough = mix(rough, 0.32, 0.6 * dust)
+scr = strokes("scr", 60, 0.08, 0.0008, 0, PI, 0.05) * (1 - 0.6 * broken)
+rough += 0.18 * scr
+out color = col
+out rough = rough
+out height = h

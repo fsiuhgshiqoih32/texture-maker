@@ -1,0 +1,152 @@
+// Ready-made pieces, written in the material language itself.
+// Patterns give: x, y (place from the centre of the piece, in tile widths), id (whole number
+// per piece), d (distance inside its border, in tile widths), w, h (size of the piece).
+
+// Shortest signed distance on the tile: use it for shapes at a fixed place.
+fn wrap(d) = (d + 0.5) % 1 - 0.5
+
+// Distance inside a rounded rectangle: above 0 inside, below 0 outside.
+fn box(x, y, half_w, half_h, r = 0) {
+  qx = abs(x) - half_w + r
+  qy = abs(y) - half_h + r
+  return r - hypot(max(qx, 0), max(qy, 0)) - min(max(qx, qy), 0)
+}
+
+// A square or oblong grid.
+fn tiles(across, down = across, u = u, v = v) {
+  a = u * across
+  b = v * down
+  i = floor(a)
+  j = floor(b)
+  x = (a - i - 0.5) / across
+  y = (b - j - 0.5) / down
+  d = min(0.5 / across - abs(x), 0.5 / down - abs(y))
+  return x, y, (j % down) * across + i % across, d, 1 / across, 1 / down
+}
+
+// Rows that shift: bricks, planks, blocks. `down` must be even for shift 0.5.
+fn bricks(across, down, shift = 0.5, u = u, v = v) {
+  b = v * down
+  j = floor(b)
+  a = u * across + (j % down) * shift
+  i = floor(a)
+  x = (a - i - 0.5) / across
+  y = (b - j - 0.5) / down
+  d = min(0.5 / across - abs(x), 0.5 / down - abs(y))
+  return x, y, (j % down) * across + i % across, d, 1 / across, 1 / down
+}
+
+// Hexagons, slightly stretched so that they fit the tile.
+fn hexes(across, u = u, v = v) {
+  rows = 2 * max(1, round(across * 0.57735))
+  s = across * 1.1547 / rows       // makes the steps down as long as in a true hexagon grid
+  px = u * across
+  py = v * rows
+  j0 = 2 * floor(py / 2 + 0.5)
+  ax = px - floor(px) - 0.5
+  ay = (py - j0) * 0.866025
+  j1 = 2 * floor((py - 1) / 2 + 0.5) + 1
+  bx = px + 0.5 - floor(px + 0.5) - 0.5
+  by = (py - j1) * 0.866025
+  first = ax * ax + ay * ay < bx * bx + by * by
+  x = first ? ax : bx
+  y = first ? ay : by
+  i = first ? floor(px) : floor(px + 0.5)
+  j = first ? j0 : j1
+  d = 0.5 - max(abs(x), abs(x) * 0.5 + abs(y) * 0.866025)
+  return x / across, y * s / across, (j % rows) * across + i % across, d / across, 1 / across, 1.1547 / across
+}
+
+// Herringbone: boards `long` times as long as wide. `repeats` counts the zigzags.
+fn herringbone(repeats, long = 4, u = u, v = v) {
+  n = repeats * 2 * long
+  a = u * n
+  b = v * n
+  i = floor(a)
+  j = floor(b)
+  k = (i - j) % (2 * long)
+  flat = k < long
+  along = flat ? k + a - i : 2 * long - 1 - k + b - j
+  side = flat ? b - j : a - i
+  x = (along - long / 2) / n
+  y = (side - 0.5) / n
+  start = flat ? (i - k) % n + n * (j % n) : i % n + n * ((j - (2 * long - 1 - k)) % n) + n * n
+  d = min(0.5 * long / n - abs(x), 0.5 / n - abs(y))
+  return x, y, start, d, long / n, 1 / n
+}
+
+// Overlapping scales or roof tiles, open side down. y runs from 0 at the hidden top to 1 at the
+// lower rim, and d is the distance to that rim. `down` must be even.
+fn scales(across, down, roundness = 1, u = u, v = v) {
+  a = u * across
+  b = v * down
+  // The row above lies on top of the row below it.
+  j = floor(b) - 1
+  s = a + (j % 2) * 0.5
+  px = s - floor(s) - 0.5
+  above = b - j < 2 - roundness * (1 - sqrt(max(1 - 4 * px * px, 0)))
+  j = above ? j : j + 1
+  s = a + (j % 2) * 0.5
+  i = floor(s)
+  px = s - i - 0.5
+  rim = 2 - roundness * (1 - sqrt(max(1 - 4 * px * px, 0)))
+  return px / across, (b - j) / rim, (j % down) * across + i % across, (rim - (b - j)) / down, 1 / across, 2 / down
+}
+
+// Branching cracks that fade in and out, 0..1.
+fn cracks(tag, across, width = 0.002, amount = 0.5) {
+  if amount <= 0 { return 0 }
+  a, b = warp(tag + "w", 5, 0.045, 5)
+  a, b = warp(tag + "w2", 28, 0.004, 3, a, b)
+  edge = cells(tag, across, u = a, v = b).edge / across
+  where = cover(noise(tag + "m", 3, octaves = 3), 0.15 + 0.75 * amount, 0.25)
+  w = width * (0.35 + 0.9 * where) * (1 + 0.6 * noise(tag + "t", 14, octaves = 3))
+  w = max(w, 0.7 * pixel)
+  return (1 - smooth(0.35 * w, 1.2 * w, edge)) * smooth(0.05, 0.4, where)
+}
+
+// 1 on ridges and corners that stick out, -1 in hollows, 0 on flat parts. For worn edges and dirt.
+fn worn(height, radius = 0.006) {
+  rise = height - blur(height, radius)
+  return clamp(rise / (2.5 * deviation(rise) + 0.000001), -1, 1)
+}
+
+// Rounded stones or pebbles lying on `ground`. Gives .x height, .y mask, .id
+fn pebbles(tag, across, share, size, ground) {
+  a, b = warp(tag, across, 0.13 / across, 2)
+  c = cells(tag, across, jitter = 0.7, u = a, v = b)
+  radius = per(c.id, tag + "r", 0.5, 1) * size
+  dome = sqrt(clamp(1 - (c.near / radius) ^ 2)) * (per(c.id, tag + "p") < share)
+  top = blur(ground, 0.01) + dome * 0.42 * radius / across
+  return max(ground, top), smooth(0, 0.0012, top - ground) * (dome > 0), c.id
+}
+
+// Which way a surface with this height faces, for `out normal`.
+fn normals(height) {
+  s = slope(height)
+  len = sqrt(s.x ^ 2 + s.y ^ 2 + 1)
+  return rgb(-s.x / len, s.y / len, 1 / len)
+}
+
+// Sorts pieces into kinds: kind(t.id, "k", 0.5, 0.3) is 0 for 50 % of them, 1 for 30 %, 2 for the rest.
+fn kind(id, tag, first, second = 1, third = 1) {
+  r = per(id, tag)
+  return (r >= first) + (r >= first + second) + (r >= first + second + third)
+}
+
+// Winding ridges and grooves of even width, -1..1: brain coral, fingerprints, zebra stripes, worm
+// tracks. About `across` ridges fit side by side into the tile. Bend or stretch it with at().
+fn maze(tag, across) {
+  m = noise(tag, across, octaves = 1)
+  for i in 0..10 { m = tanh(5 * (blur(m, 0.158 / across) - blur(m, 0.352 / across))) }
+  m = blur(m, 0.21 / across)
+  return m / max(highest(m), 0.000001)
+}
+
+// The lower or higher of two values with a rounded join, `round` high: things that melt together.
+fn soft_min(a, b, round) {
+  k = max(round * 4, 0.000001)
+  t = max(k - abs(a - b), 0) / k
+  return min(a, b) - t * t * k / 4
+}
+fn soft_max(a, b, round) = -soft_min(-a, -b, round)

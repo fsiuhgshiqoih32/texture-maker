@@ -1,0 +1,160 @@
+about "Pressed wood: chipboard of large strands, fine particle board, or cork."
+group "Wood"
+color color = #c69a62 "Wood."
+color paint_color = #e4e0d6 "Paint."
+choice kind = strands | particles | cork "What is pressed together."
+count size = 16 in 8..40 "Pieces across the tile. Higher is finer."
+dial contrast = 0.55 "How different the pieces are."
+dial varnish = 0.2 "Clear shiny coat."
+dial paint = 0 "Paint on top."
+dial age = 0.15 "Grey, damp, swollen and dirty."
+look "Particle board": kind=particles, color=#c9a878, size=14, contrast=0.75, varnish=0.1, age=0
+look "Cork": kind=cork, color=#b98452, size=26, contrast=0.6, varnish=0.05, age=0
+look "Painted board": color=#c79c66, paint_color=#3f6f78, paint=0.75, contrast=0.8, size=14, age=0.4
+look "Wet old board": color=#8f7658, size=12, contrast=0.8, varnish=0, age=1
+look "Black workshop": color=#3a332d, size=20, contrast=1, varnish=0.9, age=0
+look "Champagne corks": kind=cork, color=#d3a878, size=9, contrast=1, varnish=0, age=0.3
+
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 6)
+S = 1 / size
+more = 0.4 + 1.1 * contrast
+
+if kind == "strands" {
+  // Broad thin strands lie across each other; every one has its own grain.
+  scatter pile (round(size * 1.9), tag = "strand") {
+    a = same(tag = "o") < 0.55 ? 0.5 * same(-1, 1, tag = "a") : same(0, PI, tag = "b")
+    shape = "chip"
+    angle = a
+    length = S * same(0.8, 2.3, tag = "l")
+    width = S * same(0.11, 0.46, tag = "w")
+    x -= 0.5 * length * cos(a)
+    y -= 0.5 * length * sin(a)
+    z = 0.14 * S * same(0, 1, tag = "z")
+    color = tint(color, 1 + more * (same(tag = "dk") < 0.13 ? -0.42 : same(-0.24, 0.28, tag = "v")), more * same(-0.05, 0.06, tag = "h"))
+    rough = 0.66
+  }
+  scatter pile (round(size * 1.9), each = 18, tag = "strand") {
+    a = same(tag = "o") < 0.55 ? 0.5 * same(-1, 1, tag = "a") : same(0, PI, tag = "b")
+    side = ((i - 8.5) / 9 + gauss(0.05)) * S * same(0.11, 0.46, tag = "w")
+    slide = gauss(0.16) * S * same(0.8, 2.3, tag = "l")
+    shape = "strand"
+    angle = a + gauss(0.035)
+    length = S * same(0.8, 2.3, tag = "l") * rnd(0.25, 0.75)
+    width = S * rnd(0.004, 0.016)
+    x += -sin(a) * side + cos(a) * slide - 0.5 * length * cos(a)
+    y += cos(a) * side + sin(a) * slide - 0.5 * length * sin(a)
+    z = 0.14 * S * same(0, 1, tag = "z") + 0.0045 * S
+    color = tint(color, 1 + more * (same(tag = "dk") < 0.13 ? -0.42 : same(-0.24, 0.28, tag = "v")), more * same(-0.05, 0.06, tag = "h")) * (1 + 0.20 * more * rnd(-1.1, 0.6))
+    rough = 0.66
+  }
+  p = draw(pile)
+  // Crumbs and sawdust fill the spaces between the strands.
+  a_, b_ = warp("crw", size * 6, 0.05 * S, 3)
+  crumb = cells("crumb", size * 7, jitter = 1, u = a_, v = b_)
+  base = tint(color, 0.66 + 0.30 * more * per(crumb.id, "v", -1, 1) + 0.16 * fine + 0.08 * grit, 0.03 * per(crumb.id, "h", -1, 1))
+  col = mix(base, p.color, p.cover)
+  // The press leaves the strands almost level, with open spots here and there.
+  gap = cover(noise("gap", size * 2, octaves = 4, gain = 0.6) - 1.4 * (p.height - blur(p.height, 0.5 * S)) / (0.05 * S), 0.045, 0.03)
+  resin = cover(noise("resin", size * 2, octaves = 5, gain = 0.65), 0.06 * more, 0.10)
+  col = mix(col, col * rgb(0.55, 0.43, 0.31), max(0.70 * gap, 0.55 * resin))
+  under = 0.010 * S * per(crumb.id, "z", 0, 1) * smooth(0, 0.2, crumb.edge)
+  h = mix(-0.012 * S + under, 0.42 * p.height, p.cover) - 0.030 * S * gap
+  // Each strand throws a thin shadow on the ones below it.
+  step_ = clamp((blur(h, 0.06 * S) - h) / (0.016 * S))
+  col = col * (1 - 0.30 * step_)
+  pore = smooth(0.50, 0.78, noise("pore", size * 14, octaves = 2, gain = 0.8))
+  col = col * (1 - 0.22 * pore)
+  h -= 0.0045 * S * pore
+  low = max(1 - p.cover, gap)
+}
+if kind == "particles" {
+  // Fine chips and sawdust, glued and sanded flat.
+  scatter pile (size * 3, each = 2) {
+    shape = "chip"
+    angle = rnd(0, TAU)
+    x += gauss(0.3) * S
+    y += gauss(0.3) * S
+    length = S * rnd(0.18, 0.62) * (rnd() < 0.12 ? 1.7 : 1)
+    width = length * rnd(0.14, 0.36)
+    z = 0.05 * S * rnd()
+    color = tint(color, 1 + more * (rnd() < 0.14 ? rnd(-0.55, -0.25) : rnd(-0.24, 0.24)), more * gauss(0.03))
+    rough = 0.78
+  }
+  scatter pile (size * 3, each = 1) {
+    shape = "stick"
+    angle = rnd(0, TAU)
+    x += gauss(0.3) * S
+    y += gauss(0.3) * S
+    length = S * rnd(0.18, 0.62) * (rnd() < 0.12 ? 1.7 : 1)
+    width = length * rnd(0.06, 0.14)
+    z = 0.05 * S * rnd()
+    color = tint(color, 1 + more * (rnd() < 0.14 ? rnd(-0.55, -0.25) : rnd(-0.24, 0.24)), more * gauss(0.03))
+    rough = 0.78
+  }
+  p = draw(pile)
+  dust_ = cells("dust", 130, jitter = 1)
+  base = tint(color, 0.88 + 0.14 * more * per(dust_.id, "v", -1, 1) + 0.08 * grit)
+  col = mix(base, p.color, 0.88 * p.cover)
+  h = mix(-0.012 * S + 0.0002 * grit, 0.6 * p.height, p.cover)
+  low = 1 - p.cover
+}
+if kind == "cork" {
+  // Granules of bark pressed until they touch.
+  a, b = warp("cw", size, 0.10 * S, 4)
+  c = cells("grain", size, jitter = 1, u = a, v = b)
+  k = cells("small", round(size * 2.2), jitter = 1, u = a, v = b)
+  pick = per(c.id, "split") < 0.55
+  id = pick ? k.id + 50000 : c.id
+  edge_ = pick ? min(k.edge / 2.2, c.edge) : c.edge
+  joint = smooth(0.055, 0.0, edge_)
+  t = per(id, "t", 0, PI)
+  streak = noise("vein", size * 8, octaves = 4, gain = 0.6, u = (c.x * cos(t) + c.y * sin(t)) * S * 0.12 + per(id, "vu"), v = (c.y * cos(t) - c.x * sin(t)) * S + per(id, "vv"))
+  pit = smooth(0.35, 0.75, noise("pit", size * 4, octaves = 4, gain = 0.7) + 0.35 * per(id, "bark", -1, 1))
+  body = tint(color, (1 + more * per(id, "v", -0.24, 0.22)) * (1 + 0.08 * streak + 0.08 * fine + 0.05 * grit), more * per(id, "w", -0.05, 0.05))
+  body = per(id, "dark") < 0.10 ? body * 0.62 : body
+  col = mix(body, body * 0.42, clamp(0.55 * joint + 0.75 * pit))
+  h = S * (0.045 * smooth(0, 0.16, edge_) + per(id, "z", 0, 0.03)) - 0.035 * S * pit + 0.0003 * fine + 0.0002 * grit
+  low = clamp(joint + pit)
+}
+col = tint(col, 1 + 0.06 * cloud + 0.05 * fine + 0.05 * grit)
+rough = 0.76 + 0.05 * fine + 0.05 * grit
+if kind == "strands" { rough = rough - 0.12 * p.cover * (1 - pore) + 0.08 * step_ }
+h += 0.00018 * grit + 0.0003 * fine
+
+if age {
+  // Damp swells the board and lifts the edges of the pieces; sun turns it grey.
+  h *= 1 + 3 * age ^ 2
+  h += 0.004 * age * cloud
+  sun = smooth(-0.6, 0.6, noise("sun", 4, octaves = 6))
+  grey_ = saturate(col, 0.35) * rgb(0.98, 0.98, 1.0)
+  col = mix(col, grey_, 0.75 * age * sun)
+  damp = cover(noise("damp", 3, octaves = 7, gain = 0.55), 0.5 * age, 0.12)
+  tide = damp * (1 - cover(noise("damp", 3, octaves = 7, gain = 0.55), 0.44 * age, 0.10))
+  col = col * (1 - 0.30 * age * damp - 0.30 * age * tide)
+  mould = cover(noise("mould", 22, octaves = 5, gain = 0.65) + 0.8 * cloud, 0.12 * age ^ 2, 0.15)
+  col = mix(col, #2d3028, 0.55 * mould)
+  dirt = cover(0.8 * low + noise("dirt", 6, octaves = 8, gain = 0.65), 0.45 * age, 0.4)
+  col = mix(col, col * rgb(0.50, 0.45, 0.38), 0.55 * dirt)
+  rough = mix(rough, 0.92, 0.6 * age)
+}
+if paint {
+  // Paint covers the faces first and stays thin over the rough parts.
+  brush = strokes("brush", 26, 0.10, 0, 4)
+  cov = cover(noise("cov", 5, octaves = 8, gain = 0.65) + 0.25 * brush - 0.5 * low, 0.35 + 0.65 * paint, 0.10)
+  pc = tint(paint_color, 1 + 0.05 * brush + 0.04 * cloud + 0.03 * grit)
+  pc = mix(pc, pc * (0.45 + 0.75 * grey(col) / max(0.05, grey(color))), 0.35)
+  col = mix(col, pc, cov * (0.80 + 0.20 * paint))
+  rough = mix(rough, 0.48 + 0.08 * brush, cov)
+  h += 0.0006 * cov + 0.0002 * brush * cov
+}
+if varnish {
+  // The coat fills the hollows and brings out the colour.
+  col = mix(col, col * mix(#ffffff, color, 0.35) * 1.05, 0.5 * varnish)
+  rough = mix(rough, 0.16 + 0.10 * smooth(-0.5, 0.8, noise("coat", 12, octaves = 5)), smooth(0, 0.9, varnish))
+  h = mix(h, blur(h, 0.0035), 0.65 * varnish)
+}
+out color = col
+out rough = clamp(rough)
+out height = h

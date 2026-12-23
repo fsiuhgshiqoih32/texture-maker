@@ -1,0 +1,51 @@
+about "Polished floor of stone chips set in cement."
+group "Tiles"
+color color = #d9d4c9 "Cement colour."
+color chip_1 = #a65f4a "Colour of some chips."
+color chip_2 = #4f5b57 "Colour of some chips."
+color chip_3 = #c9a877 "Colour of some chips."
+count chips = 16 in 6..50 "Large chips across the tile."
+dial amount = 0.65 "How much of the floor is chips."
+dial gloss = 0.8 "0 = honed, 1 = polished."
+count strips = 0 in 0..6 "Brass strips across. 0 = none."
+look "Venetian": color=#8d4f3f, chip_1=#e0d3bc, chip_2=#3a2f2c, chip_3=#c08a5a, chips=26, amount=0.9
+look "School hallway": color=#b9b7ae, chip_1=#6f6d68, chip_2=#e4e1d8, chip_3=#8f7f6a, chips=34, gloss=0.6
+look "Pastel": color=#efe9e0, chip_1=#e0a0a0, chip_2=#8fb8b0, chip_3=#e8c878, chips=11
+look "Brass inlay": strips=2, color=#2f3336, chip_1=#c9c5bb, chip_2=#7f8a8a, chip_3=#a89060
+
+cloud = noise("cloud", 3, octaves = 6)
+grit = noise("grit", 200, octaves = 2, gain = 0.8)
+col = tint(color, 1 + 0.05 * cloud + 0.05 * grit)
+rough = mix(0.55, 0.10, gloss) + 0.04 * cloud
+h = 0.0002 * cloud
+// Chips are broken pieces: cut straight, with corners. Large ones lie over small ones.
+for k in 0..4 {
+  tag = "chip" + k
+  n = round(chips * (k == 0 ? 5.5 : k == 1 ? 3.2 : k == 2 ? 1.8 : 1))
+  a, b = warp(tag + "w", n * 2, 0.10 / n, 2)
+  c = cells(tag, n, jitter = 1, u = a, v = b)
+  cut = per(c.id, tag + "cut", 0.06, 0.24)
+  slant = per(c.id, tag + "a", 0, TAU)
+  flat = 0.16 + 0.22 * per(c.id, tag + "f") - (c.x * cos(slant) + c.y * sin(slant))
+  inside = min(c.edge - cut, flat, 0.42 - c.near)
+  m = smooth(0, 0.8 * pixel * n + 0.01, inside) * (per(c.id, tag + "p") < amount * (k == 3 ? 0.6 : 0.85))
+  pick = per(c.id, tag + "c")
+  stone = pick < 0.34 ? chip_1 : pick < 0.67 ? chip_2 : pick < 0.9 ? chip_3 : color * 0.55
+  veins = noise(tag + "v", n * 2, octaves = 5, gain = 0.6)
+  stone = tint(stone, per(c.id, tag + "s", 0.72, 1.22) * (1 + 0.16 * veins), per(c.id, tag + "w", -0.05, 0.05))
+  col = mix(col, stone, m)
+  rough = mix(rough, mix(0.42, 0.06, gloss) + 0.05 * per(c.id, tag + "r"), m)
+}
+haze = smooth(-0.1, 0.9, noise("haze", 4, octaves = 6, gain = 0.6))
+rough += 0.10 * haze
+if strips {
+  d = min(abs(wrap(u * strips)), abs(wrap(v * strips))) / strips
+  brass = smooth(0.0042, 0.0036, d)
+  col = mix(col, #d4a85a * (0.95 + 0.08 * cloud), brass)
+  rough = mix(rough, 0.26 + 0.1 * haze, brass)
+  out metal = brass
+  h += 0.0002 * brass
+}
+out color = col
+out rough = rough
+out height = h

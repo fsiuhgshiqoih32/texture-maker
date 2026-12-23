@@ -1,0 +1,204 @@
+about "A thick layer of loose stones, from sharp chippings to round pebbles."
+group "Ground"
+color color = #85807a "Main stone colour."
+color color2 = #a08c74 "Second stone colour."
+count size = 18 in 4..40 "Large stones across the tile. Higher is finer gravel."
+dial roundness = 0.35 "0 = sharp chippings, 1 = river pebbles."
+dial variation = 0.6 "Colour difference between stones."
+dial dirt = 0.3 "Dust and earth between the stones."
+choice stone = plain | granite | veined | lava | slate "Kind of stone."
+choice between = nothing | grass | moss | water | snow "What grows or lies between the stones."
+dial shells = 0 "Sea shells among the stones."
+look "River pebbles": roundness=1, size=13, color=#77797a, color2=#a89a86, dirt=0
+look "Railway ballast": size=11, roundness=0, color=#6d6864, color2=#7d6a5a
+look "White garden gravel": color=#d9d5cc, color2=#c4bdb0, size=22, dirt=0.1, variation=0.3
+look "Red chippings": color=#9a5b45, color2=#7c4a3a, roundness=0.1
+look "Overgrown path": between=grass, size=20, color=#8f877a, dirt=0.5
+look "Beach pebbles": stone=veined, roundness=1, size=12, color=#6f7a80, color2=#a87f66, dirt=0, variation=0.9
+look "Lava stones": stone=lava, color=#3a3230, color2=#6e3226, size=10, roundness=0.45, dirt=0.05
+look "Granite chippings": stone=granite, color=#8d949c, color2=#b8bcc0, size=9, roundness=0.05, dirt=0, variation=0.4
+look "Stream bed": between=water, size=5, roundness=1, color=#7a746a, color2=#94805f, dirt=0.2
+look "Slate chips": stone=slate, color=#4d4d5c, color2=#66566a, size=8, roundness=0, dirt=0.05, variation=0.5
+look "Snowy gravel": between=snow, size=11, color=#6f6a66, color2=#7e6d5c, roundness=0.5
+look "Broken shells": shells=1, size=30, color=#cdb894, color2=#b79c74, roundness=0.9, dirt=0.5, variation=0.4
+
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+soil = noise("soil", 20, octaves = 6, gain = 0.6)
+h = (0.05 + 0.04 * soil) / size
+col = tint(#4a3e31, 1 + 0.5 * soil + 0.3 * grit)
+rough = 0.95
+// What the stones are made of.
+if stone == "plain" || stone == "slate" { grain = noise("grain", 100, octaves = 4, gain = 0.9) }
+if stone == "granite" {
+  fleck = cells("fleck", 105, jitter = 1)
+  dark = smooth(0.42, 0.30, fleck.near) * (per(fleck.id, "f") < 0.30)
+  pale = smooth(0.46, 0.34, fleck.near) * (per(fleck.id, "f") > 0.62)
+}
+if stone == "lava" {
+  hole = cells("hole", 75, jitter = 1)
+  hole2 = cells("hole2", 130, jitter = 1)
+  pits = max(smooth(1, 0.55, hole.near / per(hole.id, "hs", 0.12, 0.46)), 0.8 * smooth(1, 0.5, hole2.near / per(hole2.id, "hs2", 0.1, 0.42)))
+}
+
+// Layers of stones from small to large; the higher one covers the lower.
+for k in 0..4 {
+  tag = "layer" + k
+  n = round(size * (k == 0 ? 2.6 : k == 1 ? 1.7 : k == 2 ? 1.25 : 1))
+  a, b = warp(tag + "w", n * 2, 0.10 * (1 - roundness) / n + 0.03 / n, 2)
+  // Slate breaks into long flat pieces.
+  across = stone == "slate" && k % 2 == 0 ? round(n * 0.55) : n
+  down = stone == "slate" && k % 2 == 1 ? round(n * 0.55) : n
+  c = cells(tag, across, down, jitter = 0.95, u = a, v = b)
+  reach = per(c.id, tag + "r", 0.30, 0.52)
+  // Round stones are ellipses, sharp ones follow the borders of their cell.
+  turn = per(c.id, tag + "t", 0, PI)
+  ex = c.x * cos(turn) + c.y * sin(turn)
+  ey = (c.y * cos(turn) - c.x * sin(turn)) * per(c.id, tag + "e", 1.1, 1.7)
+  round_in = 1 - hypot(ex, ey) / reach
+  sharp_in = min(c.edge * 2.6, 1 - c.near / (reach * 1.35))
+  inside = mix(sharp_in, round_in, roundness)
+  dome = sqrt(clamp(1 - (1 - clamp(inside)) ^ 2))
+  flat = min(clamp(inside * 3.2), 0.75 + 0.5 * per(c.id, tag + "x", -1, 1) * c.x + 0.5 * per(c.id, tag + "y", -1, 1) * c.y)
+  body = mix(flat, dome, roundness)
+  if stone == "slate" {
+    layers = clamp(inside * 5) + 0.5 * floor(clamp(inside * 5 + 0.7 * noise(tag + "lay", 14, octaves = 4)) * 3)
+    body = 0.30 * layers + 0.35 * per(c.id, tag + "x", -1, 1) * c.x + 0.35 * per(c.id, tag + "y", -1, 1) * c.y
+  }
+  if stone == "lava" { body = body - 0.16 * pits * smooth(0, 0.25, inside) + 0.10 * soil }
+  tall = per(c.id, tag + "z", 0.25, 1)
+  top = (0.10 * k + 0.26 * tall + 0.36 * body * (0.6 + 0.4 * tall) + 0.03 * soil) / n
+  here = smooth(0, 0.004 / n * 8, top - h) * (inside > 0)
+  tone = mix(color, color2, per(c.id, tag + "c") < 0.35 ? 1 : 0.15)
+  marks = noise(tag + "m", 40, octaves = 5, gain = 0.6)
+  rock = tint(tone, (1 + variation * per(c.id, tag + "v", -0.45, 0.35)) * (1 + 0.16 * marks + 0.12 * grit), variation * per(c.id, tag + "h", -0.07, 0.07))
+  if stone == "plain" || stone == "slate" { rock = rock * (1 + 0.20 * grain) }
+  if stone == "granite" { rock = mix(rock, rock * 0.28, 0.85 * dark) + 0.16 * pale * grey(rock) + 0.04 * pale }
+  if stone == "lava" { rock = rock * (1 - 0.62 * pits) }
+  if stone == "slate" { rock = rock * (0.85 + 0.30 * noise(tag + "cl", k % 2 == 0 ? 5 : 70, k % 2 == 0 ? 70 : 5, 4, 0.6) + 0.10 * layers) + 0.02 }
+  if stone == "veined" {
+    // Straight white veins of quartz, or many thin bands.
+    lean = per(c.id, tag + "vt", 0, PI)
+    run = c.x * cos(lean) + c.y * sin(lean) + 0.03 * soil
+    sort = per(c.id, tag + "vs")
+    vein = smooth(0.045, 0.020, abs(run - per(c.id, tag + "vo", -0.15, 0.15))) + 0.8 * smooth(0.022, 0.010, abs(c.x * sin(lean + 0.5) - c.y * cos(lean + 0.5) - per(c.id, tag + "vp", -0.2, 0.2)))
+    bands = smooth(0.2, 0.6, sin(run * per(c.id, tag + "vf", 38, 70)))
+    rock = mix(rock, #d8d4ca * (0.9 + 0.2 * grit), clamp(sort < 0.42 ? vein : sort < 0.70 ? 0.40 * bands : 0))
+    rock = mix(rock, #cfc9bd * (0.95 + 0.1 * marks), 0.85 * (sort > 0.90))
+  }
+  col = mix(col, rock * (0.55 + 0.45 * smooth(0, 0.35, inside)), here)
+  rough = mix(rough, mix(0.85, 0.62, roundness) + 0.06 * marks, here)
+  h = inside > 0 ? max(h, top) : h
+}
+h += 0.0002 * grit
+if dirt {
+  low = clamp(0.5 - 0.5 * worn(h, 0.5 / size))
+  dust = cover(low + 0.3 * soil, 0.75 * dirt, 0.25)
+  col = mix(col, tint(#7a6750, 0.8 + 0.4 * soil + 0.3 * grit), 0.8 * dust)
+  rough = mix(rough, 0.97, dust)
+}
+if stone == "lava" { rough = max(rough, 0.90) }
+if stone == "slate" { rough = rough - 0.22 }
+if stone == "veined" && dirt == 0 { rough = rough - 0.18 }
+if shells {
+  // Fans with ribs and growth rings, hinge down; small ones are bits and pieces.
+  for k in 0..3 {
+    n = k == 0 ? 17 : k == 1 ? 10 : 7
+    c = cells("shell" + k, n, jitter = 0.8)
+    on = per(c.id, "on" + k) < (k == 2 ? 0.75 : 0.65) * shells
+    turn = per(c.id, "turn" + k, 0, TAU)
+    big = per(c.id, "big" + k, 0.55, 0.80)
+    x = (c.x * cos(turn) + c.y * sin(turn)) / big
+    y = (c.y * cos(turn) - c.x * sin(turn)) / big + 0.36
+    r = hypot(x, y)
+    way = atan2(x, y)                                // 0 along the middle of the fan
+    ribs = 0.5 + 0.5 * cos(way * per(c.id, "ribs" + k, 17, 24))
+    reach = 0.80 * (1 - 0.22 * (way / 1.15) ^ 2) + 0.018 * ribs
+    fan = min((reach - r) * 1.0, (1.12 - abs(way)) * r)
+    ear = box(x, y - 0.045, 0.15, 0.05, 0.02)        // the straight hinge
+    d = max(fan, ear) * big / n
+    t = clamp(r / reach)
+    dome = sqrt(clamp(1 - (2 * abs(t - 0.45)) ^ 2.4)) * cos(clamp(way, -1.3, 1.3))
+    flip = per(c.id, "flip" + k) < 0.25              // lying on its back like a bowl
+    top = blur(h, 0.016) + (0.045 + 0.15 * big * (flip ? 0.35 - 0.25 * dome : 0.8 * dome) + 0.012 * ribs * t) / n
+    here = smooth(0, 0.0014, d) * on
+    rings = 0.5 + 0.5 * cos(TAU * per(c.id, "ring" + k, 3, 6) * t ^ 1.6 + 5 * soil * 0.3)
+    tone = ramp(per(c.id, "tone" + k), 0, #ebe4d6, 0.40, #e6d6c0, 0.60, #dfb39c, 0.75, #c58468, 0.88, #a5836c, 1, #cfd0d2)
+    skin = mix(tone, tone * rgb(0.72, 0.52, 0.45), 0.55 * rings * (flip ? 0.2 : 1)) * (0.80 + 0.22 * ribs) * (0.95 + 0.08 * grit)
+    edge_dark = smooth(-0.0035, 0.0, d) * on * (1 - here)
+    col = mix(col * (1 - 0.45 * edge_dark), skin, here)
+    rough = mix(rough, flip ? 0.30 : 0.45, here)
+    h = mix(h, top, here)
+  }
+}
+if between != "nothing" {
+  hollow = clamp(0.5 - 0.5 * worn(h, 0.5 / size))
+}
+if between == "grass" {
+  patch = cover(noise("patch", 3, octaves = 6, gain = 0.55) + 0.35 * hollow, 0.60, 0.22)
+  green = patch * smooth(0.35, 0.65, hollow)
+  col = mix(col, #3f4a22 * (1 + 0.3 * soil), 0.6 * green)
+  scatter blades (64, each = 4) {
+    keep = rnd() < at(green) * 1.2
+    shape = "blade"
+    angle = same(0, TAU) + gauss(0.9)
+    length = rnd(0.018, 0.048)
+    width = rnd(0.0009, 0.0016)
+    rise = rnd(0.5, 1.2)
+    droop = rnd(0.4, 1.3)
+    z = at(h) - 0.002
+    crease = 0.35
+    color = tint(mix(#6d8433, #9a9a4c, rnd() < 0.18 ? 1 : 0), rnd(0.6, 1.25), gauss(0.05))
+    rough = 0.75
+  }
+  // Rosettes of clover and small weeds.
+  scatter blades (12, each = 5) {
+    keep = same() < at(green) * 0.45
+    shape = "leaf"
+    angle = same(0, TAU) + i * TAU / 5
+    length = rnd(0.018, 0.028)
+    width = length * 0.32
+    rise = rnd(0.2, 0.5)
+    droop = rnd(0.5, 1.0)
+    z = at(h) + 0.003
+    crease = 0.25
+    color = tint(#5b7a35, same(0.75, 1.2), gauss(0.04))
+    rough = 0.65
+  }
+  p = draw(blades)
+  shadow = clamp((blur(mix(h, max(h, p.height), p.cover), 0.008) - h) / 0.008)
+  col = mix(col * (1 - 0.40 * shadow), p.color, p.cover)
+  rough = mix(rough, p.rough, p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+}
+if between == "moss" {
+  tuft = noise("tuft", 100, octaves = 4, gain = 0.75)
+  green = cover(noise("moss", 4, octaves = 6, gain = 0.55) + 0.9 * hollow + 0.1 * tuft, 0.55, 0.12)
+  col = mix(col, mix(#3f4f1e, #8a9a3e, 0.5 + 0.5 * tuft), green)
+  rough = mix(rough, 0.96, green)
+  h += green * (0.06 + 0.04 * tuft) / size
+}
+if between == "snow" {
+  powder = noise("powder", 9, octaves = 6, gain = 0.5)
+  lying = cover(0.55 * hollow + 0.45 * noise("fall", 4, octaves = 5) + 0.20 * powder, 0.56, 0.10)
+  col = mix(col * (1 - 0.25 * smooth(0, 0.5, lying)), #e4eaf0 * (0.96 + 0.05 * powder), lying)
+  rough = mix(rough, 0.80, lying)
+  h = mix(h, max(h, blur(h, 0.35 / size) + 0.05 / size) + (0.05 + 0.02 * powder) / size, lying)
+}
+if between == "water" {
+  // Clear shallow water: deep stones look darker and greener, dry tops stay pale.
+  field = h + 0.10 / size * noise("bed", 2, octaves = 3)
+  under = cover(-field, 0.62, 0.0010)
+  level = highest(under > 0.5 ? field : -1)
+  deep = clamp((level - field) * size / 0.55)
+  splash = smooth(0.10 / size, 0.02 / size, field - level) * (1 - under)
+  col = col * (1 - 0.45 * splash)
+  below = mix(col * rgb(0.60, 0.70, 0.62), rgb(0.020, 0.042, 0.036), 1 - exp(-2.2 * deep))
+  shine = ridges("net", 9, octaves = 2, sharp = 5) * exp(-1.5 * deep)
+  col = mix(col, below * (1 + 0.55 * shine), under)
+  rough = mix(mix(rough, 0.25, splash), 0.03, under)
+  wave = noise("wave", 7, 10, 3, 0.45)
+  h = mix(h, level + 0.0011 * wave, under)
+}
+out color = col
+out rough = rough
+out height = h

@@ -1,0 +1,222 @@
+about "Front of a tall building with many windows, some of them lit at night."
+group "Walls"
+color color = #87493a "Wall, or the glass of a glass tower."
+color trim_color = #b9ad9a "Frames, sills and shutters."
+color light_color = #ffc774 "Light behind the windows."
+choice style = apartments | office | glass | old_town | factory "Kind of building."
+count across = 5 in 2..12 "Windows across the tile."
+dial lit = 0.45 "Share of windows with light."
+dial mixed = 0.35 "How different the lights are."
+dial age = 0.3 "Dirt, stains and broken panes."
+look "Office at night": style=office, color=#5b6068, trim_color=#2b2e33, light_color=#f0d9a8, across=6, lit=0.55, mixed=0.3, age=0.15
+look "Glass tower": style=glass, color=#6f9db8, trim_color=#c5ccd2, light_color=#fff0d0, across=7, lit=0, mixed=0.1, age=0.05
+look "Old town": style=old_town, color=#d6a765, trim_color=#3d6a58, across=4, lit=0.3, mixed=0.1, age=0.4
+look "Neon city": style=glass, color=#1d2230, trim_color=#20222c, light_color=#ff4fc8, across=8, lit=0.8, mixed=1, age=0.2
+look "Abandoned block": style=office, color=#8b8678, trim_color=#6a6458, across=5, lit=0, age=1
+look "Loft factory": style=factory, color=#6f3b2d, trim_color=#2c3230, light_color=#ffd9a0, across=2, lit=0.8, mixed=0.15, age=0.6
+look "Grey tenement": color=#77736c, trim_color=#4c4a46, light_color=#ffb45a, across=8, lit=0.25, mixed=0.25, age=0.75
+
+floors = style == "glass" ? max(2, round(across * 0.7)) : style == "factory" ? across : style == "apartments" || style == "old_town" ? max(2, round(across * 0.8)) : across
+t = tiles(across, floors)
+W = t.w
+H = t.h
+S = min(W, H)
+id = t.id
+floor_ = floor(v * floors) % floors
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 7, gain = 0.58)
+x = t.x
+y = t.y
+px = 0.9 * pixel
+
+// ---- The opening in the wall, and its bars.
+fn opening(a, b, c) { return a, b, c }
+if style == "apartments" { hw, hh, oy = opening(0.235 * W, 0.330 * H, 0.02 * H) }
+if style == "office" { hw, hh, oy = opening(0.440 * W, 0.300 * H, -0.04 * H) }
+if style == "glass" { hw, hh, oy = opening(0.480 * W, 0.475 * H, 0) }
+if style == "old_town" { hw, hh, oy = opening(0.165 * W, 0.300 * H, 0.02 * H) }
+if style == "factory" { hw, hh, oy = opening(0.390 * W, 0.400 * H, 0.02 * H) }
+yo = y - oy
+hole = box(x, yo, hw, hh, style == "old_town" ? 0.02 * S : 0.002)
+if style == "old_town" || style == "factory" {
+  // Arched top.
+  rise = style == "old_town" ? hw : 0.30 * hw
+  rad = (hw * hw + rise * rise) / (2 * rise)
+  arc = rad - hypot(x, yo + hh - rad)
+  hole = yo < -hh + rise ? min(hole, arc) : hole
+}
+inside = smooth(-px, px, hole)
+frame_w = (style == "glass" ? 0.010 : style == "office" ? 0.020 : 0.030) * S + 0.0006
+// Panes: how many side by side and one above the other.
+nx = style == "factory" ? 5 : style == "office" ? 2 : style == "glass" ? 1 : style == "old_town" ? 2 : 2
+ny = style == "factory" ? 6 : style == "office" ? 1 : style == "glass" ? 1 : style == "old_town" ? 3 : 2
+ga = (x / (2 * hw) + 0.5) * nx
+gb = (yo / (2 * hh) + 0.5) * ny
+bar_x = (0.5 - abs(frac(ga) - 0.5)) * 2 * hw / nx
+bar_y = (0.5 - abs(frac(gb) - 0.5)) * 2 * hh / ny
+bar_w = frame_w * (style == "factory" ? 0.42 : 0.55) + 0.0005
+e = min(hole - frame_w, nx > 1 ? bar_x - bar_w : 1, ny > 1 ? bar_y - bar_w : 1)
+glass = smooth(-px, px, e)
+pane = floor(clamp(ga, 0, nx - 0.001)) + nx * floor(clamp(gb, 0, ny - 0.001)) + 40 * id
+bars = inside * (1 - glass)
+
+// ---- The rooms behind.
+same_floor = per(floor_, "floor") < lit
+chance = style == "office" ? clamp(0.35 * lit + 0.75 * same_floor * lit + 0.35 * lit ^ 3) : lit
+on = per(id, "on") < chance
+rx = x / hw
+ry = yo / hh                            // -1 at the top, 1 at the sill
+warm = per(id, "tone", -1, 1)
+lamp = hue(light_color * 1.0, warm * mixed * 75) * per(id, "bright", 1 - 0.65 * (0.4 + 0.6 * mixed), 1.1)
+lamp = mix(lamp, per(id, "tv") < 0.12 ? #7fb0ff * 0.8 : #fff1dc * 1.0, mixed * (per(id, "tv") < 0.30))
+room = 0.62 - 0.30 * ry - 0.16 * rx * per(id, "side", -1, 1)
+room = room * (0.94 + 0.06 * sign(ry + per(id, "wall", -0.7, -0.5)))
+if style == "office" || style == "glass" {
+  strip_ = smooth(0.06, 0.03, abs(ry + 0.72)) * smooth(0.10, 0.16, abs(frac(rx * 1.5 + per(id, "ls")) - 0.5))
+  room += 0.75 * strip_
+} else {
+  room += 0.9 * exp(-(hypot(rx - per(id, "lx", -0.5, 0.5), (ry + 0.45) * hh / hw) / 0.32) ^ 2) * (per(id, "bulb") < 0.7)
+}
+// Furniture, plants and people as dark shapes at the bottom.
+seat = floor(rx * 4 + 7 * per(id, "fs"))
+tall_ = per(seat + 60 * id, "ft", -0.1, 0.85) * (per(seat + 60 * id, "fi") < 0.7)
+dark_ = smooth(1 - tall_ - 0.03, 1 - tall_ + 0.03, ry)
+mx = (rx - per(id, "mx", -0.6, 0.6)) * hw / S
+my = (ry - 0.12) * hh / S
+man = max(smooth(0.052, 0.046, hypot(mx, my)), smooth(0.085, 0.078, abs(mx)) * smooth(0.050, 0.068, my + 0.35 * mx * mx * 20))
+dark_ = max(dark_, man * (per(id, "man") < 0.16))
+room = room * (1 - 0.72 * dark_)
+// Curtains and blinds.
+cur = per(id, "cur")
+open_ = per(id, "open", 0.25, 0.95)
+folds = 0.72 + 0.28 * sin(rx * 26 + 3 * noise("folds", 14, 4, 3))
+curtain = (cur < 0.45) * (style != "factory") * (style != "office") * (style != "glass") * smooth(open_ - 0.02, open_ + 0.02, abs(rx) + 0.05 * ry)
+down = per(id, "down", -0.8, 0.9)
+blind = (cur > 0.55) * (style != "factory") * (cur < 0.92) * smooth(down + 0.015, down - 0.015, ry)
+slat = 0.62 + 0.38 * smooth(0.12, 0.35, abs(frac(yo / (0.028 * S + 0.002)) - 0.5))
+cloth = max(curtain * folds, blind * slat)
+room = mix(room, 0.62 * folds, curtain)
+room = mix(room, 0.55 * slat, blind)
+room = clamp(room, 0.03, 2)
+
+// ---- The glass: by day it mirrors the sky, each pane a little differently.
+mirror = noise("mirror", 2, 3, 5, 0.5, u + per(pane, "ox", -0.02, 0.02), v + per(pane, "oy", -0.03, 0.03))
+sky = 0.5 + 0.55 * mirror - 0.30 * ry + per(pane, "pv", -0.10, 0.10)
+glass_c = style == "glass" ? tint(color, clamp(0.62 + 0.55 * sky, 0.2, 1.6)) : mix(#161c22, #6b7f8c, clamp(sky) * 0.55)
+cloth_c = hue(#a89c88 * 1.0, per(id, "ch", -30, 30)) * per(id, "cv", 0.5, 1.1)
+glass_c = mix(glass_c, cloth_c * 0.7 * max(folds * curtain, slat * blind), 0.65 * clamp(curtain + blind) * (style != "glass"))
+glass_r = 0.07 + 0.05 * per(pane, "pr")
+broken = 0
+if age {
+  // Smashed panes leave a star of black.
+  shard = cells("shard", across * 9, jitter = 1)
+  ang = atan2(yo - per(pane, "by", -0.4, 0.4) * hh / ny - (floor(clamp(gb, 0, ny - 0.001)) + 0.5 - ny / 2) * 2 * hh / ny, x - (floor(clamp(ga, 0, nx - 0.001)) + 0.5 - nx / 2) * 2 * hw / nx)
+  rr = hypot(yo - per(pane, "by", -0.4, 0.4) * hh / ny - (floor(clamp(gb, 0, ny - 0.001)) + 0.5 - ny / 2) * 2 * hh / ny, x - (floor(clamp(ga, 0, nx - 0.001)) + 0.5 - nx / 2) * 2 * hw / nx) / min(hw / nx, hh / ny)
+  spike = per(floor(ang / TAU * 13) + 13 + 30 * pane, "spike", 0.35, 1.25) - 0.9 * abs(frac(ang / TAU * 13) - 0.5)
+  broken = (per(pane, "smash") < 0.45 * max(0, age - 0.35) * (on ? 0.3 : 1.4)) * smooth(spike + 0.03, spike - 0.03, rr) * glass
+  glass_c = mix(glass_c, #0c0c0d, 0.95 * broken)
+  room = room * (1 - 0.4 * broken)
+  film = cover(noise("film", 7, octaves = 7, gain = 0.62) + 0.8 * smooth(0.03 * S, 0, e), 0.7 * age, 0.6)
+  glass_c = mix(glass_c, #7d7568 * (0.7 + 0.3 * fine), 0.55 * film * age * (1 - broken))
+  glass_r += 0.55 * film * age
+  room = room * (1 - 0.45 * film * age)
+}
+
+// ---- The wall.
+wall = tint(color, 1 + 0.10 * cloud + 0.06 * fine + 0.05 * grit, 0.015 * cloud)
+wall_h = 0.0003 * grit
+rough = 0.88 + 0.04 * grit
+trim = trim_color * (1 + 0.07 * cloud + 0.06 * grit)
+ledge = 0
+if style == "apartments" || style == "factory" {
+  rows_ = 2 * round((style == "factory" ? 24 : 13) * floors / 2)
+  k = bricks(round(rows_ / 3), rows_)
+  face = smooth(0.0003, 0.0011 + 0.04 * k.h, k.d - 0.05 * k.h)
+  wall = tint(color, per(k.id, "v", 0.72, 1.18) * (1 + 0.12 * fine + 0.08 * grit), per(k.id, "w", -0.05, 0.06))
+  wall = mix(#a0968a * (0.75 + 0.2 * grit), wall, 0.25 + 0.75 * face)
+  wall_h = 0.0010 * face + 0.0002 * grit
+  lintel = box(x, yo + hh + 0.050 * H, hw + 0.045 * W, 0.045 * H, 0.001) * (style == "apartments")
+  sill = box(x, yo - hh - 0.022 * H, hw + 0.040 * W, 0.022 * H, 0.001)
+  if style == "factory" {
+    // A ring of upright bricks over the window.
+    rad2 = arc + 0.085 * H
+    ring = smooth(0, 0.0015, rad2) * (yo < -hh + rise + 0.02 * H) * (1 - inside) * (abs(x) < hw + 0.05 * W)
+    aw = atan2(x, rad - yo - hh)
+    vb = abs(frac(aw * rad / (0.030 * S)) - 0.5) * 2
+    wall = mix(wall, tint(color, 0.86 + 0.12 * fine) * mix(1.15, 0.45, smooth(0.75, 0.95, vb)), ring)
+    lintel = -1
+  }
+  ledge = max(smooth(-px, px, lintel), smooth(-px, px, sill))
+  wall = mix(wall, trim, ledge)
+  wall_h = mix(wall_h, 0.020 * S, ledge)
+}
+if style == "office" {
+  // Concrete panels with deep upright ribs.
+  rib = smooth(0.445 * W, 0.455 * W, abs(x))
+  joint = smooth(0.0022, 0.0010, 0.5 * H - abs(y)) * (1 - rib)
+  panel = per(id, "panel", -0.08, 0.06)
+  wall = wall * (1 + panel) * (1 - 0.6 * joint) * (1 + 0.10 * rib)
+  wall_h += 0.030 * S * rib - 0.002 * joint + 0.010 * S * smooth(-px, px, box(x, yo - hh - 0.02 * H, hw, 0.012 * H))
+  // Some rooms have an air conditioner under the window.
+  ac = smooth(-px, px, box(x - per(id, "acx", -0.2, 0.2) * W, y - 0.375 * H, 0.10 * W, 0.062 * H, 0.004 * S)) * (per(id, "ac") < 0.25 + 0.3 * age)
+  grille = 0.6 + 0.4 * smooth(0.2, 0.4, abs(frac((y - 0.375 * H) / (0.022 * H)) - 0.5))
+  wall = mix(wall, #b9b5a8 * grille, ac)
+  wall_h = mix(wall_h, 0.045 * S, ac)
+}
+if style == "glass" { wall = trim }
+if style == "old_town" {
+  house = per(floor(u * across / 2), "house", -1, 1) * (across % 2 == 0)
+  wall = hue(wall, 14 * house) * (1 + 0.08 * house)
+  // Shutters with slats, a stone surround and a band under every floor.
+  sx = abs(x) - hw - 0.018 * W - 0.5 * hw
+  shut = smooth(-px, px, box(sx, yo + 0.0 * hh, 0.5 * hw, hh * 0.98, 0.002)) * (per(id, "shut") > 0.08 || x > 0)
+  sl = frac(yo / (0.045 * H))
+  leaf = smooth(0.035 * W, 0.030 * W, abs(sx) + 0.0) * (abs(yo) < 0.9 * hh) * (abs(yo) > 0.04 * hh)
+  shutter = trim * (1 + 0.10 * noise("brush", 60, 6, 4, 0.6)) * mix(1, 0.55 + 0.6 * sl, leaf)
+  around = smooth(-px, px, hole + 0.018 * W) * (1 - inside)
+  band_ = smooth(0.016 * H, 0.013 * H, abs(abs(y) - 0.5 * H))
+  stone = #cbbfa6 * (0.92 + 0.10 * cloud + 0.10 * grit)
+  sill = smooth(-px, px, box(x, yo - hh - 0.02 * H, hw + 0.05 * W, 0.018 * H, 0.001))
+  wall = mix(wall, stone, max(around, band_, sill))
+  wall = mix(wall, shutter, shut * (1 - around))
+  wall_h += max(0.010 * S * around, 0.014 * S * band_, 0.022 * S * sill, shut * S * (0.012 + 0.006 * sl * leaf))
+  rough = mix(rough, 0.55, shut)
+  // Flower boxes on some sills.
+  box_ = smooth(-px, px, box(x, yo - hh + 0.012 * H, hw * 0.95, 0.030 * H + 0.012 * H * noise("bush", 40, octaves = 3), 0.003)) * (per(id, "box") < 0.4)
+  bush = cells("bush2", 90, jitter = 1)
+  flower_ = per(bush.id, "f") < 0.35
+  wall_f = flower_ ? #c8323c * per(bush.id, "fv", 0.7, 1.2) : #45692f * per(bush.id, "fv", 0.5, 1.2)
+} else {
+  box_ = 0
+  wall_f = color * 0
+}
+
+bar_c = style == "glass" ? trim * 0.9 : style == "old_town" ? #ddd6c6 * (0.9 + 0.1 * grit) : trim_color * (0.80 + 0.10 * fine)
+ledge_shadow = smooth(0.09 * S, 0, hole) * smooth(-0.4, -1, ry) 
+col = mix(wall, mix(bar_c, glass_c * (1 - 0.45 * ledge_shadow * (style != "glass")), glass), inside)
+rough = mix(rough, mix(style == "glass" ? 0.35 : 0.5, glass_r, glass), inside)
+metal = (style == "glass") * mix(0.9, 0.95, glass) * (1 - 0.8 * (age ? film * age : 0) * glass)
+deep_ = (style == "glass" ? 0.006 : 0.055) * S
+h = mix(wall_h, mix(-0.55 * deep_, -deep_, glass), inside)
+tilt = (per(pane, "tx", -1, 1) * x + per(pane, "ty", -1, 1) * yo) * 0.012
+h += tilt * glass * inside
+col = mix(col, wall_f, box_)
+h = mix(h, 0.02 * S + 0.01 * S * grit * 0.3, box_)
+rough = mix(rough, 0.8, box_)
+
+if age {
+  // Rain takes dirt down from the sills.
+  low_ = clamp(-worn(h, 0.02 * S))
+  runs = drip(smooth(0.35, 0.8, noise("lane", 60, floors * 2, 3)) * smooth(0.10 * H, 0, abs(yo - hh)) * (abs(x) < hw * 1.1), 0.5 * H)
+  soot = cover(noise("soot", 4, 3, 8, 0.6) + 0.6 * low_ + 1.2 * runs + 0.3 * noise("streaks", 50, 3, 4), 0.7 * age, 0.6) * (1 - glass * inside)
+  col = mix(col, col * rgb(0.40, 0.37, 0.33), 0.8 * soot * (0.35 + 0.65 * age))
+}
+shine = lamp * room * on * glass * inside * (1 - box_)
+// By night the wall round a window catches a little of its light.
+halo = blur(on * glass * inside, 0.05 * S) * (1 - inside)
+out color = mix(col, lamp * clamp(0.35 + 0.4 * room), 0.45 * on * glass * inside * (1 - box_))
+out rough = rough
+out metal = metal * (1 - on * glass * inside)
+out height = h
+out glow = shine * 1.1 + light_color * halo * 0.05

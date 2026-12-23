@@ -1,0 +1,147 @@
+about "Nail heads, screws, bolts or rivets in a surface, or loose nails lying on a floor."
+group "Stickers"
+on "wood_planks"
+choice kind = nail | screw | bolt | rivet | loose "What is there."
+choice layout = row | corners | grid | scattered "How they are placed."
+dial size = 0.5 "How big each one is."
+dial rust = 0.35 "Rust on them and bleeding below."
+dial sunk = 0.3 "Driven below the surface."
+dial askew = 0.35 "Crooked, not quite in line."
+count number = 4 in 2..12 "How many, in a row or scattered."
+color color = #9a9b9c "Colour of the metal."
+look "Old nails": kind=nail, rust=0.7
+look "Screws in corners": kind=screw, layout=corners, size=0.6, rust=0.1
+look "Bolt heads": kind=bolt, layout=corners, size=0.85, color=#77797c
+look "Row of rivets": kind=rivet, number=8, askew=0.05, color=#86878a, rust=0.25
+look "Loose nails": kind=loose, layout=scattered, number=9, size=0.55, askew=1
+look "Brass screws": kind=screw, layout=grid, color=#c0964a, rust=0, size=0.45
+look "Rusted through": kind=bolt, layout=scattered, number=5, rust=1, size=0.6
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.497, 0.46, max(abs(x), abs(y)))
+fine = noise("fine", 46, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+blot = noise("blot", 16, octaves = 5, gain = 0.65)
+rad = 0.014 + 0.030 * size
+many = layout == "corners" ? 4 : layout == "grid" ? 9 : number
+
+metal = 0 * u
+h = 0 * u
+dent = 0 * u
+alpha = 0 * u
+slot_ = 0 * u
+stain = 0 * u
+shade_ = 0 * u
+bright = 0 * u
+for k in 0..12 {
+  if k < many {
+    cx = 0
+    cy = 0
+    if layout == "row" {
+      cx = 0.76 * (k + 0.5) / many - 0.38
+      cy = rand("ry", k, -0.035, 0.035) * askew
+    }
+    if layout == "corners" {
+      cx = (k % 2 == 0 ? -0.29 : 0.29)
+      cy = (k < 2 ? -0.29 : 0.29)
+    }
+    if layout == "grid" {
+      cx = (k % 3 - 1) * 0.26
+      cy = (floor(k / 3) - 1) * 0.26
+    }
+    if layout == "scattered" {
+      // Spread over a loose grid so that they do not heap up.
+      wide_ = ceil(sqrt(many))
+      cx = ((k % wide_) + 0.5) / wide_ * 0.74 - 0.37 + rand("sx", k, -0.07, 0.07)
+      cy = (floor(k / wide_) + 0.5) / ceil(many / wide_) * 0.74 - 0.37 + rand("sy", k, -0.07, 0.07)
+    }
+    cx += rand("jx", k, -0.018, 0.018) * askew
+    cy += rand("jy", k, -0.018, 0.018) * askew
+    one = rad * rand("s", k, 1 - 0.18 * askew, 1.06)
+    turn = rand("turn", k, 0, TAU)
+    if kind == "loose" {
+      way = rand("way", k, 0, TAU) * askew + 0.35
+      long = one * 6.5
+      dx = x - cx
+      dy = y - cy
+      a = dx * cos(way) + dy * sin(way) + long * 0.5
+      b = dy * cos(way) - dx * sin(way)
+      bend = rand("bent", k) < askew * 0.35 ? rand("by", k, -0.20, 0.20) : 0
+      b = b - bend * max(a - long * 0.45, 0)
+      thick = one * 0.24 * smooth(long * 1.02, long * 0.80, a)
+      shaft = smooth(0.0009, -0.0009, abs(b) - thick) * (a > 0 && a < long ? 1 : 0)
+      headd = max(abs(a - one * 0.12) - one * 0.14, abs(b) - one * 0.72)
+      head = smooth(0.0009, -0.0009, headd)
+      this = max(shaft, head)
+      round_ = sqrt(clamp(1 - (b / (thick + 0.0001)) ^ 2)) * shaft
+      lay = max(round_ * one * 0.42, head * one * 0.5)
+      h = max(h, lay)
+      metal = max(metal, this)
+      bright = max(bright, max(round_, head * 0.7))
+      moved = max(abs(a - long * 0.5 - 0.007 * cos(way) - 0.010 * sin(way)) - long * 0.5, abs(b + 0.007 * sin(way) - 0.010 * cos(way)) - one * 0.3)
+      shade_ = max(shade_, smooth(0.012, -0.004, moved) * 0.6)
+      stain = max(stain, smooth(one * 1.6, 0.0, max(abs(b), abs(a - long * 0.5) - long * 0.5) + 0.02 * blot))
+    } else {
+      dx = x - cx
+      dy = y - cy
+      r = hypot(dx, dy)
+      lx = dx * cos(turn) + dy * sin(turn)
+      ly = dy * cos(turn) - dx * sin(turn)
+      deep = sunk * one * 0.55
+      if kind == "nail" {
+        outline = r - one * (1 + 0.05 * sin(atan2(dy, dx) * 3 + turn) * askew)
+        dome = 0.30 + 0.10 * sqrt(clamp(1 - (r / one) ^ 2))
+        hit = smooth(0.006, -0.006, hypot(lx - one * 0.2, ly) - one * 0.45)
+        top = one * (dome - 0.07 * hit)
+      }
+      if kind == "rivet" {
+        outline = r - one * 0.95
+        top = one * 0.62 * sqrt(clamp(1 - (r / (one * 0.95)) ^ 2)) + one * 0.06
+      }
+      if kind == "screw" {
+        outline = r - one * 1.05
+        top = one * (0.20 + 0.18 * sqrt(clamp(1 - (r / (one * 1.05)) ^ 2)))
+        arm = max(min(abs(lx), abs(ly)) - one * 0.15, max(abs(lx), abs(ly)) - one * 0.68)
+        cut_ = smooth(0.0009, -0.0009, arm)
+        slot_ = max(slot_, cut_)
+        top = top - cut_ * one * 0.42
+      }
+      if kind == "bolt" {
+        hexd = max(abs(lx), abs(lx * 0.5 + ly * 0.866), abs(lx * 0.5 - ly * 0.866)) - one * 0.92
+        washer = smooth(0.0009, -0.0009, r - one * 1.45)
+        outline = r - one * 1.45
+        hexm = smooth(0.0009, -0.0009, hexd)
+        top = washer * one * 0.16 + hexm * (one * 0.55 + one * 0.10 * smooth(0.0, -one * 0.3, hexd))
+        slot_ = max(slot_, smooth(one * 0.10, 0.0, abs(hexd)) * 0.45)
+      }
+      this = smooth(0.0009, -0.0009, outline)
+      h = max(h, this * max(top - deep, -one * 0.2))
+      metal = max(metal, this)
+      bright = max(bright, this * clamp(0.6 - 0.9 * (dx + dy) / (one * 2)))
+      dent = max(dent, smooth(one * 0.55, 0.0, outline) * (1 - this) * sunk)
+      shade_ = max(shade_, smooth(one * 0.55, 0.0, outline) * (1 - this) * (0.35 + 0.4 * sunk))
+      run = smooth(one * 0.85, one * 0.2, abs(dx + 0.006 * noise("sway" + k, 3, octaves = 2))) * smooth(-one * 0.3, one * 0.6, dy) * smooth(one * 9, one, dy)
+      stain = max(stain, run * clamp(0.5 + 1.5 * blot), smooth(one * 2.2, one * 0.8, r + 0.025 * blot))
+    }
+  }
+}
+
+red = cover(noise("rusty", 52, octaves = 5, gain = 0.72) + 0.35 * grit, rust * 0.95, 0.22) * (rust > 0.01 ? 1 : 0)
+steel = tint(color, 0.80 + 0.40 * bright + 0.08 * fine + 0.06 * grit)
+iron = tint(mix(#3a1d0e, #7c451d, clamp(0.45 + fine + blot)), 0.85 + 0.30 * bright + 0.2 * grit)
+body = mix(steel, iron, red)
+// A little light and shade painted in, so that a head reads as raised.
+slope = clamp((h - at(h, u - 0.004, v - 0.005)) / (rad * 0.16), -1, 1) * metal
+body = body * (1 + 0.48 * slope + 0.07 * blot)
+body = mix(body, #100d0b, slot_ * 0.75)
+bleed = stain * rust * (1 - metal)
+col = mix(tint(#7a3a14, 1 + 0.25 * fine), body, metal)
+col = metal < 0.02 && shade_ > bleed * 0.7 ? #1a140d : col
+alpha = max(metal, shade_ * 0.75, bleed * 0.72)
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = (h - dent * rad * 0.22 + metal * 0.0005 * grit) * free
+out rough = clamp(metal > 0.5 ? mix(0.36, 0.78, red) + 0.08 * fine : 0.85)
+out metal = metal * (1 - red) * (1 - slot_ * 0.6)

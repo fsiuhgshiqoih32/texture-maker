@@ -1,0 +1,137 @@
+about "The remains of a poster pasted on a wall: torn, faded and peeling, with shapes and lines in place of words."
+group "Stickers"
+on "brick"
+choice design = show | notice | wanted | layers "What was printed."
+dial size = 0.7 "How large the sheet is."
+dial torn = 0.45 "How much has been ripped away."
+dial faded = 0.35 "Bleached by sun and rain."
+dial creased = 0.5 "Paste wrinkles."
+dial curl = 0.4 "Loose edges lifting."
+color color = #c0392b "Main printing ink."
+color paper = #ded6c0 "Colour of the paper."
+look "Show poster": design=show
+look "Official notice": design=notice, color=#2b3f66, torn=0.3
+look "Face wanted": design=wanted, color=#3a2a1c, paper=#cdb487, faded=0.45
+look "Layer on layer": design=layers, color=#1f7a5c, torn=0.6, size=0.85
+look "Scraps": torn=0.9, faded=0.6, curl=0.8
+look "Fresh pasted": torn=0, faded=0, curl=0.05, creased=0.25
+
+x = u - 0.5
+y = v - 0.5
+fine = noise("fine", 46, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+big = noise("big", 5, octaves = 5, gain = 0.6)
+hw = 0.15 + 0.17 * size
+hh = 0.21 + 0.23 * size
+tilt = rand("tilt", 0, -0.05, 0.05)
+p = x * cos(tilt) + y * sin(tilt)
+q = y * cos(tilt) - x * sin(tilt)
+edge_wave = 0.004 * noise("edge", 30, octaves = 3)
+sheet = min(hw - abs(p), hh - abs(q)) + edge_wave
+
+// Where it has been ripped off: big bites from the edges, with fibrous rims.
+a_, b_ = warp("rip", 9, 0.03, octaves = 4)
+rip = noise("tear", 4, octaves = 5, gain = 0.6, u = a_, v = b_) + 0.10 * fine
+near_edge = 1 - clamp(min(hw - abs(p), hh - abs(q)) / 0.16)
+gone_field = rip + 0.75 * near_edge * torn + 1.05 * torn - 0.98
+there = smooth(-0.0012, 0.0012, sheet) * (torn > 0.01 ? 1 - smooth(-0.012, 0.012, gone_field) : 1)
+// The white torn fibres that stay where the ink came off.
+fibre_rim = smooth(0.09, 0.0, -gone_field) * smooth(-0.2, 0.3, noise("fib", 40, octaves = 4, gain = 0.7)) * (torn > 0.01 ? 1 : 0)
+
+// ---- the printing ----
+ink = 0 * u
+ink2 = 0 * u
+sx = p / hw
+sy = q / hh
+// Lines of "writing": rows of small uneven blocks that spell nothing.
+fn words(row_y, tall, from, to, k) {
+  in_row = smooth(tall * 0.5 + 0.004, tall * 0.5 - 0.004, abs(sy - row_y))
+  step_ = tall * 0.62
+  cell_ = floor(sx / step_)
+  local_ = frac(sx / step_)
+  // A made-up number for this letter, the same for all its pixels.
+  r = frac(sin((cell_ % 61) * 12.9898 + k * 78.233 + rand("letters", 0, 0, 40)) * 4375.85)
+  solid = smooth(0.06, 0.12, local_) * smooth(0.86, 0.80, local_)
+  gap = r < 0.16 ? 0 : 1
+  notch = smooth(0.10, 0.16, abs(local_ - 0.46))
+  cutline = r > 0.55 ? smooth(tall * 0.08, tall * 0.14, abs(sy - row_y - tall * (r - 0.78))) : mix(1, notch, smooth(-0.004, 0.004, (r > 0.36 ? 1 : -1) * (sy - row_y)))
+  return in_row * solid * gap * cutline * (sx > from && sx < to ? 1 : 0)
+}
+if design == "show" || design == "layers" {
+  sun = hypot(sx, (sy + 0.16) * hh / hw)
+  turn_ = atan2(sy + 0.16, sx)
+  rays = smooth(-0.05, 0.05, sin(turn_ * 14)) * smooth(0.50, 0.53, sun) * smooth(0.93, 0.90, sun) * smooth(0.40, 0.36, sy)
+  ball = smooth(0.46, 0.44, sun)
+  ink = max(ball, words(-0.80, 0.17, -0.82, 0.82, 1), words(0.60, 0.13, -0.75, 0.75, 2))
+  ink2 = max(rays, words(0.79, 0.07, -0.66, 0.66, 3), words(0.89, 0.05, -0.5, 0.5, 4))
+  star = smooth(0.0, -0.02, sun - 0.22 - 0.10 * cos(turn_ * 5))
+  ink = ink * (1 - star)
+}
+if design == "notice" {
+  band = smooth(0.005, -0.005, abs(sy + 0.74) - 0.13)
+  ink = band * (1 - words(-0.74, 0.12, -0.72, 0.72, 1))
+  for k in 0..9 {
+    ink2 = max(ink2, words(-0.46 + k * 0.12, 0.055, -0.80, k == 3 || k == 8 ? 0.2 : 0.80, 5 + k))
+  }
+  stamp = hypot((sx - 0.45) * hw, (sy - 0.72) * hh)
+  ink = max(ink, smooth(0.006, 0.003, abs(stamp - hw * 0.22)), smooth(0.004, 0.002, abs(stamp - hw * 0.16)))
+  frame = smooth(0.006, 0.003, abs(max(abs(sx) * hw - hw + 0.022, abs(sy) * hh - hh + 0.022)))
+  ink2 = max(ink2, frame)
+}
+if design == "wanted" {
+  box_ = box(p, q + hh * 0.08, hw * 0.66, hh * 0.45)
+  frame = smooth(0.007, 0.004, abs(box_))
+  // A head and shoulders under a broad hat, all in one dark shape.
+  head = smooth(1.04, 0.96, hypot(sx / 0.215, (sy + 0.14) / 0.175))
+  neck = smooth(0.11, 0.095, abs(sx)) * smooth(-0.06, -0.04, sy) * smooth(0.14, 0.12, sy)
+  shoulders = smooth(1.02, 0.98, hypot(sx / 0.55, (sy - 0.34) / 0.25)) * smooth(0.345, 0.33, sy)
+  brim = smooth(1.06, 0.94, hypot(sx / 0.47, (sy + 0.275) / 0.033))
+  crown = smooth(0.008, -0.008, max(abs(sx) - 0.19 - 0.12 * (sy + 0.37), abs(sy + 0.37) - 0.09) - 0.02)
+  hatch = 0.80 + 0.20 * smooth(-0.2, 0.3, sin(TAU * (p + q) * 90))
+  inside = max(head, neck, shoulders)
+  inside = max(inside, brim, crown) * hatch
+  ink2 = max(inside * (box_ > 0 ? 1 : 0), frame)
+  ink = max(words(-0.78, 0.20, -0.85, 0.85, 1), words(0.62, 0.12, -0.7, 0.7, 2))
+  ink2 = max(ink2, words(0.79, 0.06, -0.75, 0.75, 3), words(0.88, 0.05, -0.55, 0.55, 4))
+}
+
+sheet_c = tint(paper, 1 + 0.06 * fine + 0.05 * grit + 0.07 * big)
+col = sheet_c
+col = mix(col, tint(#201d1a, 1 + 0.1 * fine), ink2 * 0.92)
+col = mix(col, tint(color, 1 + 0.08 * fine), ink)
+
+under_there = 0 * u
+if design == "layers" {
+  // An older sheet shows where the top one has gone.
+  older = min(hw * 1.06 - abs(x + 0.035), hh * 0.94 - abs(y - 0.03)) + edge_wave
+  under_there = smooth(-0.0012, 0.0012, older) * (1 - smooth(-0.012, 0.012, gone_field + noise("rip2", 6, octaves = 5) * 0.5 - 0.35))
+  stripes = smooth(-0.05, 0.05, sin(TAU * (x - y) * 7))
+  old_c = mix(tint(#c9b98e, 1 + 0.08 * fine), #35557a, stripes * 0.85)
+}
+
+// Sun and rain.
+weather = faded * clamp(0.75 + 0.8 * big + 0.3 * fine)
+col = mix(col, mix(col, sheet_c * 1.08, 0.75), weather)
+col = mix(col, col * #c2a878, faded * clamp(0.3 + noise("stain", 7, octaves = 5, gain = 0.65) * 1.3))
+
+wrinkle = noise("wrinkle", 5, 26, octaves = 4, gain = 0.6, u = a_, v = b_)
+crease = smooth(0.20, 0.0, abs(wrinkle)) * smooth(-0.1, 0.5, noise("where", 4) + creased - 0.4) * creased
+col = col * (1 + 0.10 * crease - 0.08 * at(crease, u - 0.004, v - 0.006))
+col = mix(col, tint(#ebe6d6, 1 + 0.12 * grit), fibre_rim * 0.85)
+
+loose = curl * smooth(0.05, 0.0, min(sheet, -gone_field * 0.14 + (torn > 0.01 ? 0 : 1))) * smooth(-0.2, 0.5, big + 0.1)
+col = col * (1 + 0.12 * loose)
+h = there * (0.0016 + 0.0042 * crease + 0.0003 * grit + 0.016 * loose) + under_there * (1 - there) * 0.0009
+
+alpha = max(there, under_there)
+if design == "layers" {
+  col = there > 0.5 ? col : mix(old_c, sheet_c, weather * 0.6)
+}
+shade_ = (1 - alpha) * clamp(at(there * (0.35 + loose), u - 0.008, v - 0.012)) * 0.6
+col = alpha > 0.05 ? col : #1c150e
+alpha = max(alpha * (0.97 + 0.03 * grit), shade_)
+
+out color = col
+out alpha = clamp(alpha) * smooth(0.497, 0.47, max(abs(x), abs(y)))
+out height = h
+out rough = clamp(0.86 + 0.1 * grit - 0.25 * ink * (1 - faded))

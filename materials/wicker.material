@@ -1,0 +1,152 @@
+about "Woven wicker, rattan, cane and strips, as for baskets, chairs and fences."
+group "Wood"
+color color = #b98a4e "Weave."
+color color2 = #7d4f28 "Second colour, for bands and uprights."
+choice weave = basket | strips | twill | cane "How it is woven."
+count strands = 10 in 4..24 step 2 "Uprights across the tile."
+dial two_tone = 0 "Share of the second colour."
+dial gloss = 0.35 "Varnish."
+dial age = 0.25 "Uneven, dry, grey and broken strands."
+dial see_through = 0 "Above a half, the holes are open."
+look "Cane chair": weave=cane, color=#d2ab6c, strands=8, gloss=0.45, age=0.1, see_through=1
+look "Dark rattan": weave=basket, color=#4a2d1c, color2=#352014, strands=16, gloss=0.8, age=0.1
+look "White garden chair": weave=twill, color=#e2ded4, color2=#cfcabd, strands=12, gloss=0.6, age=0.15
+look "Bamboo mat": weave=strips, color=#c9a964, color2=#a8863f, strands=8, two_tone=0.4, gloss=0.5, age=0.3
+look "Striped basket": weave=basket, color=#d0a566, color2=#8d3326, strands=12, two_tone=0.5, gloss=0.25, age=0.1
+look "Willow fence": weave=basket, color=#7f6e58, color2=#5c4a38, strands=4, gloss=0, age=1
+look "Woven bark": weave=twill, color=#a9713f, color2=#4f3220, strands=6, two_tone=1, gloss=0.1, age=0.55
+
+n = strands
+S = 1 / n
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+a, b = warp("hand", floor(n / 2), (0.05 + 0.12 * age) * S, 3)
+soft = 0.8 * pixel
+
+if weave == "basket" {
+  // Uprights with thin rods going in front of one and behind the next.
+  rows_ = 2 * round(n * (n < 7 ? 1.5 : 1.9))
+  P = 1 / rows_
+  U = a * n
+  V = b * rows_
+  j = floor(V) % rows_
+  sway = 0.10 * age * noise("sway", n, rows_, 2)
+  fy = V - floor(V) - 0.5 + sway
+  thick = per(j, "th", 0.44, 0.50 + 0.03 * age) * (1 - 0.10 * age * (0.5 + 0.5 * noise("thin", n, rows_, 2)))
+  prof = sqrt(clamp(1 - (fy / thick) ^ 2))
+  wave = cos(PI * (U - 0.5)  + PI * j)
+  hr = P * (0.55 * prof + 0.62 * wave) - (abs(fy) > thick)
+  i = floor(U) % n
+  fx = U - floor(U) - 0.5
+  sthick = P * n * 0.62
+  sprof = sqrt(clamp(1 - (fx / sthick) ^ 2))
+  hs = P * (0.60 * sprof - 0.12) - (abs(fx) > sthick)
+  front = hr > hs
+  h0 = max(hr, hs)
+  solid = smooth(-0.6 * P, -0.45 * P, h0)
+  // Two pieces of rod in every row, with their ends behind an upright.
+  from_ = 2 * floor(per(j, "st") * n / 2) + 1 - j % 2
+  id = front ? j * 2 + ((U - 0.5 - from_) % n < 2 * round(n / 4)) : 9000 + i
+  along = front ? U / n : b
+  across_ = front ? fy / thick : fx / sthick
+  fib = front ? noise("f1", 6, rows_ * 7, 4, 0.6) : noise("f2", n * 14, 6, 4, 0.6)
+  second = front ? floor(j / (rows_ / 4)) % 2 == 1 && two_tone > 0.1 || per(id, "tt") < two_tone - 0.5 : 1
+  ring = front ? smooth(0.16, 0.06, abs(wrap(a - per(id, "node"))) * n) : 0
+  unit = P
+  round_ = front ? prof : sprof
+}
+if weave == "strips" || weave == "twill" {
+  // Flat strips; in a twill each goes over two and under two.
+  U = a * n
+  V = b * n
+  i = floor(U) % n
+  j = floor(V) % n
+  fx = U - floor(U) - 0.5
+  fy = V - floor(V) - 0.5
+  two = weave == "twill" && n % 4 == 0
+  over_ = two ? (i + j) % 4 < 2 : (i + j) % 2
+  over_ = weave == "twill" && !two ? (i + j) % 2 : over_
+  // Smooth waves: high in the middle of the stretch on top.
+  wx = two ? cos(TAU * ((U + j) / 4 - 0.25)) : -cos(PI * (U - 0.5 + j))
+  wy = two ? -cos(TAU * ((V + i) / 4 - 0.25)) : cos(PI * (V - 0.5 + i))
+  wx = clamp(1.6 * wx, -1, 1)
+  wy = clamp(1.6 * wy, -1, 1)
+  half = 0.47 - 0.03 * age
+  // Every strip is itself a flat ribbon with a few ribs.
+  pf = smooth(half, half - 0.10, abs(fy)) * (0.86 + 0.14 * abs(cos(PI * fy * 4 / (2 * half))))
+  ps = smooth(half, half - 0.10, abs(fx)) * (0.86 + 0.14 * abs(cos(PI * fx * 4 / (2 * half))))
+  hr = S * (0.10 * pf + 0.085 * wx) - (abs(fy) > half)
+  hs = S * (0.10 * ps + 0.085 * wy) - (abs(fx) > half)
+  front = hr > hs
+  h0 = max(hr, hs)
+  solid = smooth(-0.5 * S, -0.3 * S, h0)
+  id = front ? j : 9000 + i
+  across_ = front ? fy / half : fx / half
+  fib = front ? noise("f1", 5, n * 26, 5, 0.65) : noise("f2", n * 26, 5, 5, 0.65)
+  second = front ? per(id, "tt") < two_tone - 0.5 : (two_tone >= 0.5 ? 1 : per(id, "tt") < two_tone * 2)
+  ring = weave == "strips" ? (front ? smooth(0.06, 0.03, abs(wrap(a * 2 - per(id, "node"))) * n / 2) : smooth(0.06, 0.03, abs(wrap(b * 2 - per(id, "node"))) * n / 2)) : 0
+  unit = 0.35 * S
+  round_ = front ? pf : ps
+}
+if weave == "cane" {
+  // Pairs of strands both ways, and two slanting ones through every crossing.
+  U = a * n
+  V = b * n
+  x = U - floor(U) - 0.5
+  y = V - floor(V) - 0.5
+  fn wrapd(d) = wrap(d) * 0.7071
+  fn rod(d, t) = sqrt(clamp(1 - (d / t) ^ 2)) - 4 * (abs(d) > t)
+  D = 0.135
+  t = 0.066 * (1 + 0.08 * noise("tw", n * 2, octaves = 2))
+  x1 = abs(x) - D
+  y1 = abs(y) - D
+  sx = x > 0 ? 1 : -1
+  sy = y > 0 ? 1 : -1
+  d1 = wrapd(U - V)
+  d2 = wrapd(U + V)
+  hv = 0.055 * rod(x1, t) + 0.030 * sx * cos(PI * clamp(y / D / 1.0, -1, 1) * 0.5) * sign(y)
+  hh = 0.055 * rod(y1, t) - 0.030 * sy * cos(PI * clamp(x / D / 1.0, -1, 1) * 0.5) * sign(x) + 0.004
+  h1 = 0.055 * rod(d1, t) + 0.050 * smooth(0.42, 0.25, abs(x)) 
+  h2 = 0.055 * rod(d2, t) - 0.045 * smooth(0.42, 0.25, abs(x)) + 0.012
+  h0 = S * max(hv, hh, h1, h2)
+  solid = smooth(-0.06 * S, -0.03 * S, h0)
+  which = h1 * S >= h0 ? 2 : h2 * S >= h0 ? 3 : hv * S >= h0 ? 0 : 1
+  id = which == 0 ? floor(U) % n * 2 + (x > 0) : which == 1 ? 500 + floor(V) % n * 2 + (y > 0) : which == 2 ? 1000 + floor(U - V + 0.5) % n : 2000 + floor(U + V + 0.5) % n
+  across_ = (which == 0 ? x1 : which == 1 ? y1 : which == 2 ? d1 : d2) / t
+  fib = which == 0 ? noise("f1", n * 24, 5, 4, 0.6) : which == 1 ? noise("f2", 5, n * 24, 4, 0.6) : fine
+  second = which >= 2 ? two_tone >= 0.5 || per(id, "tt") < two_tone * 2 : per(id, "tt") < two_tone - 0.5
+  ring = 0
+  unit = 0.12 * S
+  round_ = clamp(1 - across_ ^ 2)
+  front = which == 1
+}
+// ---- Colour of the strands: long fibres, their own shade, darker at the sides.
+tone = second ? color2 * 1.0 : color * 1.0
+if weave == "basket" { tone = front ? tone : mix(color, color2, 0.6) }
+val = per(id, "v", 0.86 - 0.12 * age, 1.12 + 0.06 * age)
+col = tint(tone, val * (1 + 0.14 * fib + 0.05 * cloud + 0.05 * grit), per(id, "w", -0.03, 0.03) + 0.02 * fib)
+col = mix(col, col * 0.62, 0.7 * clamp(ring))
+sidey = smooth(0.55, 1.0, abs(across_))
+col = col * (1 - 0.35 * sidey)
+deep_ = clamp((blur(h0 * solid, 0.9 * unit) - h0) / unit)
+col = col * (1 - 0.45 * deep_)
+h = h0 + unit * (0.030 * fib + 0.05 * clamp(ring)) + 0.0001 * grit
+rough = mix(0.80, 0.20, gloss) + 0.08 * fib + 0.05 * sidey
+
+if age {
+  sun = smooth(-0.5, 0.7, noise("sun", 3, octaves = 6) + 0.5 * per(id, "dry", -1, 1))
+  col = mix(col, saturate(col, 0.40) * 1.05, 0.8 * age * sun)
+  dirt = cover(0.9 * deep_ + 0.5 * sidey + noise("dirt", 5, octaves = 8, gain = 0.63), 0.60 * age, 0.45)
+  col = mix(col, col * rgb(0.44, 0.38, 0.30), 0.60 * dirt)
+  split = smooth(0.35, 0.6, fib + 0.5 * noise("where", 8, octaves = 4)) * smooth(0.2, 1, age)
+  col = mix(col, col * 0.5, 0.6 * split)
+  h -= 0.10 * unit * split
+  rough = mix(rough, 0.90, 0.5 * age + 0.4 * dirt)
+}
+// ---- What shows through the holes.
+behind = tint(mix(color, #1a130c, 0.88), 0.8 + 0.2 * fine)
+out color = mix(behind, col, solid)
+out rough = mix(0.95, clamp(rough, 0.08, 1), solid)
+out height = mix(-1.4 * unit, h, solid) * (weave == "cane" ? 1 : 0.55)
+if see_through > 0.5 { out alpha = solid }

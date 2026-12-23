@@ -1,0 +1,135 @@
+about "Old water marks to put on a wall or ceiling: a leak from above, rings, or white limescale."
+group "Stickers"
+on "plaster"
+choice form = leak | rings | limescale "What the water left."
+dial size = 0.55 "How large the mark is."
+dial age = 0.5 "How often it dried: more tide lines, browner."
+dial runs = 0.5 "How far it ran down."
+dial mould = 0.2 "Black spots in the damp."
+color color = #8a6a3c "Colour of the stain."
+look "Roof leak": form=leak, size=0.65, age=0.7, runs=0.5
+look "Fresh damp": form=leak, age=0.1, mould=0, color=#6b6152, size=0.6
+look "Mouldy corner leak": form=leak, age=0.8, mould=0.9, color=#77602e
+look "Cup rings": form=rings, size=0.45, age=0.5, runs=0, mould=0
+look "Dripped rings": form=rings, size=0.75, age=0.8, runs=0.7
+look "Limescale": form=limescale, size=0.5, runs=0.8, color=#d6d2c4, mould=0
+look "Rusty water": form=leak, color=#9a5520, runs=0.9, age=0.6
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 36, octaves = 5, gain = 0.65)
+grit = noise("grit", 120, octaves = 2, gain = 0.7)
+big = noise("big", 5, octaves = 5, gain = 0.55)
+a_, b_ = warp("bend", 7, 0.018, octaves = 4)
+wx = a_ - 0.5
+wy = b_ - 0.5
+
+dark = 0 * u
+h = 0 * u
+col = color * 1.0
+rough = 0.92 + 0.05 * grit
+if form == "leak" {
+  wide = 0.10 + 0.17 * size
+  cy = -0.14 + rand("cy", 0, -0.04, 0.04)
+  // The whole damp patch: a few overlapping blots, stretched downward.
+  d = wide * 0.55 - hypot(wx * 0.8, (wy - cy) * 1.15)
+  for k in 0..6 {
+    px = rand("px", k, -0.8, 0.8) * wide
+    py = cy + rand("py", k, -0.25, 0.75) * wide
+    d = soft_max(d, wide * rand("pr", k, 0.20, 0.52) - hypot(wx - px, (wy - py) * 0.85), 0.035)
+  }
+  // Tongues where it ran further.
+  for k in 0..5 {
+    px = rand("tx", k, -0.55, 0.55) * wide
+    reach = rand("tl", k, 0.3, 1.0) * (0.08 + 0.42 * runs)
+    f = clamp((wy - cy) / reach)
+    w = rand("tw", k, 0.014, 0.038) * (1 - 0.55 * f) * (0.6 + 0.8 * size)
+    tongue = (wy > cy) ? w - hypot(wx - px - 0.012 * noise("tsway" + k, 1, 6, octaves = 2), max(wy - cy - reach, 0)) : -1
+    d = soft_max(d, tongue, 0.02)
+  }
+  d += 0.020 * noise("edge", 8, octaves = 5, gain = 0.6) + 0.003 * fine
+  body = smooth(-0.004, 0.006, d)
+  // Where it stood and dried, dirt gathered in a line. Older marks have several.
+  lines = smooth(0.007, 0.0015, abs(d - 0.003 - 0.0015 * fine))
+  for k in 1..4 {
+    inner = d - k * 0.034 + 0.028 * noise("tide" + k, 7, octaves = 4, gain = 0.6)
+    lines = max(lines, (0.75 - 0.14 * k) * smooth(0.0065, 0.001, abs(inner)) * smooth(k * 0.27 - 0.2, k * 0.27 + 0.05, age) * smooth(0.0, 0.004, d))
+  }
+  wash = body * (0.20 + 0.30 * age + 0.16 * big + 0.05 * grit)
+  dark = max(wash, lines * body * (0.45 + 0.45 * age) * (0.75 + 0.5 * clamp(0.5 + big)))
+  col = mix(color * 1.12, color * 0.55, lines)
+  col = tint(col, 1 + 0.12 * big + 0.08 * fine, 0.05 * age * clamp(big))
+  h = 0.0009 * age * cover(noise("lift", 16, octaves = 4) + 3 * d, 0.06, 0.2) * body
+  rough = mix(0.92, 0.55, (1 - age) * body) + 0.05 * grit
+}
+if form == "rings" {
+  many = round(3 + 5 * size)
+  for k in 0..9 {
+    if k < many {
+      cx = rand("cx", k, -0.24, 0.24) * (0.4 + size)
+      cy = rand("cy", k, -0.24, 0.20) * (0.4 + size)
+      rad = rand("rad", k, 0.045, 0.105) * (0.7 + 0.5 * size)
+      q = hypot(wx * 1.0 - cx, wy - cy) + 0.004 * noise("wob" + k, 6, octaves = 3)
+      w = 0.0035 + 0.006 * rand("w", k) * (0.4 + age)
+      // A ring is rarely whole.
+      part = clamp(0.62 + 1.5 * noise("part" + k, 4, octaves = 3) + 0.4 * age)
+      ring = smooth(w, w * 0.25, abs(q - rad)) * part
+      inner = smooth(rad, rad - 0.006, q) * (0.10 + 0.12 * age) * clamp(0.6 + big)
+      dark = max(dark, ring * (0.62 + 0.38 * age) * rand("strong", k, 0.7, 1.0))
+      dark = max(dark, inner)
+    }
+  }
+  if runs {
+    for k in 0..30 {
+      px = rand("dx", k, -0.34, 0.34)
+      py = rand("dy", k, -0.30, 0.34)
+      s = rand("ds", k, 0.003, 0.011)
+      q = hypot(wx - px, wy - py)
+      drop = smooth(s, s * 0.7, q) * (0.25 + 0.5 * smooth(s * 0.45, s * 0.95, q)) * (rand("on", k) < runs ? 1 : 0)
+      dark = max(dark, drop * (0.5 + 0.5 * age))
+    }
+  }
+  col = tint(color * 0.75, 1 + 0.15 * big + 0.10 * fine)
+}
+if form == "limescale" {
+  top = -0.30
+  wide = 0.14 + 0.20 * size
+  crust = 0 * u
+  // Built up along the top edge, then trailing down in white tongues.
+  lip = smooth(0.030, 0.0, abs(y - top - 0.012 * noise("lip", 9, octaves = 4)) - 0.008) * smooth(wide * 1.05, wide * 0.7, abs(x) + 0.02 * big)
+  down = y - top
+  reach = 0.12 + 0.52 * runs
+  threads = noise("threads", 34, 1.4, octaves = 4, gain = 0.65, u = u + 0.006 * noise("sway", 2, 6))
+  long = reach * clamp(0.62 + 1.1 * noise("long", 9, 1, octaves = 3, v = 0 * v), 0.25, 1.1)
+  f = clamp(down / long)
+  trail = smooth(-0.35, 0.40, threads + 0.72 - 1.15 * f + 0.35 * noise("fan", 13, 1.1, octaves = 3)) * smooth(-0.004, 0.012, down) * smooth(long, long * 0.6, down) * smooth(wide, wide * 0.45, abs(x) + 0.05 * big)
+  crust = max(lip, trail * (1 - 0.35 * f))
+  lumps = cells("lumps", 44, jitter = 1)
+  bumps = smooth(0.5, 0.1, lumps.near) * crust
+  dust = smooth(0.0, 0.5, blur(crust, 0.012)) * 0.35
+  dark = max(crust * clamp(0.80 + 0.30 * fine + 0.25 * bumps + 0.2 * age), dust * age)
+  col = tint(color, 1 + 0.10 * fine + 0.08 * bumps - 0.05 * f)
+  col = mix(col, #a89a78, age * 0.5 * clamp(0.5 + big))
+  h = crust * (0.0025 + 0.0035 * age) * clamp(0.5 + fine) + 0.003 * bumps * (0.3 + age)
+  rough = 0.75 + 0.15 * grit
+}
+if mould {
+  damp = blur(clamp(dark * 2.5), 0.02)
+  spots = 0 * u
+  for j in 0..3 {
+    f = j == 0 ? 22 : j == 1 ? 44 : 90
+    c = cells("mould" + j, f, jitter = 1)
+    patchy = smooth(0.0, 0.4, noise("colony", 8, octaves = 4, gain = 0.6))
+    on = per(c.id, "on" + j) < mould * (0.25 + 0.35 * j / 2) * patchy
+    spots = max(spots, on * smooth(0.40, 0.12, c.near + 0.12 * grit))
+  }
+  spots = spots * smooth(0.05, 0.5, damp)
+  col = mix(col, tint(#1d211a, 1 + 0.5 * fine), spots)
+  dark = max(dark, spots * 0.92)
+}
+
+out color = col
+out alpha = clamp(dark) * free
+out height = h * free
+out rough = clamp(rough)

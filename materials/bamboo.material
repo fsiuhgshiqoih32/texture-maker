@@ -1,0 +1,49 @@
+about "A wall of bamboo canes."
+group "Wood"
+color color = #b39a55 "Bamboo colour."
+count canes = 9 in 3..24 "Canes across the tile."
+dial fresh = 0 "0 = dried, 1 = fresh and green."
+dial age = 0.35 "Stains, splits and greying."
+look "Green bamboo": fresh=1, age=0.05
+look "Dark fence": color=#7a5a36, age=0.7, canes=12
+look "Thick canes": canes=5, color=#c4aa62
+
+k = canes
+x = u * k + 0.10 * noise("sway", 1, 2, 2)
+i = floor(x)
+id = i % k
+wide = per(id, "wide", 0.43, 0.5)
+s = (x - i - 0.5 + per(id, "off", -0.03, 0.03)) / wide
+inside = smooth(1, 0.985, abs(s))
+bulge = sqrt(clamp(1 - s * s))
+// Nodes divide each cane into sections.
+parts = 2 + floor(per(id, "parts", 0, 2.99))
+y = v * parts + per(id, "phase")
+j = floor(y)
+t = (y - j - 0.5) / parts
+piece = id * 8 + j % parts
+node = exp(-(t / 0.0055) ^ 2)
+groove = exp(-((t - 0.010) / 0.0035) ^ 2)
+fibre = noise("fibre", 170, 4, 4, 0.75)
+fine = noise("fine", 40, octaves = 5, gain = 0.62)
+h = inside * (0.42 / k * bulge * wide * 2 + (0.028 * node - 0.018 * groove) / k * 2) + 0.0002 * fibre
+base = mix(color, #6f8f3c, fresh)
+col = tint(base, per(piece, "v", 0.82, 1.14) + 0.07 * fibre + 0.05 * fine, per(piece, "w", -0.05, 0.05))
+col = mix(col, base * 0.62, 0.45 * smooth(0.02, 0.10, t) * smooth(0.5, 0.0, noise("fadeout", k * 2, 3, 4) + 0.4))
+col = mix(col, base * 1.4 + 0.03, 0.6 * exp(-((t + 0.012) / 0.006) ^ 2))
+col = mix(col, base * 0.32, 0.8 * groove)
+rough = mix(0.42, 0.28, fresh) + 0.06 * fine + 0.2 * node
+if age {
+  old = cover(noise("old", 9, 3, 7, 0.6) + 0.4 * per(piece, "o", -1, 1), 0.75 * age, 0.45)
+  col = mix(col, 0.55 * grey(col) + 0.25 * col, 0.65 * old)
+  spots = smooth(0.35, 0.6, noise("spots", 26, 16, 4)) * age
+  col = mix(col, base * 0.28, 0.55 * spots)
+  split = (per(id, "split") < 0.6 * age) * exp(-((s - per(id, "sp", -0.5, 0.5) - 0.05 * noise("sl", 2, 5, 4)) / 0.018) ^ 2)
+  col = mix(col, #2a1f12, 0.85 * split)
+  h -= 0.05 / k * split
+  rough = mix(rough, 0.8, max(0.7 * old, split))
+}
+col = col * (0.42 + 0.58 * smooth(0, 0.65, bulge))
+out color = mix(#1d160e, col, inside)
+out rough = mix(0.95, rough, inside)
+out height = h

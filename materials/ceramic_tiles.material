@@ -1,0 +1,58 @@
+about "Glazed or matte tiles: squares, metro bricks or hexagons."
+group "Tiles"
+color color = #dfe3e0 "Tile colour."
+color color2 = #2f4f5c "Second colour."
+color grout_color = #a8a49b "Joint colour."
+choice shape = square | metro | hexagon | herringbone "Shape of the tiles."
+choice pattern = plain | checker | scattered "How the second colour is used."
+count across = 6 in 2..24 step 2 "Tiles across."
+dial gloss = 0.85 "0 = matte stoneware, 1 = wet-looking glaze."
+dial handmade = 0.25 "Uneven surface and shades."
+dial dirt = 0.2 "Grime in the joints."
+look "Subway": shape=metro, across=4, dirt=0.15
+look "Moroccan green": color=#3f7a68, shape=square, across=10, handmade=1, dirt=0.1
+look "Black hexagons": color=#2a2c2f, grout_color=#8d8b86, shape=hexagon, across=8, gloss=0.35
+look "Pool": color=#5fb3c4, color2=#2f86a6, pattern=scattered, across=16, handmade=0.5
+look "Old kitchen floor": color=#d8cfb8, color2=#5a2f28, pattern=checker, across=6, gloss=0.4, dirt=0.7
+
+if shape == "square" { t = tiles(across) }
+if shape == "metro" { t = bricks(across, across * 2) }
+if shape == "hexagon" { t = hexes(across) }
+if shape == "herringbone" { t = herringbone(max(1, round(across / 4)), 3) }
+small = min(t.w, t.h)
+joint = 0.0016 + 0.018 * small
+rag = noise("rag", 40, octaves = 3)
+d = t.d - joint - 0.012 * handmade * small * rag
+glazed = smooth(-0.0004, 0.0004, d)
+round_edge = 1 - (1 - smooth(0, 0.09 * small + 0.001, d)) ^ 2
+
+wavy = noise("wavy", max(3, floor(across * 0.8)), octaves = 3)
+lump = noise("lump", across * 3, octaves = 4)
+tilt = (per(t.id, "tx", -1, 1) * t.x + per(t.id, "ty", -1, 1) * t.y) * (0.006 + 0.022 * handmade)
+h = 0.003 + 0.028 * small * round_edge + tilt + handmade * (0.0016 * wavy * small * 8 + 0.0006 * lump)
+sand = noise("sand", 170, octaves = 3, gain = 0.8)
+h = mix(0.001 + 0.0004 * sand, h, glazed)
+
+if pattern == "plain" { base = color }
+if pattern == "scattered" { base = mix(color, color2, per(t.id, "pick") ^ 1.4) }
+if pattern == "checker" {
+  if shape == "square" { base = (floor(u * across) + floor(v * across)) % 2 == 0 ? color : color2 }
+  else { base = per(t.id, "pick") < 0.35 ? color2 : color }
+}
+shade = per(t.id, "v", -1, 1) * (0.05 + 0.18 * handmade) + 0.10 * handmade * wavy + 0.05 * handmade * lump
+col = tint(base, 1 + shade, per(t.id, "w", -1, 1) * (0.012 + 0.06 * handmade))
+// Glaze runs thin over the edges.
+col = mix(col, col * 0.82 + 0.03, handmade * (1 - round_edge))
+specks = smooth(0.62, 0.8, noise("specks", 120, octaves = 1)) * handmade
+col = mix(col, col * 0.55, 0.5 * specks)
+rough = mix(0.62, 0.06, gloss) + 0.04 * wavy + 0.05 * per(t.id, "r")
+grout = tint(grout_color, 0.92 + 0.2 * sand + 0.15 * noise("gd", 6, octaves = 5))
+if dirt {
+  grout = mix(grout, #4a4034, 0.75 * dirt * smooth(-0.6, 0.5, noise("gdirt", 5, octaves = 5)))
+  film = cover(noise("film", 4, octaves = 7, gain = 0.6) + 0.7 * (1 - round_edge), 0.55 * dirt, 0.45)
+  col = mix(col, col * rgb(0.68, 0.62, 0.52), 0.6 * film)
+  rough = mix(rough, 0.7, 0.55 * film)
+}
+out color = mix(grout, col, glazed)
+out rough = mix(0.92, rough, glazed)
+out height = h

@@ -1,0 +1,126 @@
+about "Thick soft wool: sheep's fleece, tight curls or felt."
+group "Cloth and paper"
+color color = #e6ddca "Colour of the wool."
+choice kind = fleece | curls | felt "Fluffy locks, small round curls or pressed felt."
+count size = 9 in 4..16 "Locks or curls across the tile."
+dial fluff = 0.5 "Loose hairs that stick out."
+dial tips = 0.4 "Lighter tips, darker depths."
+dial speckles = 0 "Hairs of other shades mixed in."
+look "Black sheep": color=#37302d, size=8, fluff=0.6, tips=0.7
+look "Pink wool": color=#e286a6, kind=curls, size=12, tips=0.5
+look "Sky blue wool": color=#6fb0dc, size=6, fluff=0.2, tips=0.6
+look "Green felt": color=#4d8a4c, kind=felt, fluff=0.4
+look "Lamb curls": color=#efe8da, kind=curls, size=7, fluff=0.3, tips=0.6
+look "Golden fleece": color=#d99a2b, size=11, fluff=0.8, tips=1
+look "Grey felt": color=#8d8d8c, kind=felt, fluff=0.8, speckles=1
+
+soft = noise("soft", 3, octaves = 3)
+wisp = noise("wisp", 60, octaves = 4, gain = 0.7)
+hair = noise("hair", 170, octaves = 3, gain = 0.8)
+
+if kind == "felt" {
+  // Pressed wool: matted hairs in every direction over soft, shallow dents.
+  dent = noise("dent", size, octaves = 3, gain = 0.5)
+  matt = ridges("matt", 26, octaves = 4, gain = 0.7, sharp = 4)
+  h = 0.010 * dent + 0.0035 * wisp + 0.0030 * matt + 0.0008 * hair
+  round_ = clamp(0.55 + 0.35 * dent + 0.25 * wisp)
+  deep = 1 - round_
+  base = tint(color, 0.92 + 0.10 * dent + 0.16 * wisp + 0.14 * matt + 0.06 * hair, 0.015 * soft)
+  scatter hairs (88, each = 2) {
+    shape = "strand"
+    angle = rnd(0, TAU)
+    length = rnd(0.020, 0.060)
+    width = rnd(0.0007, 0.0012)
+    bend = gauss(1.0)
+    rise = rnd(0, 0.12) * (0.4 + fluff)
+    z = at(h) + rnd(0, 0.0020)
+    crease = 0.8
+    other = rnd() < 0.55 * speckles ? (rnd() < 0.5 ? 0.35 : 1.7) : 1
+    color = tint(color, rnd(0.82, 1.14) * other, gauss(0.02))
+    rough = 0.95
+  }
+} else {
+  // Round tufts of three sizes, pushed into one another like clouds.
+  a, b = warp("w", size * 2, 0.10 / size, 3)
+  dome = 0 * u
+  far = 0 * u + 1
+  cx = 0 * u
+  cy = 0 * u
+  id = 0 * u
+  for k in 0..4 {
+    m = k == 0 ? size : k == 1 ? size + 2 : k == 2 ? round(size * 1.5) : size * 2
+    c = cells("lock" + k, m, jitter = 0.9, u = a, v = b)
+    reach = per(c.id, "reach" + k, 0.50, 0.66)
+    r = c.near / reach
+    ball = sqrt(clamp(1 - r * r)) * reach * size / m * 1.55 + per(c.id, "z" + k, -0.16, 0.10) - (r > 1 ? 9 : 0)
+    here = ball > dome
+    dome = here ? ball : dome
+    far = here ? r : far
+    cx = here ? c.x : cx
+    cy = here ? c.y : cy
+    id = here ? c.id + 1000 * k : id
+  }
+  dome = clamp(dome)
+  c_near = far * 0.60
+  turn = per(id, "turn", 0, TAU)
+  hand = per(id, "hand") < 0.5 ? 1 : -1
+  way = atan2(cy, cx)
+  shade = per(id, "shade", 0.90, 1.06)
+  puff = clamp(blur(dome, 0.05 / size))
+  crease_ = clamp(1.6 * (blur(dome, 0.16 / size) - puff))
+  if kind == "curls" {
+    // Every curl is a ringlet that winds inward.
+    wind = c_near * 4.2 - hand * (way + turn) / TAU
+    t = wind - floor(wind)
+    ring = sqrt(clamp(1 - (2 * t - 1) ^ 2))
+    ring = mix(ring, 1, smooth(0.10, 0.03, c_near))
+    strand_ = 0.5 + 0.5 * cos(TAU * 3 * t + 1.5 * wisp)
+    body = puff * (0.72 + 0.28 * ring) + 0.04 * strand_ * puff
+    h = 0.42 / size * body + 0.0018 * wisp + 0.0005 * hair
+    round_ = clamp((0.30 + 0.70 * puff) * (0.35 + 0.65 * ring) - crease_)
+    flow_x = cos(way + hand * 1.35)
+    flow_y = sin(way + hand * 1.35)
+  } else {
+    // Wavy locks, combed out from the middle and curling at the end.
+    swirl = way + hand * (0.7 + 2.0 * c_near) + turn * 0.12
+    crimp = 0.5 + 0.5 * cos(swirl * 7 + 24 * c_near + 2.2 * wisp)
+    crimp2 = 0.5 + 0.5 * cos(swirl * 13 - 11 * c_near + turn + 1.5 * wisp)
+    body = puff * (0.90 + 0.10 * crimp) + 0.04 * crimp2 * puff + 0.06 * wisp * puff
+    h = 0.50 / size * body + 0.0020 * wisp + 0.0007 * hair
+    round_ = clamp(0.02 + 0.92 * puff + 0.12 * crimp + 0.06 * crimp2 + 0.10 * wisp - 2.4 * crease_)
+    flow_x = cos(way + hand * 0.8)
+    flow_y = sin(way + hand * 0.8)
+  }
+  deep = 1 - round_
+  base = tint(color, shade * (0.50 + 0.52 * round_ + 0.06 * hair + 0.05 * wisp), 0.02 * soft - 0.02 * deep)
+  scatter hairs (kind == "curls" ? 72 : 84, each = 3) {
+    keep = rnd() < 0.35 + 0.65 * fluff
+    shape = "strand"
+    angle = atan2(at(flow_y), at(flow_x)) + gauss(0.25 + 0.5 * fluff)
+    length = rnd(0.10, 0.28) / size * (kind == "curls" ? 0.8 : 1.4)
+    width = rnd(0.0008, 0.0015)
+    bend = at(hand) * rnd(0.5, 1.8) + gauss(0.3)
+    rise = rnd(0, 0.30) * (0.4 + fluff)
+    droop = rnd(0.1, 0.6)
+    z = at(h) + rnd(-0.001, 0.0015)
+    crease = 0.8
+    other = rnd() < 0.5 * speckles ? (rnd() < 0.5 ? 0.35 : 1.6) : 1
+    lit = at(round_)
+    color = tint(color, at(shade) * (0.52 + 0.56 * lit) * rnd(0.88, 1.12) * other, gauss(0.02))
+    tip = 0.4
+    tip_color = tint(color, at(shade) * (0.56 + 0.62 * lit) * other)
+    rough = 0.95
+  }
+}
+p = draw(hairs)
+col = mix(base, p.color, 0.80 * p.cover)
+// Depths sink into shadow of the same colour, tips are bleached by the sun.
+pale = mix(color * 1.55 + 0.015, #ffffff, 0.10)
+col = mix(col, pale * (0.95 + 0.08 * hair), 0.55 * tips * smooth(0.62, 1, round_) * (0.6 + 0.4 * p.cover))
+col = col * (1 - 0.50 * tips * smooth(0.45, 1, deep))
+top = mix(h, max(h, p.height), p.cover)
+
+out color = col
+out height = top
+out rough = 0.94 - 0.08 * round_ + 0.03 * wisp
+out normal = mix(normals(h), p.normal, 0.45 * p.cover)

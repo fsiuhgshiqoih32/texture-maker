@@ -1,0 +1,165 @@
+about "Old outside render on a house: thrown mortar, gravel dash or torn trowel patches, with rain streaks, cracks and pieces fallen off."
+group "Walls"
+color color = #cbc2ad "Paint."
+color mortar = #8d867a "Mortar under the paint."
+color stone_color = #8a7c69 "Gravel of a pebble dash."
+choice finish = roughcast | pebbledash | trowel "Thrown mortar, thrown gravel or torn trowel patches."
+choice under = brick | block | mortar "What the deepest holes show."
+dial painted = 0.96 "How much paint is left."
+dial damage = 0.2 "Pieces fallen off."
+dial cracks = 0.35 "Cracks."
+dial stains = 0.45 "Rain streaks and grime."
+dial green = 0 "Algae and moss."
+look "Grey pebble dash": finish=pebbledash, painted=0, damage=0.2, stains=0.5, under=mortar, mortar=#918a7d
+look "Ochre trowel stucco": finish=trowel, color=#bd9a5c, damage=0.3, stains=0.55, painted=0.9
+look "Damp and green": color=#b4ae9c, stains=0.85, green=0.65, damage=0.2, under=block
+look "Falling apart": damage=0.75, cracks=0.8, stains=0.6, color=#b9a08c, painted=0.7
+look "Old pink house": color=#b4867a, finish=trowel, painted=0.75, under=block, damage=0.4, cracks=0.5
+
+broad = noise("broad", 3, octaves = 5, gain = 0.55)
+cloud = noise("cloud", 9, octaves = 7, gain = 0.62)
+fine = noise("fine", 85, octaves = 4, gain = 0.7)
+grit = noise("grit", 250, octaves = 3, gain = 0.8)
+wa, wb = warp("w", 55, 0.0048, 4)
+
+h = 0.0125 + 0.0016 * broad + 0.0007 * cloud
+dash = 0 * u
+dashcol = stone_color + 0 * u
+if finish == "roughcast" {
+  // Mortar thrown from a trowel: lumps of all sizes, overlapping.
+  p1 = pebbles("l1", 82, 0.85, 0.52, 0)
+  p2 = pebbles("l2", 46, 0.35, 0.46, 0)
+  p3 = pebbles("l3", 165, 0.65, 0.48, 0)
+  lumps = max(at(p1.x, wa, wb), 0.75 * at(p2.x, wb, wa)) + 0.55 * at(p3.x, wa, wb)
+  thick = 0.8 + 0.35 * noise("thick", 7, octaves = 5, gain = 0.6)
+  h += 0.95 * lumps * thick + 0.0008 * fine + 0.0003 * grit
+}
+if finish == "pebbledash" {
+  h += 0.0006 * fine + 0.0003 * grit
+  for n in 0..2 {
+    across = n == 0 ? 100 : 165
+    p = pebbles("d" + n, across, n == 0 ? 0.78 : 0.55, 0.47, 0)
+    px = at(p.x, wa, wb)
+    py = at(p.y, wa, wb)
+    id = floor(at(p.id, wa, wb) + 0.5)
+    kind_ = per(id, "c")
+    st = kind_ < 0.34 ? stone_color : kind_ < 0.54 ? stone_color * 0.55 : kind_ < 0.70 ? stone_color * rgb(1.25, 0.92, 0.70) : kind_ < 0.86 ? grey(stone_color) * 1.05 : #bdb6a6
+    st = tint(st, per(id, "v", 0.72, 1.28) + 0.18 * grit + 0.12 * fine, per(id, "w", -0.04, 0.04))
+    dashcol = mix(dashcol, st, py)
+    dash = max(dash, py)
+    h += 0.85 * px * py
+  }
+}
+if finish == "trowel" {
+  // Plaster dabbed on and drawn flat: raised patches with torn edges.
+  ta, tb = warp("tw", 16, 0.016, 5)
+  f = noise("skip", 9, 13, 6, 0.62, ta, tb)
+  top = smooth(0.0, 0.07, f)
+  torn = smooth(0.0, 0.12, f) * (1 - smooth(0.12, 0.3, f))
+  h += 0.0030 * top + 0.0008 * torn * noise("tear", 90, octaves = 3, gain = 0.75)
+  h += top * 0.0004 * noise("drag", 6, 90, 4, 0.6, ta, tb)
+  h += (1 - 0.85 * top) * (0.0009 * noise("sandy", 140, octaves = 3, gain = 0.75) + 0.0005 * fine)
+}
+
+// Paint over it, worn from the tips first.
+loss = cover(noise("loss", 4, octaves = 9, gain = 0.66) + 0.55 * clamp(worn(h, 0.0035)) + 0.34 * fine + 0.2 * grit, 1 - painted, 0.035)
+paint = (1 - loss) * smooth(0, 0.06, painted)
+base = mix(mortar * (1 + 0.14 * cloud + 0.10 * fine + 0.16 * grit), dashcol, dash * 0.92)
+faded = cover(noise("faded", 3, octaves = 8, gain = 0.62), 0.45, 0.5)
+pc = tint(color, 1 + 0.05 * cloud + 0.04 * broad + 0.04 * fine + 0.03 * grit, 0.02 * noise("warm", 5, octaves = 6))
+pc = mix(pc, saturate(pc, 0.62) * 1.09, 0.8 * faded)
+col = mix(base, pc * (1 - 0.06 * dash * (grey(dashcol) < 0.15)), paint * 0.98)
+
+low = clamp((blur(h, 0.004) - h) / 0.0016)
+col = col * (1 - 0.17 * low) * (1 + 0.07 * clamp(worn(h, 0.003)))
+rough = 0.93 - 0.13 * paint + 0.05 * grit - 0.10 * dash * (1 - paint)
+
+big = cracks("big", 3, 0.0032, 0.72 * cracks)
+hair = cracks("hair", 7, 0.0014, 0.70 * cracks)
+h -= 0.0070 * big + 0.0022 * hair
+col = col * (1 - 0.55 * big - 0.35 * hair)
+
+// Pieces that fell off: the scratch coat, and deeper the wall itself.
+gone = 0 * u
+deep = 0 * u
+if damage {
+  da, db = warp("dw", 10, 0.028, 5)
+  field = noise("gone", 4, octaves = 9, gain = 0.57, u = da, v = db) + 0.22 * blur(big, 0.012) * 4 + 0.08 * cloud
+  much = 0.55 * damage
+  gone = cover(field, much, 0.0016) * smooth(0, 0.05, damage)
+  deep = cover(field, much * 0.42, 0.0016) * smooth(0, 0.05, damage)
+  loose = cover(field, much + 0.045, 0.02) * (1 - gone) * smooth(0, 0.05, damage)
+  // Loose edges lift and show their pale broken mortar.
+  h += 0.0012 * loose
+  near = smooth(0.02, 0.45, blur(gone, 0.0032)) * (1 - gone)
+  col = mix(col, mortar * (1.22 + 0.14 * grit + 0.1 * fine), 0.75 * near)
+
+  // Scratch coat: combed while wet.
+  comb = noise("cw", 5, 4, 4, 0.55)
+  phase = 41 * u + 19 * v + 1.1 * comb
+  combed = smooth(0.25, 0.85, cos(TAU * phase)) * smooth(-0.35, 0.05, noise("comb", 7, octaves = 4))
+  sandy = cells("sand", 210, jitter = 1)
+  speck = smooth(0.45, 0.15, sandy.near)
+  sh = 0.0056 + 0.0011 * broad + 0.0011 * noise("sc", 45, octaves = 5, gain = 0.65) + 0.0004 * grit - 0.0027 * combed
+  sc = mortar * (0.95 + 0.14 * cloud + 0.12 * fine + 0.14 * grit - 0.22 * combed)
+  sc = sc * (1 + 0.35 * speck * (per(sandy.id, "on") < 0.10) - 0.28 * speck * (per(sandy.id, "on") > 0.90))
+  h = mix(h, sh, gone)
+  col = mix(col, sc, gone)
+  rough = mix(rough, 0.95, gone)
+
+  if under == "mortar" {
+    hole = 0.0006 + 0.003 * noise("core", 22, octaves = 6, gain = 0.66)
+    h = mix(h, hole, deep)
+    col = mix(col, mortar * (0.78 + 0.2 * cloud + 0.25 * grit + 0.12 * fine), deep)
+  } else {
+    ba, bb = warp("bw", 45, 0.0026, 4)
+    k = under == "brick" ? bricks(6, 20, u = ba, v = bb) : bricks(4, 8, u = ba, v = bb)
+    bump = noise("bump", 40, octaves = 5, gain = 0.65)
+    d = k.d - 0.0042 + 0.0022 * bump
+    face = smooth(0, 0.0035, d)
+    wear = smooth(-0.1, 0.35, noise("bwear", 18, octaves = 6, gain = 0.62))
+    stonec = (under == "brick" ? tint(#7d5244, per(k.id, "v", 0.62, 1.15) + 0.16 * bump + 0.3 * grit + 0.1 * fine, per(k.id, "w", -0.06, 0.06))
+      : tint(#8f8d86, per(k.id, "v", 0.82, 1.15) + 0.2 * bump + 0.28 * grit))
+    wallc = mix(mortar * (1.02 + 0.22 * grit + 0.1 * fine), stonec, face)
+    wallc = mix(wallc, mortar * 1.12, 0.65 * wear)
+    wh = 0.0004 + 0.0026 * face + 0.0009 * bump * face + 0.0012 * wear + 0.0004 * grit
+    if under == "block" {
+      pores = cells("pore", 110, jitter = 1, u = ba, v = bb)
+      pore = smooth(0.5, 0.15, pores.near / per(pores.id, "s", 0.3, 1.1)) * (per(pores.id, "on") < 0.3) * face
+      wh -= 0.0016 * pore
+      wallc = wallc * (1 - 0.3 * pore)
+    }
+    h = mix(h, wh, deep)
+    col = mix(col, wallc, deep)
+  }
+  // The wall inside a hole lies in shade.
+  col = col * (1 - 0.36 * smooth(0.02, 0.6, blur(1 - gone, 0.0055)) * gone)
+  col = col * (1 - 0.30 * smooth(0.05, 0.6, blur(gone - deep, 0.004)) * deep)
+}
+
+if stains {
+  source = clamp(noise("source", 8, 2, 6, 0.64) + 0.04)
+  trail = clamp(drip(source, 0.33) * 1.9) * clamp(0.72 + 0.9 * noise("thin", 75, 5, 4, 0.7) + 0.5 * noise("thin2", 26, 3, 4, 0.6))
+  col = col * mix(rgb(1, 1, 1), rgb(0.55, 0.53, 0.47), clamp(0.95 * trail * stains))
+  rough += 0.03 * trail
+  grime = cover(noise("grime", 3, octaves = 9, gain = 0.63) + 0.35 * low, 0.45 * stains, 0.35)
+  col = col * mix(rgb(1, 1, 1), rgb(0.76, 0.72, 0.66), 0.8 * grime * stains)
+  runoff = clamp(drip(gone, 0.14) * 1.4 - gone)
+  col = col * (1 - 0.24 * stains * runoff)
+  // Dirt settles on top of every lump.
+  topdirt = clamp(slope(h).y * -1.6)
+  col = col * (1 - 0.22 * stains * topdirt * (0.5 + grime))
+}
+if green {
+  wet_ = 0.8 * clamp(drip(clamp(noise("seep", 8, 2, 5, 0.62) - 0.02), 0.3) * 1.7)
+  film = cover(noise("film", 4, 3, 8, 0.66) + 0.5 * low + wet_, 0.75 * green, 0.3)
+  col = mix(col, tint(#59643f, 0.9 + 0.25 * cloud + 0.3 * grit + 0.2 * fine), 0.66 * film * (0.75 + 0.25 * low))
+  tuft = noise("tuft", 150, octaves = 3, gain = 0.8)
+  m = cover(0.8 * noise("mosswhere", 5, octaves = 8, gain = 0.66) + 0.7 * low + 0.4 * wet_ + 0.3 * big, 0.16 * green, 0.06)
+  col = mix(col, ramp(0.45 + 0.6 * tuft + 0.3 * fine, 0, #141b08, 0.5, #38481a, 1, #6f7e33), m)
+  h += m * (0.0026 + 0.0016 * tuft)
+  rough = mix(rough, 0.96, max(m, 0.6 * film))
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

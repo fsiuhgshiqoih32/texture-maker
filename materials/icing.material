@@ -1,0 +1,112 @@
+about "Cake icing: smooth glaze or piped cream, with sprinkles."
+group "Food and toys"
+color color = #ef9fc0 "Icing."
+color sprinkle_1 = #f7f3ea "Sprinkles."
+color sprinkle_2 = #f2c230 "Sprinkles."
+color sprinkle_3 = #4fb3d9 "Sprinkles."
+choice surface = glaze | roses | waves "Poured glaze, piped roses or combed waves."
+count size = 5 in 2..12 "Roses or waves across. For glaze, the size of its soft bumps."
+dial sprinkles = 0.5 "How many sprinkles."
+choice shape = sticks | pearls | stars "Shape of the sprinkles."
+dial gloss = 0.7 "0 = matte cream, 1 = wet glaze."
+look "Chocolate donut": color=#4d2b1c, sprinkle_1=#f4efe4, sprinkle_2=#ef7d9f, sprinkle_3=#f2b930, sprinkles=0.7
+look "Birthday cake": color=#f7efe0, sprinkle_1=#e2453d, sprinkle_2=#3f8fe0, sprinkle_3=#53b947, sprinkles=1, gloss=0.3
+look "Piped roses": surface=roses, color=#f3c6cf, sprinkles=0, gloss=0.3, size=4
+look "Wedding cake": surface=waves, color=#f5f0e6, sprinkle_1=#e8dfcf, sprinkle_2=#e6c878, sprinkle_3=#ffffff, shape=pearls, sprinkles=0.35, gloss=0.3, size=6
+look "Mint cream": surface=roses, color=#9fd8bd, sprinkle_1=#4a2a1c, sprinkle_2=#5d3826, sprinkle_3=#3a1f15, sprinkles=0.45, size=6, gloss=0.35
+look "Star party": color=#6a4fc0, sprinkle_1=#ffe27a, sprinkle_2=#ffffff, sprinkle_3=#7fe0e8, shape=stars, sprinkles=0.6
+
+k = size
+soft_ = noise("soft", 3, octaves = 3, gain = 0.4)
+fine = noise("fine", 60, octaves = 4, gain = 0.55)
+h = 0.012 * noise("bumps", k, octaves = 2, gain = 0.35)
+deep = 0
+if surface == "roses" {
+  // Each rose is a ribbon of cream wound into a spiral; a star tip gives it its ridges.
+  a, b = warp("rw", k, 0.05 / k, 2)
+  c = cells("rose", k, jitter = 0.42, u = a, v = b)
+  turn = per(c.id, "turn", 0, TAU)
+  ang = atan2(c.y, c.x) + turn
+  r = c.near
+  coil = r * 5.0 - ang / TAU
+  lap = coil - floor(coil)
+  ribbon = sqrt(clamp(1 - (2 * lap - 1) ^ 2))
+  dome = 1 - 0.75 * smooth(0.05, 0.75, r)
+  ridge = 0.5 + 0.5 * cos(TAU * (3 * lap) + 0.6)
+  comb = 0.5 + 0.5 * sin(ang * 9 + 22 * r)
+  h = (0.42 * dome + 0.13 * ribbon + 0.030 * comb * ribbon) / k * smooth(-0.02, 0.10, c.edge)
+  deep = 1 - smooth(0.05, 0.5, ribbon)
+}
+if surface == "waves" {
+  // A comb drawn through the cream from side to side.
+  y = v * k * 1 + 0.16 * sin(TAU * 2 * u + 1.2 * noise("wv", 2, octaves = 2)) + 0.05 * noise("wob", 5, octaves = 2)
+  s = y - floor(y)
+  big = abs(sin(PI * s)) ^ 0.7
+  teeth = 0.5 + 0.5 * cos(TAU * 5 * s)
+  h = (0.26 * big + 0.045 * teeth) / k
+  deep = 1 - smooth(0.05, 0.5, big)
+}
+swipe = noise("swipe", 3, 26, 4)
+h += 0.0010 * swipe * (1 - 0.7 * gloss)
+col = tint(color, 1 + 0.05 * soft_ + 0.02 * fine + 0.03 * swipe * (1 - gloss), 0.015 * soft_)
+col = mix(col, col * color * 1.05, 0.55 * deep)
+rough = mix(0.66, 0.10, gloss) + 0.04 * soft_ + 0.03 * fine
+
+if sprinkles {
+  n = 26
+  if shape == "sticks" {
+    scatter bits (n, each = 2) {
+      keep = rnd() < 0.92 * sprinkles
+      shape = "stick"
+      angle = rnd(0, TAU)
+      length = rnd(0.028, 0.036)
+      width = 0.0044
+      rise = gauss(0.10)
+      z = at(h) + 0.0015
+      crease = 1
+      pick = rnd()
+      color = tint(pick < 0.34 ? sprinkle_1 : pick < 0.67 ? sprinkle_2 : sprinkle_3, rnd(0.92, 1.05))
+      rough = 0.32
+    }
+  }
+  if shape == "pearls" {
+    scatter bits (n, each = 2) {
+      keep = rnd() < 0.8 * sprinkles
+      shape = "disc"
+      r = rnd() < 0.25 ? rnd(0.009, 0.011) : rnd(0.0045, 0.0065)
+      x -= r
+      length = 2 * r
+      width = r
+      z = at(h) + r
+      pick = rnd()
+      color = pick < 0.5 ? sprinkle_1 : pick < 0.75 ? sprinkle_2 : sprinkle_3
+      rough = 0.18
+    }
+  }
+  if shape == "stars" {
+    scatter bits (n * 0.62, each = 5, tag = "star") {
+      keep = same(tag = "is") < 0.8 * sprinkles
+      shape = "blade"
+      pick = same(tag = "pick")
+      r = same(0.011, 0.018, tag = "r")
+      angle = same(0, TAU, tag = "a") + i * TAU / 5
+      length = r
+      width = r * 0.36
+      z = at(h) + 0.002
+      crease = 0.6
+      color = pick < 0.4 ? sprinkle_1 : pick < 0.7 ? sprinkle_2 : sprinkle_3
+      rough = 0.3
+    }
+  }
+  p = draw(bits)
+  // Icing rises a little around every sprinkle.
+  sunk = blur(p.cover, 0.004)
+  round_ = shape == "pearls" ? blur(p.cover, 0.0035) : p.cover
+  top = max(h, p.height + (shape == "pearls" ? 0.010 * (round_ - 1) : 0))
+  h = mix(h + 0.002 * sunk, top, p.cover)
+  col = mix(col * (1 - 0.18 * sunk), p.color * (0.72 + 0.28 * round_), p.cover)
+  rough = mix(rough, p.rough, p.cover)
+}
+out color = col
+out rough = rough
+out height = h

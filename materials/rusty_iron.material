@@ -1,0 +1,98 @@
+about "Real iron and steel: rust that pits and flakes, old paint, scratches, oil and grime."
+group "Metal"
+color metal_color = #8d8f91 "Bare metal."
+color paint_color = #56654a "Paint."
+dial paint = 0 "How much paint is left."
+dial rust = 0.75 "Rust."
+dial flakes = 0.4 "Thick rust that flakes off."
+dial scratches = 0.4 "Scratches."
+dial dents = 0.3 "Dents."
+dial dirt = 0.35 "Dust, oil and grime."
+dial gloss = 0.4 "Shine of paint and metal."
+look "Worn tool": rust=0.25, scratches=0.8, flakes=0.1, dirt=0.45, gloss=0.5, metal_color=#7f8183
+look "Clean steel": rust=0.03, scratches=0.5, flakes=0, dirt=0.15, gloss=0.6, dents=0.1, metal_color=#a3a5a7
+look "Army paint": paint=0.85, rust=0.45, scratches=0.5, gloss=0.2, paint_color=#565d42
+look "Red barrel": paint=0.72, rust=0.65, dents=0.7, paint_color=#7f2a20, gloss=0.45
+look "Old car": paint=0.78, rust=0.6, paint_color=#c3c1b7, gloss=0.65, dents=0.3, flakes=0.3
+look "Shipwreck": rust=1, flakes=1, dirt=0.6, dents=0.6
+look "Dark forged iron": rust=0.12, metal_color=#4a4a4b, dents=0.8, gloss=0.3, scratches=0.2
+
+broad = noise("broad", 2, octaves = 4)
+dentn = noise("dent", 6, octaves = 3, gain = 0.45)
+cloud = noise("cloud", 8, octaves = 7, gain = 0.64)
+fine = noise("fine", 60, octaves = 5, gain = 0.7)
+grit = noise("grit", 200, octaves = 3, gain = 0.85)
+h = dents * (0.0050 * dentn + 0.0060 * broad) + 0.00006 * fine
+// Bare metal: brushed, smudged and scratched.
+marks = 0 * u
+if scratches {
+  long_ = strokes("long", 26 + 90 * scratches, 0.32, 0.0005, 0.3, PI, 0.05)
+  short_ = strokes("short", 60 + 240 * scratches, 0.06, 0.0004, 0, PI, 0.1)
+  marks = clamp(long_ + 0.8 * short_)
+}
+smudge = noise("smudge", 5, octaves = 6, gain = 0.6)
+col = tint(metal_color, 0.95 + 0.06 * cloud + 0.05 * smudge + 0.04 * grit, 0.012 * smudge)
+col = mix(col, metal_color * 1.25, 0.5 * marks)
+rough = clamp(mix(0.62, 0.22, gloss) + 0.10 * smudge + 0.05 * fine - 0.05 * marks)
+metal = 1 + 0 * u
+h -= 0.00016 * marks
+
+// Rust starts in hollows, at scratches and where paint is gone.
+start = noise("rust", 4, octaves = 8, gain = 0.62) + 0.22 * cloud + 0.25 * fine - 0.35 * dents * dentn
+on = 0 * u
+lift = 0 * u
+if paint {
+  hold = start + 0.55 * smooth(0.1, 0.7, marks)
+  off = cover(hold, 1 - paint, 0.02)
+  chip = off
+  on = (1 - off) * (1 - 0.92 * smooth(0.35, 0.8, long_strokes("deep", scratches)))
+  lift = on * cover(hold, min(1, 1 - paint + 0.10), 0.10)
+}
+fn long_strokes(tag, s) = s > 0 ? strokes(tag, 6 + 26 * s, 0.22, 0.0011, 0.5, PI, 0.06) : 0
+r = cover(start, paint > 0 ? min(1, rust * (1 - 0.55 * paint) + 0.10 * rust) : rust, 0.30) * (rust > 0)
+thick = cover(start + 0.3 * noise("thick", 7, octaves = 6, gain = 0.6), 0.75 * rust, 0.25) * (rust > 0)
+if rust {
+  spots = cells("spot", 60, jitter = 1)
+  freckle = smooth(0.9, 0.3, spots.near / per(spots.id, "size", 0.08, 0.5)) * (per(spots.id, "on") < 0.55 * rust)
+  r = clamp(max(r, 0.75 * freckle * smooth(-0.9, 0.2, start)))
+  // Colours of rust: near black, brown, orange dust.
+  tone = 0.45 + 0.42 * noise("tone", 7, octaves = 8, gain = 0.72) + 0.22 * grit - 0.18 * thick
+  red = ramp(tone, 0, #2a1e1a, 0.3, #452b21, 0.55, #64402e, 0.8, #85573a, 1, #a67a50)
+  pit = noise("pit", 34, octaves = 6, gain = 0.72)
+  body = 0.0016 * pit + 0.0007 * grit + 0.0014 * thick
+  if flakes {
+    // Layers: each sheet ends in a ragged step.
+    st = (noise("sheet", 8, octaves = 7, gain = 0.56) + 0.4 * start) * 5
+    fr = st - floor(st)
+    step = floor(st) + smooth(0, 0.10, fr)
+    body += flakes * thick * 0.0030 * step
+    red = red * (1 - 0.45 * flakes * thick * smooth(0.12, 0.0, fr))
+    red = mix(red, tint(#8a5232, 0.9 + 0.3 * pit), 0.35 * flakes * thick * (per(floor(st) + 30, "sheet") > 0.55))
+  }
+  col = mix(col, red, clamp(r * 1.2))
+  rough = mix(rough, 0.90 + 0.05 * grit, clamp(1.3 * r))
+  metal = 1 - clamp(1.5 * r)
+  h += r * body - 0.0004 * r * (1 - thick)
+}
+if paint {
+  chalk = noise("chalk", 4, octaves = 7, gain = 0.62)
+  coat = tint(paint_color, 0.97 + 0.07 * chalk + 0.03 * grit, 0.015 * cloud)
+  coat = mix(coat, paint_color * 1.3 + 0.03, 0.30 * marks)
+  coat = mix(coat, tint(#7a4a30, 0.9 + 0.3 * fine), 0.55 * lift * rust)
+  col = mix(col, coat, on)
+  rough = mix(rough, clamp(mix(0.78, 0.22, gloss) + 0.08 * chalk + 0.04 * fine + 0.15 * lift), on)
+  metal = metal * (1 - on)
+  h += 0.0005 * on + 0.0008 * lift * rust
+  bleed = clamp(drip(r * (1 - on), 0.10) * 1.2) * on * rust
+  col = mix(col, tint(#6d4028, 0.9 + 0.25 * cloud), 0.55 * bleed)
+}
+if dirt {
+  grime = cover(noise("grime", 3, octaves = 8, gain = 0.62) + 0.4 * noise("run", 12, 2, 5, 0.6) - 0.3 * dents * dentn, 0.7 * dirt, 0.7)
+  col = mix(col, tint(#3d352c, 0.9 + 0.25 * cloud), 0.50 * grime)
+  rough = mix(rough, 0.80, 0.55 * grime)
+  metal = metal * (1 - 0.65 * grime)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out metal = metal
+out height = h

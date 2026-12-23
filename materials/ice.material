@@ -1,0 +1,154 @@
+about "Clear, frozen ice with white cracks, bubbles and frost."
+group "Rock"
+color color = #8fb9cc "Ice colour."
+dial cracks = 0.5 "White cracks inside."
+dial frost = 0.2 "Frost and snow dust on top."
+dial bubbles = 0.35 "Trapped air."
+dial scratches = 0.2 "Skate marks."
+dial glow = 0 "Light that shines out of the cracks."
+dial ferns = 0 "Frost flowers, as on a window."
+dial leaves = 0 "Leaves frozen into the ice."
+dial broken = 0 "Broken into floating plates."
+look "Black lake ice": color=#33525f, cracks=0.8, frost=0.1, bubbles=0.6
+look "Ice rink": color=#cfe0e8, scratches=1, cracks=0.05, bubbles=0, frost=0.5
+look "Glacier": color=#6fb3d6, cracks=0.9, frost=0.6
+look "Glowing cracks": glow=0.9, color=#1d5f8a, cracks=0.7, frost=0.1, bubbles=0.1, scratches=0
+look "Frost flowers": ferns=0.9, color=#3f6f92, cracks=0, frost=0, bubbles=0, scratches=0
+look "Frozen leaves": leaves=0.75, color=#5f8a9a, cracks=0.05, frost=0, bubbles=0.25, scratches=0
+look "Broken ice": broken=0.9, color=#b5d6e2, cracks=0.15, frost=0.45, bubbles=0.1, scratches=0
+look "Purple alien ice": color=#7a3fc0, glow=0.55, cracks=1, frost=0, bubbles=0.9, scratches=0
+
+deep = noise("deep", 3, octaves = 6, gain = 0.5)
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+col = tint(color, 0.62 + 0.38 * deep, -0.05 * deep)
+if leaves {
+  // Two depths: the lower leaves are paler and bluer.
+  for j in 0..2 {
+    scatter frozen (j == 0 ? 6 : 5, each = 2, tag = "frozen" + j) {
+      keep = rnd() < 0.15 + 0.85 * leaves
+      shape = "leaf"
+      angle = rnd(0, TAU)
+      length = rnd(0.11, 0.20)
+      width = length * rnd(0.22, 0.34)
+      bend = gauss(0.18)
+      z = rnd(0, 0.01) + 0.1 * j
+      crease = 0.2
+      pick = rnd()
+      color = tint(pick < 0.4 ? #b5651e : pick < 0.7 ? #9a3a1e : pick < 0.88 ? #c49a34 : #6a7a3a, rnd(0.7, 1.15), gauss(0.05))
+      tip = rnd(0, 0.5)
+      tip_color = #5f3218
+      rough = 0.5
+    }
+  }
+  f = draw(frozen)
+  lower = smooth(0.09, 0.05, f.height)
+  shade = blur(f.cover, 0.008)
+  // The halves of a leaf catch the light differently; brown spots and a dark edge make it look old.
+  leaf_ = f.color * (0.92 + 0.55 * f.normal.x + 0.20 * noise("leafspot", 22, octaves = 6, gain = 0.65))
+  leaf_ = mix(leaf_, leaf_ * rgb(0.45, 0.36, 0.30), 0.7 * cover(noise("rot", 14, octaves = 6, gain = 0.65), 0.28, 0.2))
+  col = mix(col * (1 - 0.35 * shade), mix(leaf_, color * 0.55, 0.10 + 0.42 * lower), 0.95 * f.cover)
+}
+
+// A crack is a sharp line with a broad, veiled wall under it.
+fn veil(tag, k, side) {
+  a, b = warp(tag + "w", 4, 0.035, 4)
+  c = cells(tag, k, jitter = 1, u = a, v = b)
+  e = c.edge / k
+  where = cover(noise(tag + "m", 3, octaves = 3), 0.2 + 0.75 * cracks, 0.25) * (cracks > 0)
+  wall = exp(-e / (0.018 * side)) * (0.35 + 0.5 * noise(tag + "v", 24, octaves = 4) + 0.2 * per(c.id, tag + "s"))
+  return smooth(0.0016, 0.0004, e) * where, clamp(wall) * where
+}
+l1, w1 = veil("c1", 3, 1.6)
+l2, w2 = veil("c2", 6, 0.8)
+l3, w3 = veil("c3", 13, 0.35)
+line = max(l1, 0.8 * l2, 0.55 * l3)
+col = mix(col, #e8f3f7, clamp(0.9 * w1 + 0.7 * w2 + 0.45 * w3) * 0.8)
+col = mix(col, #f4fafc, 0.9 * line)
+if glow {
+  // The light sits deep in the crack and fills the walls beside it.
+  lamp = saturate(mix(color, #ffffff, 0.12), 2.2) * 1.5
+  shine_ = clamp(0.95 * line + 0.55 * w1 + 0.40 * w2 + 0.25 * w3)
+  col = mix(col, color * 0.35, 0.75 * glow)
+  out glow = glow * (lamp * shine_ + mix(lamp, #ffffff, 0.55) * 0.7 * line)
+}
+
+if bubbles {
+  for k in 0..3 {
+    tag = "bub" + k
+    n = k == 0 ? 14 : k == 1 ? 30 : 58
+    c = cells(tag, n)
+    r = per(c.id, tag + "r", 0.08, 0.34) * (per(c.id, tag + "p") < 0.5 * bubbles)
+    ring = smooth(r, r * 0.86, c.near) * (r > 0)
+    col = mix(col, #eef6f9, ring * (0.25 + 0.65 * smooth(r * 0.45, r, c.near)))
+  }
+}
+h = 0.0016 * deep - 0.0010 * line
+rough = 0.06 + 0.03 * fine + 0.35 * line
+if scratches {
+  s = max(strokes("s1", floor(150 * scratches), 0.45, 0.0011, 0.3, PI, 0.12), 0.7 * strokes("s2", floor(320 * scratches), 0.25, 0.0008, 0, PI, 0.2))
+  col = mix(col, #eef5f8, 0.65 * s)
+  rough = max(rough, 0.55 * s)
+  h -= 0.0008 * s
+}
+if frost {
+  f = cover(noise("frost", 5, octaves = 8, gain = 0.62) + 0.25 * fine, 0.9 * frost, 0.30)
+  feather = 0.6 + 0.6 * ridges("feather", 16, octaves = 4, sharp = 4)
+  col = mix(col, #edf3f6 * (0.95 + 0.05 * fine), clamp(f * feather) * 0.7)
+  rough = mix(rough, 0.72, clamp(f * feather))
+  h += 0.0009 * f * feather
+}
+if ferns {
+  // Every flower is a star of feathers: a stem, side needles, and finer needles on those.
+  leaf_ = 0 * u
+  for j in 0..3 {
+    n = j == 0 ? 3 : j == 1 ? 5 : 9
+    a, b = warp("fern" + j, n * 2, 0.10 / n, 3)
+    c = cells("star" + j, n, jitter = 1, u = a, v = b)
+    arms = 5 + floor(per(c.id, "arms", 0, 2.99))
+    ang = atan2(c.y, c.x) / TAU + per(c.id, "turn")
+    s = frac(ang * arms) - 0.5
+    way = s / arms * TAU
+    along = c.near * cos(way)
+    side = c.near * sin(way)
+    // Curl, more to the tip.
+    side = side + per(c.id, "curl", -0.5, 0.5) * along ^ 2
+    reach = per(c.id, "reach", 0.45, 0.85)
+    room = max(reach - along, 0) * 0.55
+    stem = smooth(0.030, 0.008, abs(side)) * (along < reach)
+    q = (along - 0.75 * abs(side)) * 17
+    needle = smooth(0.42, 0.12, abs(q - floor(q) - 0.5)) * smooth(room, 0.6 * room, abs(side)) * (along < reach)
+    q2 = (along + 1.6 * abs(side)) * 38
+    small = smooth(0.45, 0.15, abs(q2 - floor(q2) - 0.5)) * smooth(room, 0.3 * room, abs(side)) * (along < reach)
+    fade = smooth(0, 0.06, c.edge) * (per(c.id, "is") < 0.25 + 0.75 * ferns) * (0.75 + 0.25 * per(c.id, "v"))
+    leaf_ = max(leaf_, fade * max(stem, 0.85 * needle, 0.50 * small, 0.16 * smooth(room, 0, abs(side))))
+  }
+  rime = smooth(-0.3, 0.9, noise("rime", 6, octaves = 7, gain = 0.65)) * 0.35 * ferns
+  white = clamp(max(leaf_, rime))
+  col = mix(col, #eef5f9, 0.90 * white)
+  rough = mix(rough, 0.70, white)
+  h += 0.0022 * leaf_
+}
+if broken {
+  // Plates with raised, snowy rims and dark water between them.
+  k = 5
+  a, b = warp("plate", k, 0.18 / k, 2)
+  a, b = warp("plate2", k * 6, 0.018 / k, 3, a, b)
+  c = cells("plate", k, jitter = 1, u = a, v = b)
+  gap = (0.012 + 0.075 * broken * per(c.id, "gap", 0.3, 1))
+  e = c.edge - gap
+  m = smooth(0, 0.012, e)
+  rim = smooth(0.10, 0.02, e) * m * (0.7 + 0.5 * fine)
+  tilt = per(c.id, "tx", -1, 1) * c.x + per(c.id, "ty", -1, 1) * c.y
+  slush = cells("slush", 34, jitter = 1)
+  bits = smooth(0.36, 0.24, slush.near) * (per(slush.id, "s") < 0.40)
+  sea = mix(color * rgb(0.05, 0.11, 0.16), mix(color, #ffffff, 0.35), 0.8 * bits)
+  tone = tint(col, per(c.id, "pv", 0.80, 1.12)) 
+  tone = mix(tone, #f1f6f9, 0.85 * clamp(rim))
+  under = mix(sea, mix(color, #2f7f93, 0.5) * 0.45, 0.6 * smooth(-0.05, 0, e) * (1 - bits))
+  col = mix(under, tone, m)
+  rough = mix(0.05 + 0.4 * bits, mix(rough, 0.65, clamp(rim)), m)
+  h = mix(-0.004 + 0.0025 * bits, h + 0.006 + 0.010 * broken * tilt + 0.0035 * rim, m)
+}
+out color = col
+out rough = rough
+out height = h

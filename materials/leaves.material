@@ -1,0 +1,378 @@
+about "A wall of living leaves: hedge, ivy or jungle."
+group "Nature"
+color color = #4f7a33 "Leaf colour."
+color color2 = #7f9a45 "Colour of the young leaves."
+count size = 16 in 8..40 "Leaves across the tile. Higher is smaller leaves."
+dial fullness = 0.8 "How closed the wall of leaves is."
+dial flowers = 0 "Blossoms."
+color flower_color = #e0a5b8 "Colour of the blossoms."
+dial cutout = 0 "1 makes the gaps between the leaves see-through."
+choice leaf = oval | ivy | narrow | palm | round | oak | maple | broad | needle | hanging "Shape of the leaves."
+choice flower = open | spikes | balls | berries | cherry "Kind of the blossoms: open, long spikes, round balls, berries instead, or dense cherry blossom."
+look "Boxwood hedge": size=30, color=#46692e, color2=#6f8f3c, fullness=1
+look "Rose bush": flowers=0.6, flower_color=#c23a4a, size=18
+look "Autumn vine": color=#a5402a, color2=#c98a35, size=13
+look "Leafy cut-out": cutout=1, fullness=0.35
+look "Ivy wall": leaf=ivy, size=11, color=#3d6a30, color2=#86a457, fullness=1
+look "Holly with berries": flower=berries, flowers=0.8, flower_color=#c01f22, size=13, color=#234f2c, color2=#3f7a3c, fullness=1
+look "Lavender hedge": leaf=narrow, flower=spikes, flowers=1, flower_color=#8a63c9, color=#6f8a5e, color2=#a3b586, size=15
+look "Hydrangea hedge": flower=balls, flowers=0.9, flower_color=#7f9ee6, size=12, color=#3f7034
+look "Tropical jungle": leaf=palm, size=8, color=#2a6b35, color2=#8fb040, fullness=1
+look "White jasmine": leaf=narrow, flowers=0.45, flower_color=#fbf8ee, size=22, color=#34602f, color2=#5f8a40
+look "Clover wall": leaf=round, size=24, color=#3f8038, color2=#8cbc58, fullness=1
+look "Oak crown": leaf=oak, size=12, color=#4b7a2c, color2=#86a540, fullness=1
+look "Birch crown": size=24, color=#7f9e3c, color2=#b9c65a, fullness=0.7
+look "Spruce": leaf=needle, size=13, color=#386a4a, color2=#6f9f68, fullness=1
+look "Cherry blossom": flower=cherry, flowers=1, flower_color=#f3a9c4, size=18, color=#6f8a45, color2=#a08a50
+look "Autumn maple": leaf=maple, size=12, color=#b04a22, color2=#d9972f, fullness=1
+look "Jungle canopy": leaf=broad, size=13, color=#1f6a34, color2=#6fae3a, fullness=1
+look "Willow": leaf=hanging, size=15, color=#7f9f45, color2=#b5c868, fullness=1
+
+gloom = noise("gloom", 4, octaves = 6, gain = 0.6)
+long = 1.5 / size
+if leaf == "oval" {
+  scatter leaves (floor(size * 1.7), each = 3) {
+    layer = i / 3
+    keep = rnd() < 0.35 + 0.65 * fullness
+    shape = "leaf"
+    angle = rnd(0, TAU)
+    length = long * rnd(0.62, 1.05)
+    width = length * rnd(0.26, 0.36)
+    bend = gauss(0.12)
+    rise = rnd(0.15, 0.95)
+    droop = rnd(0.5, 1.7)
+    z = 0.5 * long * (layer + rnd(0, 0.5)) + 0.25 * long * at(gloom)
+    crease = rnd(0.12, 0.5)
+    young = rnd() < 0.22 ? rnd(0.5, 1) : rnd(0, 0.25)
+    color = tint(mix(color, color2, young), rnd(0.72, 1.18) * (0.45 + 0.62 * layer + 0.2), gauss(0.05))
+    tip = rnd() < 0.06 ? 0.3 : 0
+    tip_color = #7a5a30
+    rough = rnd(0.38, 0.55)
+  }
+}
+if leaf == "ivy" {
+  // Five fingers from one stalk make one ivy leaf.
+  scatter leaves (floor(size * 1.65), each = 10, tag = "ivy") {
+    layer = floor(i / 5) / 1.6
+    finger = i % 5 - 2
+    who = floor(i / 5)
+    keep = (who == 0 ? same(tag = "is0") : same(tag = "is1")) < 0.35 + 0.65 * fullness
+    shape = "leaf"
+    turn = PI / 2 + (who == 0 ? same_gauss(0.75, tag = "t0") : same_gauss(0.75, tag = "t1"))
+    grow = who == 0 ? same(0.75, 1.1, tag = "g0") : same(0.75, 1.1, tag = "g1")
+    x += who == 0 ? 0 : same(-0.5, 0.5, tag = "x1") / size
+    y += who == 0 ? 0 : same(-0.5, 0.5, tag = "y1") / size
+    angle = turn + finger * 0.62
+    length = long * 0.60 * grow * (1 - 0.17 * abs(finger))
+    width = length * 0.34
+    rise = 0.35
+    droop = 0.9
+    z = 0.5 * long * (layer + (who == 0 ? same(0, 0.5, tag = "z0") : same(0, 0.5, tag = "z1"))) + 0.25 * long * at(gloom) - 0.012 * long * abs(finger)
+    crease = 0.22
+    young = who == 0 ? same(tag = "c0") : same(tag = "c1")
+    own = tint(mix(color, color2, young < 0.2 ? 0.8 : 0.25 * young), (0.78 + 0.34 * young) * (0.65 + 0.62 * layer))
+    color = mix(own, #dfe6c0, 0.16)
+    tip = 0.7
+    tip_color = own
+    rough = 0.42
+  }
+}
+if leaf == "narrow" {
+  scatter leaves (floor(size * 2.1), each = 6, tag = "narrow") {
+    layer = i / 6
+    keep = rnd() < 0.35 + 0.65 * fullness
+    shape = "leaf"
+    angle = -PI / 2 + same_gauss(0.45) + (i % 2 * 2 - 1) * rnd(0.25, 0.95)
+    y -= long * 0.10 * i
+    length = long * rnd(0.55, 0.95)
+    width = length * rnd(0.085, 0.125)
+    bend = gauss(0.16)
+    rise = rnd(0.25, 0.9)
+    droop = rnd(0.3, 1.3)
+    z = 0.5 * long * (layer + rnd(0, 0.5)) + 0.25 * long * at(gloom)
+    crease = rnd(0.2, 0.5)
+    young = rnd() < 0.3 ? rnd(0.5, 1) : rnd(0, 0.25)
+    color = tint(mix(color, color2, young), rnd(0.75, 1.15) * (0.65 + 0.55 * layer), gauss(0.04))
+    rough = rnd(0.42, 0.6)
+  }
+}
+if leaf == "round" {
+  // Heart-like leaves in threes.
+  scatter leaves (floor(size * 1.7), each = 6, tag = "round") {
+    who = floor(i / 3)
+    layer = who / 1.6
+    keep = (who == 0 ? same(tag = "is0") : same(tag = "is1")) < 0.35 + 0.65 * fullness
+    shape = "clover"
+    angle = (who == 0 ? same(0, TAU, tag = "t0") : same(0, TAU, tag = "t1")) + i * TAU / 3 + gauss(0.08)
+    x += who == 0 ? 0 : same(-0.5, 0.5, tag = "x1") / size
+    y += who == 0 ? 0 : same(-0.5, 0.5, tag = "y1") / size
+    length = long * (who == 0 ? same(0.36, 0.52, tag = "g0") : same(0.36, 0.52, tag = "g1"))
+    width = length * 0.50
+    rise = rnd(0.15, 0.5)
+    droop = rnd(0.3, 1.1)
+    z = 0.5 * long * (layer + rnd(0, 0.35)) + 0.25 * long * at(gloom)
+    crease = 0.25
+    young = who == 0 ? same(tag = "c0") : same(tag = "c1")
+    color = tint(mix(color, color2, young < 0.25 ? 0.8 : 0.3 * young), rnd(0.88, 1.10) * (0.65 + 0.60 * layer), gauss(0.03))
+    rough = 0.5
+  }
+}
+if leaf == "palm" {
+  // Large split leaves: long fingers left and right of a pale rib.
+  scatter leaves (floor(size * 0.95), each = 34, tag = "palm") {
+    who = floor(i / 17)
+    one = i % 17
+    rib = one == 16
+    layer = who / 1.6
+    keep = (who == 0 ? same(tag = "is0") : same(tag = "is1")) < 0.35 + 0.65 * fullness
+    way = (who == 0 ? same(0, TAU, tag = "t0") : same(0, TAU, tag = "t1"))
+    grow = long * 1.35 * (who == 0 ? same(0.75, 1.1, tag = "g0") : same(0.75, 1.1, tag = "g1"))
+    x += who == 0 ? 0 : same(-0.5, 0.5, tag = "x1") / size
+    y += who == 0 ? 0 : same(-0.5, 0.5, tag = "y1") / size
+    side = one % 2 * 2 - 1
+    step = floor(one / 2) / 7
+    x += rib ? 0 : grow * (0.10 + 0.80 * step) * cos(way)
+    y += rib ? 0 : grow * (0.10 + 0.80 * step) * sin(way)
+    shape = "leaf"
+    angle = rib ? way : way + side * (1.15 - 0.70 * step) + gauss(0.03)
+    length = rib ? grow : grow * (0.30 + 0.75 * step * (1.25 - step))
+    width = rib ? 0.018 * grow : length * 0.135
+    bend = rib ? 0 : -side * 0.22
+    rise = 0.25
+    droop = 0.75
+    z = 0.42 * long * (layer + (who == 0 ? same(0, 0.6, tag = "z0") : same(0, 0.6, tag = "z1"))) + 0.2 * long * at(gloom) + (rib ? 0.02 * long : 0)
+    crease = 0.45
+    young = who == 0 ? same(tag = "c0") : same(tag = "c1")
+    own = tint(mix(color, color2, young < 0.3 ? 0.5 : 0.35 * young), rnd(0.90, 1.08) * (0.62 + 0.62 * layer))
+    color = rib ? mix(own, #d8dc9a, 0.55) : own
+    rough = 0.38
+  }
+}
+if leaf == "oak" || leaf == "maple" {
+  scatter leaves (floor(size * 1.75), each = 3, tag = "lobed") {
+    layer = i / 3
+    keep = rnd() < 0.35 + 0.65 * fullness
+    shape = leaf == "oak" ? "oak" : "maple"
+    angle = -PI / 2 + gauss(leaf == "oak" ? 1.1 : 0.7)
+    length = long * (leaf == "oak" ? rnd(0.68, 1.00) : rnd(0.62, 0.88))
+    width = length * (leaf == "oak" ? rnd(0.27, 0.34) : rnd(0.46, 0.53))
+    bend = gauss(0.10)
+    rise = rnd(0.10, 0.75)
+    droop = rnd(0.4, 1.4)
+    z = 0.5 * long * (layer + rnd(0, 0.5)) + 0.25 * long * at(gloom)
+    crease = rnd(0.10, 0.28)
+    young = rnd() < 0.22 ? rnd(0.5, 1) : rnd(0, 0.25)
+    color = tint(mix(color, color2, young), rnd(0.74, 1.16) * (0.48 + 0.60 * layer + 0.16), gauss(0.045))
+    rough = rnd(0.42, 0.58)
+  }
+}
+if leaf == "broad" {
+  // Large glossy leaves with a pale rib; the lower ones lie in deep shade.
+  scatter leaves (floor(size * 1.35), each = 24, tag = "broad") {
+    who = floor(i / 8)
+    one = i % 8
+    layer = who / 2.4
+    keep = (who == 0 ? same(tag = "is0") : who == 1 ? same(tag = "is1") : same(tag = "is2")) < 0.35 + 0.65 * fullness
+    way = PI / 2 + (who == 0 ? same_gauss(1.0, tag = "t0") : who == 1 ? same_gauss(1.0, tag = "t1") : same_gauss(1.0, tag = "t2"))
+    grow = long * 1.25 * (who == 0 ? same(0.7, 1.1, tag = "g0") : who == 1 ? same(0.7, 1.1, tag = "g1") : same(0.7, 1.1, tag = "g2"))
+    x += who == 0 ? 0 : who == 1 ? same(-0.5, 0.5, tag = "x1") / size : same(-0.5, 0.5, tag = "x2") / size
+    y += who == 0 ? 0 : who == 1 ? same(-0.5, 0.5, tag = "y1") / size : same(-0.5, 0.5, tag = "y2") / size
+    side = one % 2 * 2 - 1
+    step = floor((one - 2) / 2)
+    from = one < 2 ? 0 : 0.16 + 0.20 * step
+    x += grow * from * cos(way)
+    y += grow * from * sin(way)
+    shape = "leaf"
+    angle = one < 2 ? way : way + side * 0.80
+    length = one < 2 ? grow : grow * (0.36 - 0.05 * step)
+    width = one == 0 ? grow * 0.29 : one == 1 ? grow * 0.016 : grow * 0.008
+    rise = 0.35
+    droop = 1.0
+    z = 0.5 * long * (layer + (who == 0 ? same(0, 0.5, tag = "z0") : who == 1 ? same(0, 0.5, tag = "z1") : same(0, 0.5, tag = "z2"))) + 0.25 * long * at(gloom) + (one == 0 ? 0 : 0.030 * long)
+    crease = one == 0 ? 0.35 : 0.6
+    young = who == 0 ? same(tag = "c0") : who == 1 ? same(tag = "c1") : same(tag = "c2")
+    own = tint(mix(color, color2, young < 0.28 ? 0.85 : 0.3 * young), (0.80 + 0.32 * young) * (0.55 + 0.65 * layer))
+    color = one == 0 ? own : mix(own, #dbe29a, one == 1 ? 0.45 : 0.22)
+    rough = 0.32
+  }
+}
+if leaf == "needle" {
+  // Flat twigs: a brown stem with rows of stiff needles, short at the tip where the young growth is pale.
+  scatter leaves (floor(size * 1.55), each = 47, tag = "needle") {
+    way = PI / 2 + same_gauss(0.70)
+    grow = long * 1.30 * same(0.75, 1.15, tag = "g")
+    layer = same(tag = "z")
+    keep = same(tag = "is") < 0.40 + 0.60 * fullness
+    stem = i == 46
+    side = i % 3 - 1
+    step = floor(i / 3) / 15
+    x += stem ? 0 : grow * (0.04 + 0.90 * step) * cos(way)
+    y += stem ? 0 : grow * (0.04 + 0.90 * step) * sin(way)
+    shape = "petal"
+    angle = stem ? way : way + side * (0.95 - 0.35 * step) + gauss(0.10)
+    length = stem ? grow : grow * (0.27 - 0.10 * step) * rnd(0.85, 1.1)
+    width = stem ? grow * 0.014 : grow * 0.0135
+    rise = 0.2
+    droop = 0.5
+    z = 0.75 * long * layer + 0.25 * long * at(gloom) + (side == 0 ? 0.03 * long : 0) - (stem ? 0.02 * long : 0)
+    crease = 0.4
+    own = tint(mix(color, color2, 0.75 * smooth(0.60, 1, step) + 0.12 * same(tag = "c")), rnd(0.82, 1.14) * (0.58 + 0.55 * layer), gauss(0.03))
+    color = stem ? #6f5338 * (0.6 + 0.5 * layer) : own
+    rough = 0.55
+  }
+}
+if leaf == "hanging" {
+  // Long strands that hang down, with narrow leaves on both sides.
+  scatter leaves (floor(size * 1.25), each = 27, tag = "hanging") {
+    way = PI / 2 + same_gauss(0.12)
+    grow = long * same(2.0, 3.0, tag = "g")
+    layer = same(tag = "z")
+    keep = same(tag = "is") < 0.40 + 0.60 * fullness
+    stem = i == 26
+    side = i % 2 * 2 - 1
+    step = i / 26
+    x += stem ? 0 : grow * step * cos(way)
+    y += stem ? 0 : grow * step * sin(way)
+    shape = "leaf"
+    angle = stem ? way : way + side * rnd(0.22, 0.60)
+    length = stem ? grow : long * rnd(0.62, 0.90) * (1.05 - 0.35 * step)
+    width = stem ? long * 0.012 : length * 0.095
+    bend = stem ? 0 : -side * rnd(0.05, 0.28)
+    rise = 0.2
+    droop = 0.6
+    z = 0.80 * long * layer + 0.25 * long * at(gloom) + rnd(0, 0.05) * long
+    crease = 0.35
+    own = tint(mix(color, color2, 0.55 * step + 0.35 * same(tag = "c") * rnd()), rnd(0.85, 1.12) * (0.55 + 0.58 * layer), gauss(0.03))
+    color = stem ? #8a7a45 * (0.6 + 0.5 * layer) : own
+    rough = 0.5
+  }
+}
+if flowers && flower == "spikes" {
+  // Long flower spikes: whorls of small blossoms along a stalk.
+  scatter leaves (floor(size * 1.15), each = 34, tag = "spike") {
+    keep = same(tag = "is") < 0.9 * flowers
+    way = -PI / 2 + same_gauss(0.30, tag = "a")
+    grow = long * same(0.9, 1.35, tag = "r")
+    part = floor(i / 3) / 11
+    x += grow * part * cos(way)
+    y += grow * part * sin(way)
+    shape = "petal"
+    angle = way + (i % 3 - 1) * 0.75 + gauss(0.22)
+    length = long * 0.20 * (1.15 - 0.55 * part)
+    width = length * 0.36
+    rise = rnd(0.1, 0.6)
+    droop = 0.6
+    z = 1.05 * long + same(0, 0.3, tag = "z") * long + rnd(0, 0.05) * long + 0.05 * long * (i % 3 == 1)
+    crease = 0.4
+    color = tint(flower_color, rnd(0.65, 1.2) * same(0.85, 1.1, tag = "c"), gauss(0.05))
+    rough = 0.7
+  }
+}
+else if flowers && flower == "balls" {
+  // Many small four-petalled blossoms on a dome.
+  scatter leaves (floor(size * 0.62), each = 176, tag = "ball") {
+    keep = same(tag = "is") < 0.95 * flowers
+    one = floor(i / 4)
+    // Even spread over the dome, seen from above.
+    way = one * 2.39996 + same(0, TAU, tag = "a")
+    out_ = sqrt((one + 0.5) / 44)
+    grow = long * 0.62 * same(0.8, 1.12, tag = "r")
+    x += grow * out_ * cos(way) * 0.92
+    y += grow * out_ * sin(way) * 0.92
+    shape = "petal"
+    angle = one * 1.7 + i * PI / 2 + gauss(0.10)
+    length = grow * 0.185
+    width = length * 0.52
+    rise = 0.25
+    droop = -0.3
+    z = 1.05 * long + same(0, 0.25, tag = "z") * long + 0.62 * grow * sqrt(1 - 0.92 * out_ ^ 2) + rnd(0, 0.004)
+    crease = 0.2
+    shade = 1.08 - 0.45 * out_ ^ 3
+    color = tint(mix(flower_color, #ffffff, 0.10), rnd(0.90, 1.08) * shade, same_gauss(0.07, tag = "c") + gauss(0.02))
+    tip = 0.75
+    tip_color = tint(flower_color, 1.12 * shade, same_gauss(0.07, tag = "c"))
+    rough = 0.65
+  }
+}
+else if flowers && flower == "cherry" {
+  // Bunches of five blossoms with notched petals and a red heart, packed close.
+  scatter leaves (floor(size * 1.15), each = 40, tag = "cherry") {
+    one = floor(i / 8)
+    leaf_ = i % 8
+    keep = same(tag = "is") < 1.05 * flowers
+    grow = long * 0.36 * same(0.85, 1.15, tag = "g")
+    around = same(0, TAU, tag = "a") + one * TAU / 5
+    x += one == 0 ? 0 : 1.15 * grow * cos(around)
+    y += one == 0 ? 0 : 1.15 * grow * sin(around)
+    shape = "petal"
+    angle = one * 0.9 + same(0, TAU, tag = "b") + leaf_ * TAU / (leaf_ < 5 ? 5 : 3) + gauss(0.05)
+    length = grow * (leaf_ < 5 ? 0.62 : 0.24)
+    width = grow * (leaf_ < 5 ? 0.27 : 0.022)
+    rise = leaf_ < 5 ? 0.35 : 0.9
+    droop = -0.4
+    z = 1.05 * long + 0.55 * long * same(tag = "z") + 0.05 * long * one + (leaf_ < 5 ? 0 : 0.05 * long) + rnd(0, 0.004)
+    crease = 0.25
+    shade = same(0.88, 1.06, tag = "c")
+    main_ = tint(mix(flower_color, #ffffff, 0.55 * same(tag = "w")), shade * rnd(0.95, 1.05))
+    color = leaf_ < 5 ? mix(main_, flower_color * rgb(0.85, 0.35, 0.50), 0.45) : #b8405f
+    tip = leaf_ < 5 ? 0.45 : 0
+    tip_color = main_
+    rough = 0.6
+  }
+}
+else if flowers && flower == "open" {
+  scatter leaves (floor(size * 0.7), each = 10, tag = "flower") {
+    keep = same(tag = "is") < 0.55 * flowers
+    ring = i < 6 ? 1 : 0.55
+    shape = "petal"
+    angle = same(0, TAU, tag = "a") + i * TAU / (i < 6 ? 6 : 4) + gauss(0.08)
+    r = long * 0.42 * same(0.8, 1.15, tag = "r")
+    x += 0.12 * r * cos(angle)
+    y += 0.12 * r * sin(angle)
+    length = r * ring
+    width = r * 0.40 * ring
+    rise = i < 6 ? 0.35 : 0.9
+    droop = -0.5
+    z = 1.25 * long + (i < 6 ? 0 : 0.05 * long) + rnd(0, 0.002)
+    crease = 0.3
+    color = tint(flower_color, rnd(0.85, 1.12) * (i < 6 ? 1 : 0.86))
+    rough = 0.6
+  }
+}
+if flowers && flower == "berries" {
+  scatter fruit (floor(size * 1.1), each = 5) {
+    keep = same() < 0.75 * flowers && rnd() < 0.85
+    shape = "disc"
+    r = long * 0.085 * rnd(0.85, 1.15)
+    x += same_gauss(0.1) / size + gauss(0.13) * long - r
+    y += same_gauss(0.1) / size + gauss(0.13) * long
+    length = 2 * r
+    width = r
+    z = 1.35 * long + rnd(0, 0.10) * long
+    crease = 1
+    color = tint(flower_color, rnd(0.75, 1.15))
+    rough = 0.2
+  }
+}
+p = draw(leaves)
+top = p.height * p.cover
+deep = smooth(-0.5, 0.4, (top - blur(top, 0.35 / size)) / (0.45 * long))
+col = mix(#10160b, p.color * (0.40 + 0.75 * deep), p.cover)
+rough = mix(0.9, p.rough + 0.25 * (1 - deep), p.cover)
+h = 0.45 * top
+n = p.normal
+face_ = mix(rgb(0, 0, 1), n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2 + 0.0001), p.cover)
+if flowers && flower == "berries" {
+  // Round and shiny, with a small highlight and a dark dot.
+  q = draw(fruit)
+  round_ = sqrt(clamp(1 - q.normal.r ^ 2 - q.normal.g ^ 2))
+  col = mix(col * (1 - 0.35 * blur(q.cover, 0.12 * long)), q.color * (0.55 + 0.55 * round_), q.cover)
+  rough = mix(rough, 0.2, q.cover)
+  h = mix(h, 0.45 * max(q.height, top), q.cover)
+  face_ = mix(face_, q.normal, q.cover)
+}
+out color = col
+out rough = rough
+out height = h
+out normal = face_
+if cutout > 0.5 { out alpha = p.cover }

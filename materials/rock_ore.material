@@ -1,0 +1,122 @@
+about "Real ore in broken rock: iron, copper, coal, sulphur or gold in white quartz."
+group "Rock"
+color color = #77736d "Rock around the ore."
+choice ore = iron | copper | coal | sulphur | gold | tin "What is in the rock."
+dial amount = 0.45 "How much ore there is."
+dial broken = 0.6 "How sharply the rock is broken."
+dial stains = 0.5 "Stains that run from the ore."
+dial wet = 0 "Wet."
+look "Copper": ore=copper, color=#6f6a63
+look "Coal": ore=coal, amount=0.5, color=#6b6660, stains=0.3
+look "Sulphur": ore=sulphur, color=#8b8578, amount=0.4
+look "Gold in quartz": ore=gold, amount=0.4, color=#5f5b57
+look "Silver-grey tin": ore=tin, amount=0.45, color=#807a72
+look "Rich iron": ore=iron, amount=0.8, stains=0.9
+
+a, b = warp("w1", 4, 0.022, 3)
+a, b = warp("w2", 24, 0.0022, 3, a, b)
+broad = noise("broad", 2, 3, octaves = 6, gain = 0.5)
+fine = noise("fine", 40, octaves = 6, gain = 0.68)
+grit = noise("grit", 200, octaves = 3, gain = 0.85)
+fn bowls(tag, k) {
+  c = cells(tag, k, jitter = 1, u = a, v = b)
+  lean = per(c.id, "lx", -1, 1) * c.x + per(c.id, "ly", -1, 1) * c.y
+  return c.near * c.near + 0.22 * lean * smooth(0, 0.10, c.edge), c.id, c.edge
+}
+b1, id1, e1 = bowls("b1", 3)
+b2, id2, e2 = bowls("b2", 8)
+b3, id3, e3 = bowls("b3", 20)
+b4, id4, e4 = bowls("b4", 50)
+h = 0.018 * broad + broken * (0.110 * b1 + 0.066 * b2 + 0.030 * b3 + 0.0090 * b4) + 0.0014 * fine + 0.00045 * grit
+edge = worn(h, 0.010)
+deep = clamp((blur(h, 0.016) - h) / 0.012)
+value = 0.94 + 0.07 * per(id2, "v", -1, 1) + 0.05 * per(id3, "v", -1, 1) + 0.10 * fine + 0.12 * grit + 0.08 * edge
+col = tint(color, clamp(value, 0.3, 1.8), 0.03 * per(id2, "w", -1, 1) + 0.02 * broad)
+rough = 0.86 + 0.05 * grit
+metal = 0 * u
+
+// The vein: a band that swells and splits, with pockets beside it.
+band = noise("band", 2, octaves = 6, gain = 0.52, u = a, v = b + a)
+pocket = noise("pocket", 6, octaves = 6, gain = 0.58, u = a, v = b)
+field = 0.75 - 2.6 * abs(band) + 0.55 * pocket + 0.12 * fine
+vein = cover(field, 0.62 * amount, 0.10)
+halo = cover(field, min(1, 0.62 * amount + 0.16), 0.5) * (1 - vein)
+gr = cells("grain", 58, jitter = 1, u = a, v = b)
+gr2 = cells("grain2", 26, jitter = 1, u = a, v = b)
+face = per(gr.id, "lx", -1, 1) * gr.x + per(gr.id, "ly", -1, 1) * gr.y
+if ore == "iron" {
+  tone = 0.45 + 0.40 * noise("tone", 8, octaves = 7, gain = 0.7) + 0.15 * grit
+  o = ramp(tone, 0, #2e1f1c, 0.35, #54302a, 0.6, #7a4531, 0.85, #96603c, 1, #b08850)
+  steel = smooth(0.15, 0.5, noise("steel", 7, octaves = 6, gain = 0.62)) * vein
+  o = mix(o, tint(#5c5d61, 0.8 + 0.4 * per(gr.id, "v")), 0.85 * steel)
+  bump = 0.0020 * noise("knob", 22, octaves = 5, gain = 0.6) + 0.0016 * face * steel
+  metal = 0.75 * steel
+  gloss = mix(0.86, 0.38 + 0.2 * per(gr.id, "r"), steel)
+  run = #7d4529
+}
+if ore == "copper" {
+  skin = noise("skin", 7, octaves = 7, gain = 0.62)
+  band2 = 0.5 + 0.5 * sin(34 * skin)
+  o = ramp(0.5 + 0.35 * band2 * 0.8 + 0.5 * skin - 0.1, 0, #17463c, 0.4, #2c7560, 0.7, #54a084, 1, #9cc9ae)
+  blue = cover(noise("blue", 6, octaves = 6, gain = 0.6), 0.22, 0.12)
+  o = mix(o, tint(#28518c, 0.8 + 0.4 * per(gr.id, "v")), 0.9 * blue)
+  bare = cover(noise("bare", 8, octaves = 6, gain = 0.62) + 0.4 * edge, 0.22, 0.08)
+  o = mix(o, tint(#a9633f, 0.85 + 0.3 * per(gr.id, "v")), bare)
+  metal = 0.9 * bare * vein
+  lumps = cells("bubble", 40, jitter = 1, u = a, v = b)
+  bump = 0.0030 * sqrt(clamp(1 - (lumps.near / 0.62) ^ 2)) * (1 - bare)
+  gloss = mix(0.62, 0.42, bare)
+  run = #4d8a75
+}
+if ore == "coal" {
+  o = tint(#26272a, 0.62 + 0.55 * per(gr2.id, "v") + 0.35 * per(gr.id, "v") + 0.15 * grit, -0.01)
+  flat = per(gr2.id, "lx", -1, 1) * gr2.x + per(gr2.id, "ly", -1, 1) * gr2.y
+  bump = 0.0085 * flat + 0.0028 * face - 0.0030 * smooth(0.08, 0.0, gr2.edge)
+  gloss = 0.22 + 0.45 * per(gr.id, "r")
+  run = #35322f
+}
+if ore == "sulphur" {
+  crust = noise("crust", 18, octaves = 6, gain = 0.68)
+  o = ramp(0.5 + 0.45 * crust + 0.2 * per(gr.id, "v", -1, 1), 0, #8a6f28, 0.35, #b79c35, 0.7, #d2bf55, 1, #e4dba0)
+  bump = 0.0030 * crust + 0.0022 * face + 0.0020
+  gloss = 0.58 + 0.2 * per(gr.id, "r")
+  run = #b3a050
+}
+if ore == "gold" {
+  o = tint(#cbc6bd, 0.86 + 0.10 * per(gr2.id, "v") + 0.10 * fine + 0.05 * grit, 0.04 * noise("warm", 7, octaves = 6))
+  o = mix(o, #a5764a, 0.45 * cover(noise("iron", 9, octaves = 7, gain = 0.66), 0.28, 0.4))
+  o = o * (1 - 0.30 * smooth(0.05, 0.0, gr2.edge))
+  g1 = cover(noise("gold", 15, octaves = 6, gain = 0.66) + 0.6 * noise("goldwhere", 4, octaves = 4), 0.13, 0.05)
+  o = mix(o, tint(#c99a3f, 0.9 + 0.2 * fine), g1)
+  metal = g1 * vein
+  bump = 0.0045 * (per(gr2.id, "lx", -1, 1) * gr2.x + per(gr2.id, "ly", -1, 1) * gr2.y) + 0.0014 * g1 + 0.0016
+  gloss = mix(0.40 + 0.15 * per(gr2.id, "r"), 0.30, g1)
+  run = #8a6a48
+}
+if ore == "tin" {
+  o = tint(#5a5a5e, 0.65 + 0.75 * per(gr.id, "v") + 0.1 * grit, 0.01)
+  o = mix(o, #a49c90, 0.8 * (per(gr2.id, "q") < 0.35))
+  bump = 0.0042 * face - 0.0014 * smooth(0.08, 0.0, gr.edge)
+  metal = 0.8 * (per(gr2.id, "q") >= 0.35) * vein
+  gloss = 0.28 + 0.35 * per(gr.id, "r")
+  run = #6b6258
+}
+if stains {
+  col = mix(col, tint(run, 0.9 + 0.3 * fine), 0.55 * stains * halo)
+  leak = clamp(drip(vein * smooth(-0.1, 0.5, noise("leak", 14, 5, 5, 0.6)), 0.16) * 1.3) * (1 - vein)
+  col = mix(col, tint(run, 0.85 + 0.25 * fine), 0.50 * stains * leak)
+}
+line = vein * (1 - vein) * 4
+col = mix(col * (1 - 0.25 * line), o, vein)
+rough = mix(rough, gloss, vein)
+h += vein * bump - 0.0018 * line
+col = col * (1 - 0.42 * deep)
+if wet {
+  damp = cover(noise("damp", 3, 2, 6, 0.55) + 0.6 * deep, 0.25 + 0.75 * wet, 0.4) * min(1, 1.5 * wet)
+  col = mix(col, saturate(col * 0.52, 1.15), damp)
+  rough = mix(rough, 0.22 + 0.14 * clamp(0.5 + fine), damp)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out metal = clamp(metal)
+out height = h

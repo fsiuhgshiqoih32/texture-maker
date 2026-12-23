@@ -1,0 +1,113 @@
+about "Natural rock face with broken edges, layers and cracks."
+group "Rock"
+color color = #837c73 "Rock colour."
+color stain_color = #6b5a47 "Colour of stains and mineral streaks."
+dial layers = 0.3 "Flat layers, as in slate and sandstone cliffs."
+dial rugged = 0.6 "How rough and broken it is."
+dial cracks = 0.35 "Cracks."
+dial lichen = 0.2 "Pale lichen and moss."
+dial snow = 0 "Snow on everything that faces up."
+dial moss = 0 "Thick green moss."
+dial veins = 0 "White quartz veins."
+look "Granite cliff": color=#8f8c88, layers=0.05, rugged=0.8, lichen=0.35
+look "Red canyon": color=#a9623f, stain_color=#7a4630, layers=1, rugged=0.5, lichen=0
+look "Dark basalt": color=#4a4a4d, stain_color=#3c3530, rugged=0.8, cracks=0.6, lichen=0.1
+look "Slate": color=#565c63, stain_color=#6a5c4c, layers=0.9, rugged=0.35, cracks=0.2, lichen=0.1
+look "Snowy mountain": snow=0.65, color=#5f6469, rugged=0.9, lichen=0, layers=0.35
+look "Mossy boulder": moss=0.8, rugged=0.45, layers=0, color=#77756c, lichen=0.3
+look "Quartz veins": veins=0.5, color=#43484d, stain_color=#54483c, layers=0, rugged=0.45, cracks=0.1, lichen=0
+look "Chalk cliff": color=#e4dfd1, stain_color=#b9a98a, layers=0.45, rugged=0.7, cracks=0.7, lichen=0
+look "Sandstone": color=#d3a468, stain_color=#a9683c, layers=0.8, rugged=0.1, cracks=0.05, lichen=0
+look "Alien rock": color=#5b3f7a, stain_color=#2f7a78, rugged=1, veins=0.45, cracks=0.4, lichen=0
+
+a, b = warp("w1", 3, 0.06, 4)
+a, b = warp("w2", 14, 0.010, 4, a, b)
+// Flat broken faces: every cell is a small plane with its own tilt.
+fn facets(tag, k) {
+  c = cells(tag, k, max(2, round(k * (1 + 1.6 * layers))), jitter = 1, u = a, v = b)
+  tilt = per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y
+  return (per(c.id, tag + "z", -0.5, 0.5) + 0.9 * tilt) * smooth(0, 0.12, c.edge), c.id, c.edge
+}
+f1, id1, e1 = facets("f1", 4)
+f2, id2, e2 = facets("f2", 9)
+f3, id3, e3 = facets("f3", 21)
+broad = noise("broad", 2, octaves = 8, gain = 0.52, u = a, v = b)
+grit = noise("grit", 150, octaves = 3, gain = 0.8)
+fine = noise("fine", 34, octaves = 6, gain = 0.62)
+h = 0.030 * broad + rugged * (0.030 * f1 + 0.017 * f2 + 0.0075 * f3) + 0.0022 * fine + 0.0004 * grit
+
+if layers {
+  // Steps like a pile of plates, of uneven thickness.
+  s = b * 9 + 0.8 * noise("bend", 2, octaves = 4, gain = 0.4)
+  s2 = b * 26 + 2.0 * noise("bend", 2, octaves = 4, gain = 0.4)
+  step = per(floor(s) % 9, "st", -1, 1) + smooth(0, 0.8, s % 1)
+  step2 = per(floor(s2) % 26, "st2", -1, 1) + smooth(0, 0.7, s2 % 1)
+  h += layers * (0.013 * step + 0.0055 * step2 * (0.6 + 0.6 * broad))
+}
+crack = cracks("crack", 4, 0.0035, cracks)
+h -= 0.010 * crack
+
+edge = worn(h, 0.012)
+fine_edge = worn(h, 0.003)
+value = 0.92 + 0.10 * broad + 0.14 * edge + 0.09 * fine_edge + 0.10 * fine + 0.07 * grit + 0.12 * per(id2, "v", -1, 1) * rugged
+col = tint(color, clamp(value, 0.2, 2), 0.04 * noise("hue", 4, octaves = 4))
+if layers {
+  col = mix(col, tint(col, 0.86 + 0.28 * per(floor(s2) % 26, "band"), 0.05 * per(floor(s) % 9, "warm", -1, 1)), layers)
+}
+stain = cover(noise("stain", 5, 2, 6, 0.55, a, b) - 0.3 * edge, 0.35, 0.3)
+col = mix(col, stain_color * (0.85 + 0.3 * fine), 0.5 * stain)
+col = mix(col, color * 0.16, 0.85 * crack)
+rough = 0.84 + 0.05 * grit - 0.08 * edge + 0.06 * stain
+if lichen {
+  a, b = warp("lw", 20, 0.012, 4)
+  spots = cells("lichen", 9, u = a, v = b)
+  spot = smooth(0.0, 0.05, per(spots.id, "size", -0.3, 0.42) * min(1, 1.6 * lichen) - spots.near + 0.06 * fine)
+  spot = spot * cover(noise("lwhere", 3, octaves = 3) + 0.3 * edge, 0.2 + 0.6 * lichen, 0.2)
+  tone = per(spots.id, "hue") < 0.35 ? #a3a184 : per(spots.id, "hue") < 0.7 ? #b9b7ac : #8a8f5a
+  col = mix(col, tone * (0.85 + 0.35 * noise("ltex", 90, octaves = 3)), 0.75 * spot)
+  h += 0.0006 * spot * (1 + fine)
+}
+if veins {
+  // Veins run along the zero line of a noise; dividing by its slope keeps their width even.
+  for j in 0..3 {
+    n = j == 0 ? 2 : j == 1 ? 4 : 9
+    f = noise("vein" + j, n, n + 1, octaves = 3, gain = 0.35, u = a, v = b)
+    s = slope(f)
+    d = abs(f) / max(hypot(s.x, s.y), 0.8 * n)
+    where = smooth(-0.4, 0.4, noise("vw" + j, n + 1, octaves = 3) + 1.5 * veins - 0.55 - 0.15 * j)
+    w = (j == 0 ? 0.020 : j == 1 ? 0.0095 : 0.0042) * (0.4 + 0.8 * veins) * where * (1 + 0.6 * noise("vt" + j, 11, octaves = 4))
+    m = smooth(0, 0.35, 1 - d / max(w, 0.0004) + 0.20 * fine) * (w > 0.0010)
+    glass = cells("quartz", 60, jitter = 1)
+    white = tint(#dcd9d2, 0.80 + 0.22 * per(glass.id, "q") + 0.10 * fine + 0.08 * grit)
+    col = mix(col, color * 0.55, 0.5 * smooth(-0.6, 0, 1 - d / max(w, 0.0004)) * (1 - m) * (w > 0.0010))
+    col = mix(col, white, 0.95 * m)
+    rough = mix(rough, 0.32 + 0.25 * per(glass.id, "r"), m)
+    h += m * (0.10 * w + 0.0007 * per(glass.id, "h"))
+  }
+}
+if moss {
+  up = clamp(slope(blur(h, 0.008)).y * 1.6, -1, 1)
+  field = 0.85 * up + 0.8 * noise("mosswhere", 4, octaves = 7, gain = 0.6) - 0.25 * edge
+  m = cover(field, 0.85 * moss, 0.16)
+  thick = clamp(blur(m, 0.012) * m)
+  tuft = noise("tuft", 85, octaves = 3, gain = 0.8)
+  pad = noise("pad", 26, octaves = 3)
+  green = ramp(0.42 + 0.50 * tuft + 0.28 * pad + 0.15 * broad, 0, #232c10, 0.5, #53682a, 1, #9fa850)
+  col = mix(col, green, 0.96 * m)
+  rough = mix(rough, 0.96, m)
+  h = mix(h, mix(h, blur(h, 0.008), 0.6) + 0.005 * thick * (1 + 0.5 * pad) + 0.0014 * tuft, m)
+}
+if snow {
+  // Snow stays where the rock faces up and fills the hollows.
+  soft_ = blur(h, 0.018)
+  up = clamp(slope(soft_).y * 1.8, -1, 1)
+  field = 0.75 * up + 0.95 * noise("snowwhere", 4, octaves = 7, gain = 0.6) - 0.25 * edge
+  m = cover(field, 0.88 * snow, 0.10)
+  thick = blur(m, 0.010) * m
+  col = mix(col, #e9eff6 * (0.93 + 0.06 * noise("snowtone", 9, octaves = 4) + 0.04 * grit), 0.97 * m)
+  rough = mix(rough, 0.80 + 0.05 * grit, m)
+  h = mix(h, blur(h, 0.006) + 0.010 * thick, m)
+}
+out color = col
+out rough = rough
+out height = h

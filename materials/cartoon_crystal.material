@@ -1,0 +1,86 @@
+about "Cartoon crystals: big cut faces with bright edges and an inner light."
+group "Cartoon"
+color color = #3f9fe8 "Crystal."
+color light_color = #c9f4ff "Bright faces and edges."
+color dark_color = #274a9e "Faces in the shadow."
+count size = 5 in 2..12 "Crystals across the tile."
+dial tall = 0 "0 = round lumps, 1 = long upright shards."
+dial glow = 0.3 "Light from inside."
+dial sparkle = 0.4 "Little stars of light."
+dial rainbow = 0 "Every crystal in its own colour."
+look "Ruby cave": color=#d8285a, light_color=#ffb8c8, dark_color=#7a1240, size=4
+look "Emerald shards": color=#2fae5f, light_color=#c4ffd0, dark_color=#125a48, tall=1, size=7
+look "Amethyst": color=#9a55e0, light_color=#ecc8ff, dark_color=#4d2694, size=8, tall=0.35
+look "Topaz": color=#f5a822, light_color=#fff0a8, dark_color=#b5541c, size=3, glow=0.5
+look "Ice shards": color=#a5dcf5, light_color=#ffffff, dark_color=#5fa0d8, tall=0.9, size=5, glow=0.1
+look "Dark crystal": color=#3a2f55, light_color=#c04fff, dark_color=#1a1530, glow=0.9, size=4, tall=0.5, sparkle=0.8
+look "Rainbow": color=#ff7ac0, light_color=#ffffff, dark_color=#5a6cf0, size=6, sparkle=1, rainbow=1
+
+k = size
+down = max(1, round(k * mix(1, 0.34, tall)))
+a, b = warp("w", 3, 0.10 / k, 1)
+c = cells("cr", k, down, jitter = mix(0.85, 0.75, tall), u = a, v = b)
+// Every crystal is cut like a gem: planes that lean in different directions, the lowest counts.
+shape = 9
+flat = 0
+sx = 0
+sy = 0
+flat_id = 0
+turn = per(c.id, "turn", 0, TAU)
+for q in 0..5 {
+  ang = turn + q * TAU / 5 + per(c.id, "a" + q, -0.35, 0.35)
+  lean = per(c.id, "l" + q, 0.55, 1.0)
+  x = cos(ang)
+  y = sin(ang)
+  plane = per(c.id, "o" + q, 0.26, 0.42) - lean * (c.x * x + c.y * y)
+  here = plane < shape
+  flat_id = here ? q + 1 : flat_id
+  sx = here ? x * lean : sx
+  sy = here ? y * lean : sy
+  shape = min(shape, plane)
+}
+table_ = per(c.id, "table", 0.20, 0.30)
+top_ = table_ < shape
+flat_id = top_ ? 0 : flat_id
+sx = top_ ? 0 : sx
+sy = top_ ? 0 : sy
+form = min(shape, table_)
+e = c.edge
+gap = smooth(0.030, 0.012, e)
+h = (0.55 * (form + 0.35) * smooth(0.0, 0.05, e) + 0.12 * per(c.id, "z", -0.5, 0.5)) / max(k, 1) * 0.8
+
+// Flat shades by the direction a face looks.
+lit = -(sx * 0.62 + sy * 0.78) + per(flat_id + 6 * c.id, "fl", -0.22, 0.22) + (top_ ? 0.18 : 0)
+col = mix(dark_color, color, smooth(-0.75, 0.05, lit))
+col = mix(col, light_color, 0.72 * smooth(0.12, 0.85, lit))
+if rainbow { col = hue(col, rainbow * (150 * noise("rainbow", 2, octaves = 1) + per(c.id, "hu", -50, 50))) }
+// A second set of faint planes, as if you looked through to the back.
+c2 = cells("back", k * 2, max(1, down * 2), jitter = 1, u = a, v = b)
+col = col * (1 + 0.16 * per(c2.id, "bk", -1, 1))
+// Edges between the faces catch the light.
+w = 0.028
+near_ = 0
+second = 9
+for q in 0..5 {
+  ang = turn + q * TAU / 5 + per(c.id, "a" + q, -0.35, 0.35)
+  plane = per(c.id, "o" + q, 0.26, 0.42) - per(c.id, "l" + q, 0.55, 1.0) * (c.x * cos(ang) + c.y * sin(ang))
+  other = flat_id != q + 1
+  second = min(second, other ? plane : 9)
+}
+second = min(second, top_ ? 9 : table_)
+line_ = smooth(w, w * 0.4, second - form) * (1 - gap)
+col = mix(col, light_color, 0.80 * line_ * smooth(-0.9, 0.2, lit))
+col = mix(col, dark_color * 0.55, gap)
+if sparkle {
+  s = cells("spark", 7, jitter = 0.8)
+  is_ = per(s.id, "s") < 0.55 * sparkle
+  r = per(s.id, "sr", 0.16, 0.40)
+  star = (abs(s.x) / r) ^ 0.55 + (abs(s.y) / r) ^ 0.55
+  st = smooth(1.0, 0.86, star) * is_
+  col = mix(col, #ffffff, st)
+} else { st = 0 }
+out color = col
+out rough = 0.18 + 0.10 * per(flat_id + 6 * c.id, "r") + 0.4 * gap
+out height = h
+inner = smooth(0.30, 0.0, e) * (1 - gap)
+out glow = (mix(color, light_color, 0.35) * (0.35 + 0.65 * smooth(0.0, 0.9, lit)) * (1 - gap) * 0.55 + light_color * 0.6 * line_) * glow + #ffffff * st * 0.5 * sparkle

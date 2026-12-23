@@ -1,0 +1,129 @@
+about "A wall of grown crystals: points, broken blocks, cubes or thin needles, with light inside if you like."
+group "Rock"
+color color = #6c37b4 "Crystal colour."
+color tip_color = #cdb4ea "Colour of the tips and thin edges."
+choice form = points | blocks | cubes | needles "Shape of the crystals."
+count size = 5 in 2..12 "Large crystals across the tile."
+dial clear = 0.65 "0 = milky, 1 = clear as glass."
+dial rock = 0.12 "Bare rock between the crystals."
+dial metal = 0 "1 = shiny metal, as in fool's gold."
+dial glow = 0 "Light from inside."
+look "Emerald": form=blocks, color=#1f8a55, tip_color=#8fe0b0, size=4, rock=0.1, clear=0.8
+look "Clear quartz": color=#b9c0c6, tip_color=#f2f5f7, clear=0.9, size=4, rock=0.35
+look "Fool's gold": form=cubes, color=#c7a55a, tip_color=#ecd48f, metal=1, size=5, rock=0.25
+look "Blue power crystal": color=#1f6fd0, tip_color=#a6f0ff, glow=0.85, size=3, rock=0.3
+look "Ruby needles": form=needles, color=#c4163a, tip_color=#ff9a9a, size=4, rock=0.1, clear=0.85
+look "Rock salt": form=cubes, color=#ecc6b8, tip_color=#fff6f1, clear=0.3, size=7, rock=0
+look "Glowing shards": form=needles, color=#2fae6a, tip_color=#d9ff9a, glow=0.7, size=4, rock=0.4
+
+fine = noise("fine", 40, octaves = 6, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+swell = noise("swell", 3, octaves = 4)
+cloud = noise("cloud", 9, octaves = 6, gain = 0.6)
+
+// Dark matrix rock.
+rc = cells("rc", size * 4, jitter = 1)
+rh = 0.08 * (per(rc.id, "z", -0.5, 0.5) + 0.9 * (per(rc.id, "x", -1, 1) * rc.x + per(rc.id, "y", -1, 1) * rc.y)) / size
+h = 0.02 * swell / size + rh + 0.0020 * fine + 0.0005 * grit
+col = tint(#5c544e, 0.85 + 0.22 * fine + 0.18 * grit + 0.22 * per(rc.id, "v", -1, 1))
+rough = 0.86 + 0.06 * grit
+gem = 0 * u
+shine = 0 * u
+where = noise("where", 3, octaves = 3)
+// Crystals grow in bunches: upright in the middle, leaning outward around it.
+bunch = cells("bunch", max(2, round(size * 0.6)), jitter = 0.9)
+outward = cos(atan2(bunch.y, bunch.x))
+outward2 = sin(atan2(bunch.y, bunch.x))
+lean_ = clamp(bunch.near * 1.7)
+
+layers = form == "blocks" ? 3 : 6
+for j in 0..layers {
+  tag = "layer" + j
+  s = j / (layers - 1)
+  n = form == "blocks" ? round(size * (j == 0 ? 3.2 : j == 1 ? 1.8 : 1)) : round(size * mix(form == "needles" ? 3.4 : 3, 1, s ^ 0.8))
+  a, b = warp(tag + "w", n, 0.05 / n, 1)
+  c = cells(tag, n, jitter = 1, u = a, v = b)
+  zone = at(where, a - c.x / n, b - c.y / n)
+  is = per(c.id, tag + "is") + 0.5 * zone > 1.15 * rock - 0.35 * (1 - s) * (1 - rock) - 0.25
+  cu = a - c.x / n
+  cv = b - c.y / n
+  way = atan2(-at(outward, cu, cv), at(outward2, cu, cv))
+  far = at(lean_, cu, cv)
+  turn = form == "points" || form == "needles" ? way + PI + per(c.id, tag + "turn", -0.7, 0.7) : per(c.id, tag + "turn", 0, TAU)
+  x = c.x * cos(turn) + c.y * sin(turn)
+  y = c.y * cos(turn) - c.x * sin(turn)
+  if form == "points" || form == "needles" {
+    thin = form == "needles" ? 0.42 : 1
+    w = per(c.id, tag + "w", 0.15, 0.27) * thin
+    long = per(c.id, tag + "l", 0.42, 0.62) * (0.5 + 0.6 * far)
+    skew = per(c.id, tag + "sk", -0.35, 0.35) * w
+    s1 = (w - x) * 1.75
+    s2 = (w + x) * 1.75
+    flat = w * 0.95 + 0.25 * per(c.id, tag + "fl", -1, 1) * x
+    t1 = (long - y) * 0.95 - (x - skew) * 0.75
+    t2 = (long - y) * 0.95 + (x - skew) * 0.75
+    body = min(s1, s2, flat, t1, t2)
+    face_ = s1 <= body ? 1 : s2 <= body ? 2 : t1 <= body ? 3 : t2 <= body ? 4 : 0
+    in_ = min(body, (long + y) * 2)
+    grow = (y + long) / (2 * long)                        // 0 at the foot, 1 at the tip
+    top = (0.05 + 0.20 * s + 0.55 * per(c.id, tag + "up", 0.25, 1) * grow * long + body * 0.62) / n
+  }
+  if form == "cubes" {
+    // Seen onto a corner or an edge: a square with its own tilt.
+    r = per(c.id, tag + "r", 0.26, 0.42)
+    r2 = r * per(c.id, tag + "r2", 0.75, 1)
+    in_ = min(r - abs(x), r2 - abs(y))
+    lean = per(c.id, tag + "lx", -0.8, 0.8) * x + per(c.id, tag + "ly", -0.8, 0.8) * y
+    body = min(in_ * 5, 0.42 + lean)
+    face_ = body < 0.42 + lean ? (r - abs(x) < r2 - abs(y) ? (x > 0 ? 1 : 2) : (y > 0 ? 3 : 4)) : 0
+    grow = clamp(0.5 + lean)
+    step_ = floor(min(r - abs(x), r2 - abs(y)) * 16) * 0.010 * (per(c.id, tag + "st") < 0.4)
+    top = (0.04 + 0.22 * s + 0.25 * per(c.id, tag + "up") + 0.62 * body + step_) / n
+  }
+  if form == "blocks" {
+    // Big broken faces: each block is cut by a few planes.
+    e = c.edge - 0.02
+    p1 = 0.32 + 0.9 * (per(c.id, tag + "ax", -1, 1) * x + per(c.id, tag + "ay", -0.3, 1) * y)
+    p2 = 0.30 + 1.1 * (per(c.id, tag + "bx", -1, 0.3) * x + per(c.id, tag + "by", -1, 0.2) * y)
+    p3 = 0.34 + 1.2 * (per(c.id, tag + "cx", 0, 1) * x + per(c.id, tag + "cy", -1, 1) * y)
+    body = min(p1, p2, p3, e * 3.2)
+    face_ = p1 <= body ? 0 : p2 <= body ? 1 : p3 <= body ? 2 : 3
+    in_ = min(e, body + 0.1)
+    grow = clamp(0.2 + 1.6 * body)
+    top = (0.02 + 0.10 * s + 0.12 * per(c.id, tag + "up") + 0.75 * body) / n
+  }
+  here = smooth(0, 0.010 / n, top - h) * smooth(0, 0.012, in_) * is
+  shade = per(c.id * 8 + face_, tag + "sh")
+  // Growth lines across the faces, clouds at the foot, colour deep inside.
+  lines_ = smooth(0.5, 0.9, noise(tag + "ln", 6, 90, 2, 0.5, a + 0.35 * x / n, b))
+  g = cells(tag + "in", n * 3, jitter = 1, u = a + 0.05 * shade, v = b + 0.03 * shade)
+  inner = per(g.id, tag + "iv") ^ 2 * smooth(0.0, 0.12, g.edge)
+  milk = clamp((1 - clear) * (0.60 + 0.6 * cloud) + smooth(0.45, 0.0, grow) * (0.45 - 0.40 * clear))
+  veil = ridges(tag + "vl", n * 2, octaves = 2, sharp = 9, u = a + 0.1 * shade, v = b)
+  tone = color * (mix(0.10, 0.95, shade ^ 1.5) + 0.18 * cloud) * (1 - 0.45 * clear * (1 - inner)) + 0.55 * color * inner * clear
+  tone = mix(tone, tip_color, clamp(0.55 * smooth(0.72, 1.15, grow + 0.55 * (shade - 0.5))))
+  tone = mix(tone, mix(color, #e9e6e4, 0.55) * (0.6 + 0.5 * shade), 0.75 * milk)
+  tone = mix(tone, tip_color, 0.40 * veil * clear)
+  tone = tint(tone, per(c.id, tag + "v", 0.78, 1.15) * (1 + 0.05 * fine), per(c.id, tag + "wa", -0.05, 0.05))
+  rim = smooth(0.030, 0.0, in_) * (form == "blocks" ? 0.4 : 1)
+  tone = mix(tone, tip_color, 0.45 * rim)
+  col = mix(col * (1 - 0.45 * is * smooth(-0.10, 0, in_) * (1 - here)), tone, here)
+  rough = mix(rough, 0.07 + 0.10 * per(c.id * 8 + face_, tag + "ro") ^ 2 + 0.22 * milk * (1 - clear) + 0.10 * lines_ + 0.03 * fine, here)
+  gem = mix(gem, 1, here)
+  shine = mix(shine * (1 - here), (0.18 + 0.75 * smooth(0.25, 1, grow) + 0.30 * veil) * (0.55 + 0.6 * shade), here)
+  h = mix(h, max(h, top + 0.0035 * lines_ / n), here)
+}
+h *= 0.6 * min(1, (size / 6) ^ 0.6)
+edge = clamp(worn(h, 0.12 / size * 0.5))
+col = mix(col, tip_color, 0.35 * edge * gem)
+deep = smooth(-0.10 / size, 0.02 / size, h - blur(h, 0.12 / size))
+col = col * (0.42 + 0.62 * deep)
+if glow {
+  heart = gem * clamp(shine) * (0.65 + 0.35 * swell)
+  halo = blur(heart, 0.02) * (1 - gem)
+  out glow = (mix(color, tip_color, smooth(0.35, 1, shine)) * heart * (0.45 + 0.55 * deep) + color * 0.5 * halo) * glow
+}
+out color = col
+out rough = rough
+out metal = metal * gem
+out height = h

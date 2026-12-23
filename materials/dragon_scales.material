@@ -1,0 +1,58 @@
+about "Scaly skin for dragons, snakes, fish and armour."
+group "Creature"
+color color = #3f6b45 "Scale colour."
+color edge_color = #a9a05a "Colour at the rim of each scale."
+count across = 12 in 4..40 "Scales across the tile."
+dial pointed = 0.5 "0 = round fish scales, 1 = pointed dragon scales."
+dial keel = 0.5 "Height of the ridge along each scale."
+dial variation = 0.5 "Colour difference between the scales."
+dial shine = 0.55 "0 = dull, 1 = wet or polished."
+dial metallic = 0 "1 turns it into scale armour."
+look "Red dragon": color=#7c2018, edge_color=#d08a3a, pointed=0.9, keel=0.9
+look "Fish": color=#6f8fa3, edge_color=#d5dde0, pointed=0, keel=0, shine=1, across=18, metallic=0.4
+look "Black snake": color=#25262a, edge_color=#5b5f66, across=20, pointed=0.4, keel=0.3, shine=0.8
+look "Scale armour": color=#a8a49c, edge_color=#d6d2c8, pointed=0.3, keel=0.2, metallic=1, across=10, variation=0.25
+look "Ice dragon": color=#6fa9c4, edge_color=#eaf5fa, pointed=1, keel=0.8, shine=0.9
+
+rows = round(across * 0.8) * 2
+a, b = warp("w", 6, 0.010, 3)
+// Three layers of rows are enough: a scale reaches over the two rows below it.
+fn scale(j) {
+  s = a * across + (j % 2) * 0.5
+  i = floor(s)
+  x = (s - i - 0.5) * 2
+  y = (b * rows - j) / 2.35
+  tip = 1 - mix(1 - sqrt(clamp(1 - x * x)), abs(x) ^ 1.25, pointed) * 0.62
+  return x, y, (j % rows) * across + i % across, tip - y
+}
+j0 = floor(b * rows)
+x, y, id, inside = scale(j0 - 2)
+x1, y1, id1, in1 = scale(j0 - 1)
+x2, y2, id2, in2 = scale(j0)
+first = inside > 0
+second = in1 > 0
+x = first ? x : second ? x1 : x2
+y = first ? y : second ? y1 : y2
+id = first ? id : second ? id1 : id2
+inside = first ? inside : second ? in1 : in2
+
+unit_ = 1 / across
+fine = noise("fine", 50, octaves = 5, gain = 0.62)
+grit = noise("grit", 150, octaves = 3, gain = 0.8)
+rim = smooth(0, 0.10, inside)
+dome = 1 - 0.5 * x * x
+ridge = exp(-(x / 0.13) ^ 2) * smooth(0.0, 0.35, y) * smooth(0, 0.25, inside)
+lines = 0.5 + 0.5 * sin(TAU * (inside * 9 + 0.25 * fine))
+h = unit_ * (0.10 + 0.20 * y + 0.06 * dome * rim + 0.055 * rim + 0.10 * keel * ridge + per(id, "z", 0, 0.03)) + 0.0003 * fine
+h += unit_ * 0.004 * lines * rim * (1 - 0.6 * shine)
+
+value = 1 + variation * per(id, "v", -0.40, 0.35) + 0.10 * fine + 0.10 * noise("broad", 3, octaves = 4)
+col = tint(color, clamp(value, 0.15, 2), variation * per(id, "w", -0.09, 0.09))
+col = mix(col, edge_color * (0.9 + 0.2 * fine), clamp(0.85 * (1 - rim) + 0.35 * ridge * keel))
+col = mix(col, col * (0.85 + 0.25 * lines), 0.4)
+col = col * (0.32 + 0.68 * smooth(0.05, 0.62, y))
+rough = mix(0.72, 0.20, shine) + 0.06 * fine + 0.05 * per(id, "r") + 0.12 * (1 - rim)
+out color = col
+out rough = rough + 0.25 * smooth(0.45, 0.1, y)
+out metal = metallic * smooth(0.1, 0.4, y)
+out height = h

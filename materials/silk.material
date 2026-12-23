@@ -1,0 +1,139 @@
+about "Silk and satin: flowing folds with a deep sheen, plain or woven with ornaments and stars."
+group "Cloth and paper"
+color color = #8e2f3f "The cloth."
+color sheen = #f0a59a "Light that glides over the folds."
+choice pattern = plain | damask | stars | blossoms "What is woven or embroidered into it."
+color thread = #d9b45c "Colour of the ornaments."
+count size = 4 in 2..10 step 2 "Ornaments or stripes across the tile."
+dial folds = 0.55 "How strongly it is draped."
+dial crumpled = 0.15 "Sharp small creases."
+dial gold = 0 "Ornaments of metal thread; in plain cloth fine metal stripes."
+look "Night silk": pattern=stars, color=#141a3a, sheen=#5a6fd0, thread=#dfe3f2, gold=0.8, size=6, folds=0.5
+look "Gold embroidery": pattern=damask, color=#7a1420, sheen=#d0524a, thread=#e8b64c, gold=1, folds=0.2, crumpled=0
+look "Damask curtain": pattern=damask, color=#2f5a4a, sheen=#8fc4a4, thread=#5f9478, size=6, folds=0.35, crumpled=0.05
+look "Wedding dress": color=#dcd5c8, sheen=#ffffff, folds=1, crumpled=0
+look "Slept-in sheets": color=#8f9aa8, sheen=#dfe6ee, folds=0.35, crumpled=1
+look "Cherry blossom kimono": pattern=blossoms, color=#2c5f73, sheen=#8fd0d8, thread=#efb6c4, size=4, folds=0.15, crumpled=0
+
+// Folds: long soft waves along bent lines, which grow and fade.
+a, b = warp("drape", 2, 0.13, 2)
+a, b = warp("drape2", 4, 0.022, 2, a, b)
+long1 = noise("long1", 5, 1, 1, 0.4, a + b, b)
+long2 = noise("long2", 8, 2, 1, 0.4, a + b, b)
+long3 = noise("long3", 3, 2, 1, 0.4, a - b, b)
+soft = 1.05 * long1 + 0.42 * long2 * smooth(-0.6, 0.6, long3) + 0.7 * long3
+soft = soft + 0.18 * sqrt(1.02 - clamp(abs(soft)) ^ 2)
+// Crumples: creases where cloth was pressed flat, sharp on one side.
+ca, cb = warp("cw", 5, 0.035, 3)
+fn crease(tag, n) {
+  c = cells(tag, n, jitter = 1, u = ca, v = cb)
+  return per(c.id, tag, -1, 1) * smooth(0, 0.5, c.edge) * 0.5 / n
+}
+lines_ = abs(noise("l1", 4, octaves = 2, gain = 0.4, u = ca, v = cb)) / 4 + 0.7 * abs(noise("l2", 8, octaves = 2, gain = 0.4, u = ca, v = cb)) / 8
+facets = blur(crease("c1", 5) + crease("c2", 11) - 0.55 * lines_, 0.0028)
+rumple = noise("rumple", 9, octaves = 4, gain = 0.5, u = ca, v = cb)
+h = 0.050 * folds * soft + crumpled * (0.24 * facets + 0.003 * rumple) + 0.0010 * rumple
+
+// Ornaments. Plain cloth only gets fine stripes, and only of metal thread.
+mark = 0 * u
+if pattern == "plain" && gold > 0 {
+  stripe = abs((a * size * 4) % 1 - 0.5) / size / 4
+  thin = abs((a * size * 4 + 0.16) % 1 - 0.5) / size / 4
+  mark = gold * max(smooth(0.0030, 0.0018, stripe), 0.8 * smooth(0.0020, 0.0010, thin))
+}
+if pattern == "damask" {
+  // A lattice of pointed ovals; the figure inside is a noise mirrored left and right.
+  p = u * size
+  q = v * size / 2
+  odd = floor(p) % 2
+  y = (q + 0.5 * odd) % 1 - 0.5
+  x = p % 1 - 0.5
+  mx = abs(x)
+  // A flower in layers, like a pomegranate cut open: every layer is a ring of petals with an outline.
+  oy = y * 0.62 + 0.045
+  ang = atan2(mx, -oy)                       // 0 straight up, PI straight down
+  r = hypot(mx, oy)
+  fn layer(size_, petals, w) {
+    edge = size_ * (1 - 0.34 * smooth(1.1, PI, ang)) * (0.80 + 0.22 * abs(cos(petals * ang)) ^ 0.7)
+    return smooth(0.008, -0.004, r - edge), smooth(w, w * 0.5, abs(r - edge + w))
+  }
+  l1, o1 = layer(0.300, per(1, "p1") < 0.5 ? 5 : 6, 0.011)
+  l2, o2 = layer(0.215, per(1, "p2") < 0.5 ? 4 : 5, 0.009)
+  l3, o3 = layer(0.125, 3, 0.008)
+  seeds = smooth(0.016, 0.009, hypot((mx * 22) % 1 - 0.5, (oy * 22 + 0.5 * (floor(mx * 22) % 2)) % 1 - 0.5) / 22)
+  rays = smooth(0.15, 0.45, abs(sin(12 * ang)))
+  mark = max(l1 * (1 - l2) * rays * (1 - o1), o1)
+  mark = mix(mark, max(o2, 0), l2)
+  mark = mix(mark, max(o3, seeds), l3)
+  // Curved leaves at the foot of the flower.
+  lx = mx - 0.17
+  ly = y - 0.33 + 0.9 * (mx - 0.17) ^ 2
+  leaf = smooth(0.006, -0.004, hypot(lx, ly * 1.9 + 0.35 * lx) - 0.115 + 0.35 * abs(ly * 1.9 + 0.35 * lx)) 
+  rib = smooth(0.006, 0.011, abs(ly * 1.9 + 0.35 * lx - 0.15 * lx * sin(60 * lx)))
+  mark = max(mark, leaf * rib * (1 - l1))
+  // Two twisted stems wind between the flowers and meet above and below them.
+  way_ = 0.25 + 0.25 * cos(TAU * y)
+  off = mx - way_
+  tight = hypot(1, 1.57 * sin(TAU * y) * 0.5)
+  stem = smooth(0.036, 0.026, abs(off) / tight) * smooth(0.006, 0.012, abs(off / tight - 0.013 * sin(TAU * 7 * y)))
+  mark = max(mark, stem * (1 - l1))
+}
+if pattern == "stars" {
+  t = cells("stars", size * 2, jitter = 0.75)
+  big = per(t.id, "big") < 0.32
+  r = big ? 0.24 : per(t.id, "small", 0.06, 0.12)
+  turn = per(t.id, "turn", 0, TAU)
+  ang = atan2(t.y, t.x) + turn
+  points = big ? 0.42 + 0.58 * abs(cos(2 * ang)) ^ 6 + 0.16 * abs(sin(2 * ang)) ^ 14 : 1
+  star = smooth(0.012 * size, -0.004 * size, t.near - r * points) 
+  moon = big && per(t.id, "moon") < 0.28
+  crescent = smooth(0.16, 0.145, t.near) * smooth(0.125, 0.14, hypot(t.x - 0.065, t.y + 0.035))
+  mark = moon ? crescent : star
+  dust = cells("dust", size * 9, jitter = 1)
+  mark = max(mark, 0.8 * smooth(0.13, 0.07, dust.near) * (per(dust.id, "on") < 0.10))
+}
+if pattern == "blossoms" {
+  // Bent twigs with five-petalled blossoms.
+  ta, tb = warp("twig", 3, 0.07, 3)
+  line_ = noise("twigs", size, octaves = 1, u = ta, v = tb)
+  g = slope(line_)
+  twig = smooth(0.0032, 0.0018, abs(line_) / (hypot(g.x, g.y) + 0.5)) * smooth(-0.15, 0.05, noise("part", size, octaves = 2))
+  mark = 0.75 * twig
+  for n in 0..2 {
+    t = cells("bloom" + n, size * (n + 1), jitter = 0.8)
+    turn = per(t.id, "turn" + n, 0, TAU)
+    ang = atan2(t.y, t.x) + turn
+    r = per(t.id, "r" + n, 0.24, 0.40)
+    petal = r * (0.62 + 0.38 * abs(cos(2.5 * ang)) ^ 0.6 - 0.10 * abs(cos(2.5 * ang)) ^ 30)
+    here = per(t.id, "is" + n) < 0.55
+    whole = smooth(0.02, -0.02, t.near - petal) * here
+    split = smooth(0.02, 0.055, abs(sin(2.5 * ang)) * t.near) 
+    eye = smooth(0.055, 0.035, t.near)
+    ray = smooth(0.35, 0.6, abs(cos(12.5 * ang))) * smooth(0.13, 0.10, t.near) * smooth(0.045, 0.06, t.near)
+    bloom = whole * max(split * smooth(0.075, 0.10, t.near), eye, ray)
+    mark = mark * (1 - whole) + bloom
+  }
+}
+mark = clamp(mark)
+
+// The sheen follows the direction of the folds: it changes with the slope, like two colours of thread.
+s = slope(blur(h, 0.004))
+way = clamp(0.5 + 1.1 * (0.8 * s.x - 0.6 * s.y))
+glide = smooth(0.35, 1, way) ^ 1.5
+shade = smooth(0.45, 0.0, way)
+grit = noise("grit", 180, octaves = 2, gain = 0.8)
+threads = noise("fill", 12, 200, 3, 0.6)
+col = tint(color, 0.94 + 0.10 * noise("soft", 3, octaves = 4))
+col = mix(col, sheen * 0.85 + color * 0.15, 0.42 * glide)
+col = mix(col, color * 0.5, 0.55 * shade)
+col = col * (1 + 0.05 * threads + 0.02 * grit)
+rough = 0.36 + 0.07 * threads - 0.05 * glide + 0.05 * crumpled
+// Embroidery: threads that lie on top, slanted by turns.
+stitch = 0.5 + 0.5 * sin(TAU * (90 * u + 60 * v))
+raised = blur(mark, 0.002)
+bright = mix(thread * (0.72 + 0.28 * stitch), thread * (0.80 + 0.30 * stitch) * (0.9 + 0.35 * glide - 0.25 * shade), gold)
+col = mix(col, bright, 0.94 * mark)
+out color = col
+out rough = mix(rough, mix(0.42, 0.28, gold) + 0.10 * stitch, mark)
+out metal = 0.95 * gold * mark
+out height = h + raised * (0.0012 + 0.0016 * gold) + 0.0004 * stitch * mark + 0.00006 * threads

@@ -1,0 +1,146 @@
+about "Real pine forest floor: a thick bed of needles with cones, twigs, flakes of bark and moss."
+group "Ground"
+color color = #86603d "Dry needles on top."
+color old_color = #51392a "Old needles below."
+dial needles = 0.85 "How thick the needles lie."
+dial cones = 0.35 "Pine cones."
+dial twigs = 0.45 "Twigs and small branches."
+dial flakes = 0.4 "Flakes of bark."
+dial moss = 0.1 "Moss that grows through."
+dial green = 0.06 "Share of fresh green needles."
+dial wet = 0.1 "Wet after rain."
+dial snow = 0 "Dusting of snow."
+look "Mossy": moss=0.6, needles=0.7, twigs=0.5
+look "Many cones": cones=1, twigs=0.6
+look "After rain": wet=0.9, color=#755134
+look "First snow": snow=0.5, green=0.2
+look "Thin cover": needles=0.3, flakes=0.7, twigs=0.6
+look "Spruce forest": color=#7a553a, old_color=#46332a, cones=0.1, green=0.12, moss=0.3
+look "After a storm": green=0.5, twigs=1, cones=0.6, flakes=0.7
+
+broad = noise("broad", 3, octaves = 4)
+soil = noise("soil", 16, octaves = 7, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+c1 = pebbles("crumb", 50, 0.7, 0.42, 0.007 * broad + 0.004 * soil)
+h = max(c1.x, 0.007 * broad + 0.004 * soil) + 0.0006 * grit
+col = tint(#3a2d25, clamp(0.95 + 0.45 * soil + 0.30 * grit, 0.3, 1.8), 0.04 * broad)
+rough = 0.95
+if moss {
+  tuft = noise("tuft", 100, octaves = 4, gain = 0.75)
+  m = cover(noise("moss", 5, octaves = 7, gain = 0.6) + 0.3 * broad, 0.85 * moss, 0.10)
+  h += m * (0.007 + 0.004 * tuft)
+  col = mix(col, ramp(0.5 + 0.7 * tuft + 0.2 * broad, 0, #1f270d, 0.5, #4a5a24, 1, #8a9348), m)
+}
+else { m = 0 * u }
+thin_ = noise("thin", 4, octaves = 5, gain = 0.6)
+if flakes {
+  scatter litter (22, each = 2) {
+    keep = rnd() < 0.7 * flakes
+    shape = "disc"
+    angle = rnd(0, TAU)
+    length = rnd(0.005, 0.020)
+    width = length * rnd(0.3, 0.55)
+    rise = gauss(0.15)
+    droop = gauss(0.2)
+    z = at(h) + rnd(0.002, 0.007)
+    color = tint(#6a5142, rnd(0.55, 1.3), gauss(0.03))
+    rough = 0.9
+  }
+}
+// Needles fall in pairs and lie across each other in many layers.
+for k in 0..3 {
+  scatter litter (k == 0 ? 74 : 66, each = 3) {
+    keep = rnd() < needles * (1 - 0.55 * at(m)) * clamp(0.85 + 0.5 * at(thin_), 0.1, 1) * (k == 2 ? 0.75 : 1)
+    shape = "stick"
+    angle = same(0, TAU) + gauss(k == 2 ? 0.18 : 0.5)
+    length = rnd(0.018, 0.034)
+    width = rnd(0.00038, 0.00062)
+    bend = gauss(0.16)
+    rise = gauss(0.03 + 0.03 * k)
+    crease = 0.9
+    z = at(h) + 0.001 + 0.0026 * k + rnd(0, 0.0028)
+    fresh_ = same() < green * (0.3 + 0.7 * (k == 2))
+    tone = fresh_ ? #5d6d33 : k == 0 ? old_color : k == 1 ? mix(old_color, color, rnd(0.2, 1)) : color
+    color = tint(tone, rnd(0.62, 1.38), gauss(0.035))
+    tip = rnd(0, 0.2)
+    tip_color = old_color * 0.7
+    rough = rnd(0.62, 0.82)
+  }
+}
+if twigs {
+  scatter litter (11, each = 2) {
+    keep = rnd() < 0.75 * twigs
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.03, 0.17) * (i == 0 ? 1 : 0.55)
+    width = rnd(0.0009, 0.0028)
+    bend = gauss(0.18)
+    crease = 1
+    z = at(h) + rnd(0.004, 0.011)
+    color = tint(#5b4a3d, rnd(0.65, 1.35), gauss(0.03))
+    rough = 0.88
+  }
+}
+p = draw(litter)
+top = mix(h, max(h, p.height), p.cover)
+deep = clamp((blur(top, 0.007) - top) / 0.005)
+wide = clamp((blur(top, 0.03) - top) / 0.012)
+col = mix(col, p.color, p.cover)
+rough = mix(rough, p.rough, p.cover)
+col = col * (1 - 0.34 * deep) * (1 - 0.18 * wide)
+nor = mix(normals(h), p.normal, p.cover)
+if cones {
+  bed = blur(top, 0.012)
+  for k in 0..2 {
+    n = k == 0 ? 7 : 9
+    c = cells("cone" + k, n, jitter = 0.9)
+    on = per(c.id, "on") < 0.55 * cones
+    turn = per(c.id, "turn", 0, TAU)
+    size = per(c.id, "size", 0.22, 0.32)
+    x = (c.x * cos(turn) + c.y * sin(turn)) / size
+    y = (c.y * cos(turn) - c.x * sin(turn)) / size
+    half = 0.60 * (1 - 0.36 * x) * sqrt(clamp(1 - (0.98 * x) ^ 4))
+    q = y / max(half, 0.02)
+    round_ = sqrt(clamp(1 - q * q))
+    a = asin(clamp(q, -1, 1)) / PI
+    // Woody scales in crossing spirals, spread open.
+    f1 = frac(x * 4.4 + a * 3.5) - 0.5
+    f2 = frac(x * 4.4 - a * 3.5) - 0.5
+    e = 0.5 - max(abs(f1), abs(f2))
+    tipp = smooth(-0.35, 0.8, f1 + f2 + 0.25)
+    ragged = 0.10 * (tipp - 0.5) * smooth(0.3, 0.9, abs(q))
+    here = smooth(1.0, 0.93, abs(q) - ragged) * on * (abs(x) < 1)
+    grain = noise("grain", 150, octaves = 3, gain = 0.8)
+    body = (0.55 * half * round_ + 0.16 * tipp * smooth(0, 0.10, e) * (0.4 + round_)) * size / n
+    tone = tint(#6d503b, per(c.id, "v", 0.75, 1.15) * (0.22 + 0.95 * tipp) * smooth(0, 0.10, e) * (0.9 + 0.2 * grain), 0.02)
+    tone = mix(tone, #a08a70 * per(c.id, "v", 0.75, 1.15), 0.6 * smooth(0.62, 0.95, tipp) * smooth(0.02, 0.10, e))
+    near = smooth(0.45, 0, max(abs(y) - half, 0) + max(abs(x) - 0.95, 0)) * on * (1 - here)
+    // Some needles lie on top of the cone.
+    over = p.cover * (p.height > bed + 0.35 * body + 0.004) * here
+    here = here * (1 - over)
+    cone_h = bed + 0.35 * body * 0 + body - 0.002
+    col = mix(col * (1 - 0.45 * near), tone, here)
+    rough = mix(rough, 0.78, here)
+    top = mix(top, max(cone_h, bed - 0.002), here)
+    nor = mix(nor, normals(top), here)
+  }
+}
+if wet {
+  damp = cover(noise("damp", 4, octaves = 5) + 0.5 * wide, 0.35 + 0.65 * wet, 0.5) * wet
+  col = mix(col, saturate(col * 0.58, 1.12), damp)
+  rough = mix(rough, 0.36 + 0.12 * grit, 0.85 * damp)
+}
+if snow {
+  bed = blur(top, 0.008)
+  m = cover(0.7 * noise("snowwhere", 5, octaves = 8, gain = 0.66) + 45 * (top - bed) + 0.25 * broad, 0.92 * snow, 0.16)
+  white = #e1e7ee * (0.95 + 0.05 * noise("snowtone", 12, octaves = 5) + 0.04 * grit)
+  col = mix(col, white, 0.97 * m)
+  rough = mix(rough, 0.80 + 0.05 * grit, m)
+  core = smooth(0.35, 1.0, blur(m, 0.007))
+  top = mix(top, mix(top + 0.0012, blur(bed, 0.010) + 0.0085, core) + 0.0004 * grit, m)
+  nor = mix(nor, normals(top), m)
+}
+out color = col
+out rough = rough
+out height = top
+out normal = nor

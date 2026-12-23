@@ -1,0 +1,128 @@
+about "Real forest floor after autumn: curled oak, maple and beech leaves over rotting ones and dark humus."
+group "Ground"
+color color = #8d6b48 "Dry leaves on top."
+color old_color = #5a4633 "Rotting leaves below."
+color fresh_color = #b07a35 "Leaves that fell just now."
+choice trees = mixed | oak | maple | beech "Which trees stand around."
+dial leaves = 0.85 "How much of the ground they cover."
+dial fresh = 0.12 "Share of leaves that fell just now."
+dial twigs = 0.4 "Twigs."
+dial needles = 0.15 "Pine needles."
+dial moss = 0.1 "Moss that grows through."
+dial wet = 0.15 "Wet after rain."
+dial snow = 0 "Dusting of snow."
+look "Fresh autumn": fresh=0.75, leaves=0.95, fresh_color=#b8752c, trees=maple
+look "Beech forest": trees=beech, color=#94663f, old_color=#5e4430, leaves=1, twigs=0.25, needles=0
+look "Oak forest in winter": trees=oak, color=#7d6750, old_color=#4a3d31, wet=0.45, fresh=0
+look "After rain": wet=0.9, color=#7a5a3c
+look "Few leaves": leaves=0.16, twigs=0.6, needles=0.3
+look "First snow": snow=0.5, wet=0.3
+look "Mossy": moss=0.6, leaves=0.45, twigs=0.5
+
+broad = noise("broad", 3, octaves = 4)
+soil = noise("soil", 16, octaves = 7, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+c1 = pebbles("crumb", 46, 0.75, 0.42, 0.006 * broad + 0.004 * soil)
+h = max(c1.x, 0.006 * broad + 0.004 * soil) + 0.0006 * grit
+col = tint(#3b2f26, clamp(0.95 + 0.45 * soil + 0.30 * grit, 0.3, 1.8), 0.04 * broad)
+rough = 0.95
+if moss {
+  tuft = noise("tuft", 90, octaves = 4, gain = 0.75)
+  m = cover(noise("moss", 5, octaves = 7, gain = 0.6) + 0.3 * broad, 0.85 * moss, 0.10)
+  h += m * (0.006 + 0.004 * tuft)
+  col = mix(col, ramp(0.5 + 0.7 * tuft + 0.2 * broad, 0, #1f270d, 0.5, #4a5a24, 1, #8a9348), m)
+}
+pick = trees == "oak" ? 0 : trees == "maple" ? 1 : trees == "beech" ? 2 : 3
+// Crumbs of old leaves.
+scatter litter (80, each = 3) {
+  keep = rnd() < 0.35 + 0.6 * leaves
+  shape = "dry"
+  angle = rnd(0, TAU)
+  length = rnd(0.004, 0.013)
+  width = length * rnd(0.25, 0.6)
+  rise = gauss(0.15)
+  droop = gauss(0.4)
+  crease = 0.4
+  z = at(h) + rnd(0.0002, 0.002)
+  color = tint(old_color, rnd(0.55, 1.35), gauss(0.05))
+  rough = 0.9
+}
+// Leaves in three layers: flat and rotten, brown, dry and curled.
+for k in 0..3 {
+  for w in 0..3 {
+    scatter litter (k == 0 ? 30 : k == 1 ? 27 : 21, each = 2, tag = "layer" + k) {
+      kind_ = rnd()
+      keep = (rnd() < leaves * (k == 2 ? 0.80 : 1)) * (pick < 3 ? pick == w : w == 0 ? kind_ < 0.38 : w == 1 ? kind_ >= 0.38 && kind_ < 0.60 : kind_ >= 0.60)
+      shape = w == 0 ? "oak" : w == 1 ? "maple" : "dry"
+      angle = rnd(0, TAU)
+      length = w == 0 ? rnd(0.045, 0.072) : w == 1 ? rnd(0.050, 0.074) : rnd(0.030, 0.052)
+      width = length * (w == 0 ? rnd(0.24, 0.32) : w == 1 ? rnd(0.44, 0.52) : rnd(0.22, 0.32))
+      bend = gauss(0.10)
+      rise = k == 0 ? gauss(0.05) : gauss(0.05 + 0.09 * k)
+      droop = gauss(0.10 + 0.22 * k)
+      crease = k == 0 ? rnd(0.02, 0.12) : k == 1 ? rnd(0.10, 0.35) : rnd(0.2, 0.75)
+      z = at(h) + 0.0012 + 0.0032 * k + rnd(0, 0.0035)
+      new = rnd() < fresh * (0.4 + 0.3 * k)
+      tone = new ? fresh_color : k == 0 ? old_color * 0.8 : k == 1 ? mix(old_color, color, rnd(0.1, 0.8)) : color
+      color = tint(tone, rnd(0.70, 1.30), gauss(0.045))
+      tip = rnd() < 0.35 ? rnd(0.05, 0.35) : 0
+      tip_color = tone * 0.45
+      rough = rnd(0.60, 0.85)
+    }
+  }
+}
+if needles {
+  scatter litter (56, each = 2) {
+    keep = rnd() < needles
+    shape = "stick"
+    angle = same(0, TAU) + gauss(0.2)
+    length = rnd(0.018, 0.034)
+    width = rnd(0.0004, 0.0006)
+    bend = gauss(0.10)
+    crease = 0.8
+    z = at(h) + rnd(0.002, 0.012)
+    color = tint(#80562f, rnd(0.6, 1.3))
+    rough = 0.75
+  }
+}
+if twigs {
+  scatter litter (13, each = 2) {
+    keep = rnd() < 0.8 * twigs
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.03, 0.17) * (i == 0 ? 1 : 0.6)
+    width = rnd(0.0009, 0.0026)
+    bend = gauss(0.16)
+    crease = 1
+    z = at(h) + rnd(0.004, 0.012)
+    color = tint(#5b4a3b, rnd(0.65, 1.35), gauss(0.03))
+    rough = 0.88
+  }
+}
+p = draw(litter)
+top = mix(h, max(h, p.height), p.cover)
+deep = clamp((blur(top, 0.009) - top) / 0.006)
+wide = clamp((blur(top, 0.03) - top) / 0.012)
+col = mix(col, p.color, p.cover)
+rough = mix(rough, p.rough, p.cover)
+col = col * (1 - 0.30 * deep) * (1 - 0.18 * wide)
+if wet {
+  damp = cover(noise("damp", 4, octaves = 5) + 0.5 * wide, 0.35 + 0.65 * wet, 0.5) * wet
+  col = mix(col, saturate(col * 0.58, 1.12), damp)
+  rough = mix(rough, 0.34 + 0.12 * grit, 0.85 * damp)
+}
+nor = mix(normals(h), p.normal, p.cover)
+if snow {
+  bed = blur(top, 0.008)
+  m = cover(0.7 * noise("snowwhere", 5, octaves = 8, gain = 0.66) + 45 * (top - bed) + 0.25 * broad, 0.92 * snow, 0.16)
+  white = #e1e7ee * (0.95 + 0.05 * noise("snowtone", 12, octaves = 5) + 0.04 * grit)
+  col = mix(col, white, 0.97 * m)
+  rough = mix(rough, 0.80 + 0.05 * grit, m)
+  core = smooth(0.35, 1.0, blur(m, 0.007))
+  top = mix(top, mix(top + 0.0012, blur(bed, 0.010) + 0.0085, core) + 0.0004 * grit, m)
+  nor = mix(nor, normals(top), m)
+}
+out color = col
+out rough = rough
+out height = top
+out normal = nor

@@ -1,0 +1,136 @@
+about "Metal plates joined with rows of rivets: steam engines, ships, tanks and roofs."
+group "Metal"
+color color = #a9793f "Colour of the metal or its paint."
+color old_color = #3a2a1c "Colour of tarnish, rust or verdigris."
+choice joints = overlap | bands | flush "Plates lie on each other, are covered by riveted bands, or meet edge to edge."
+count plates = 3 in 1..8 "Rows of plates."
+count rivets = 8 in 4..16 step 2 "Rivets along one plate."
+dial old = 0.35 "How much tarnish, rust or verdigris."
+dial painted = 0 "0 = bare metal, 1 = painted."
+dial dents = 0.35 "Dents and scratches."
+look "Ship hull": color=#5f6f78, old_color=#7a4424, painted=1, joints=overlap, plates=3, rivets=12, old=0.6, dents=0.7
+look "Old copper roof": color=#b06a48, old_color=#6fae98, old=0.9, joints=bands, plates=2, rivets=6, dents=0.2
+look "Black boiler": color=#4a4a4c, old_color=#6a3f28, joints=bands, plates=3, rivets=12, old=0.25, dents=0.5
+look "Airplane skin": color=#c6cacd, old_color=#6d6a63, joints=flush, plates=4, rivets=12, old=0.12, dents=0.25
+look "Red steam engine": color=#8c2a20, old_color=#241d18, painted=1, joints=bands, plates=2, rivets=8, old=0.15, dents=0.1
+look "Rusted tank": color=#6b6a52, old_color=#7d4a28, painted=0.6, joints=overlap, plates=2, rivets=6, old=0.95, dents=1
+
+t = bricks(plates > 1 ? max(1, round(plates * 0.67)) : 1, plates * (plates % 2 == 1 ? 1 : 1), plates % 2 == 0 ? 0.5 : 0)
+S = 1 / max(plates, 2)
+fine = noise("fine", 56, octaves = 5, gain = 0.65)
+grit = noise("grit", 160, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 7, gain = 0.58)
+right_ = 0.5 * t.w - t.x
+left_ = 0.5 * t.w + t.x
+up_ = 0.5 * t.h + t.y
+down_ = 0.5 * t.h - t.y
+
+// One row of rivets along each joint, and one shared rivet in every corner.
+R = max(0.15 * t.w / rivets, 0.0052)
+in_ = 2.6 * R
+flush = joints == "flush"
+long_x = flush ? t.w - 2 * in_ : t.w
+long_y = flush ? t.h - 2 * in_ : t.h
+pitch_x = long_x / rivets
+n_y = 2 * max(1, round(long_y / pitch_x / 2))
+pitch_y = long_y / n_y
+start = joints == "bands" ? 0 : in_
+q1 = (left_ - start) / pitch_x + 0.5
+q2 = (up_ - start) / pitch_y + 0.5
+c1 = (frac(q1) - 0.5) * pitch_x
+c2 = (frac(q2) - 0.5) * pitch_y
+n1 = floor(q1) % rivets
+n2 = floor(q2) % n_y
+o1 = up_ - in_
+o2 = left_ - in_
+if flush {
+  o1 = min(up_, down_) - in_
+  o2 = min(left_, right_) - in_
+}
+if joints == "bands" {
+  o1 = min(up_, down_)
+  o2 = min(left_, right_)
+}
+r1 = hypot(c1, o1)
+r2 = hypot(c2, o2)
+near = min(r1, r2)
+rid = joints == "bands" ? 7 : (r1 < r2 ? n1 : 100 + n2) + 300 * t.id
+size = R * (1 + 0.06 * per(rid, "rs", -1, 1))
+missing = per(rid, "gone") < 0.05 * dents
+dome = sqrt(clamp(1 - (near / size) ^ 2)) * (1 - missing)
+rim = smooth(size * 1.55, size * 1.0, near) * (near > size * 0.98)
+empty = smooth(size * 0.62, size * 0.5, near) * missing
+
+// Plates bulge a little between the rivets.
+buckle = noise("buckle", plates * 3, octaves = 3)
+quilt = min(up_, down_, left_, right_)
+h = S * (0.010 * buckle * (0.3 + dents) + 0.016 * smooth(0, 0.3 * S, quilt)) + 0.00012 * fine
+// A band lies over two plates, so what differs from plate to plate must not show in it.
+own = joints == "bands" ? 1 - smooth(0, 0.0022, 2.6 * R - min(o1, o2)) : 1
+h += (per(t.id, "tx", -1, 1) * t.x + per(t.id, "ty", -1, 1) * t.y) * 0.010 * own
+d = quilt
+raised = 0
+if joints == "overlap" {
+  // Up and left the plate lies on its neighbour, so its edge stands out there.
+  h += 0.016 * S * smooth(0, 0.004, min(up_, left_) - 0.0012) + 0.012 * S * smooth(0.5 * S, 0, min(up_, left_))
+  d = min(up_, left_)
+}
+if joints == "bands" {
+  e = 2.6 * R - min(o1, o2)
+  raised = smooth(0, 0.0022, e)
+  h += raised * (0.024 * S + 0.0008 * buckle)
+  d = abs(e)
+}
+gap = joints == "bands" ? 0 : smooth(0.0020, 0.0008, d)
+h -= joints == "flush" ? 0.0035 * gap : 0.002 * gap
+h += (joints == "flush" ? 0.22 : 0.85) * size * dome - 0.0010 * rim * S * 3 - 0.006 * empty
+if dents {
+  c = cells("dent", 5, jitter = 1)
+  hit = smooth(1, 0, c.near / per(c.id, "dr", 0.12, 0.42)) * (per(c.id, "is") < 0.65 * dents) * (1 - raised)
+  h -= 0.020 * S * hit ^ 1.5
+  scratch = max(strokes("s1", floor(90 * dents), 0.16, 0.0010, 0, PI, 0.05), 0.7 * strokes("s2", floor(260 * dents), 0.07, 0.0007, 0, PI))
+  h -= 0.0004 * scratch
+}
+
+edge = clamp(worn(h, 0.008))
+hollow = clamp(-worn(h, 0.012))
+metal_col = tint(color, 1 + per(t.id, "v", -0.12, 0.10) * own + 0.08 * cloud + 0.05 * fine + per(rid, "rv", -0.12, 0.12) * (dome > 0), 0.02 * cloud)
+brush = noise("brush", 4, 110, 3, 0.7)
+bare_rough = 0.30 + 0.07 * brush + 0.09 * cloud + per(t.id, "r", -0.05, 0.08) * own
+col = metal_col * (1 + 0.05 * brush)
+rough = bare_rough
+metal = 1
+if painted {
+  chip = cover(noise("chip", 7, octaves = 8, gain = 0.62) + 0.55 * edge + 0.35 * hollow, 0.34 * (0.25 + old) * (1.5 - painted) + 0.12 * dents, 0.015)
+  coat = (1 - chip) * min(1, painted * 3)
+  steel = #8b8782 * (0.9 + 0.2 * fine)
+  col = mix(steel, metal_col, coat)
+  rough = mix(0.42 + 0.1 * fine, 0.40 + 0.08 * cloud + 0.05 * grit, coat)
+  metal = 1 - coat
+  h += 0.0005 * coat
+}
+if dents {
+  col = mix(col, painted ? mix(col, #a5a19b, 0.6) : col * 1.25, 0.6 * scratch)
+  rough = mix(rough, 0.35, 0.5 * scratch)
+}
+if old {
+  field = noise("old", 5, octaves = 8, gain = 0.62) + 0.75 * hollow + 0.5 * rim + 0.35 * gap - 0.25 * edge
+  source = cover(field, 0.62 * old, painted ? 0.08 : 0.45)
+  runs = clamp(drip(source * smooth(0.1, 0.5, noise("lane", 40, 6, 3)), 0.12) * 1.6) * old
+  tone = 0.5 + 0.35 * noise("tone", 9, octaves = 6, gain = 0.62) + 0.18 * fine + 0.12 * grit
+  crust = ramp(tone, 0, old_color * 0.40, 0.45, old_color, 0.8, old_color * 1.4 + 0.02, 1, old_color * 1.8 + 0.05)
+  film = cover(noise("film", 3, octaves = 7, gain = 0.6) + 0.4 * hollow, 0.9 * old, 0.7)
+  col = mix(col, col * mix(rgb(1, 1, 1), old_color * 1.5 + 0.15, 0.75), 0.75 * film)
+  rough = mix(rough, 0.58, 0.6 * film)
+  col = mix(col, crust, 0.55 * runs * (1 - source))
+  col = mix(col, crust, source)
+  rough = mix(rough, 0.86 + 0.05 * grit, max(source, 0.6 * runs))
+  metal = metal * (1 - smooth(0.35, 0.65, source)) * (1 - 0.15 * runs)
+  h += source * (0.0006 * tone + 0.0004 * fine)
+}
+dark = max(gap, empty)
+col = col * (1 - 0.35 * hollow * (1 - dark)) * (1 - 0.88 * dark)
+out color = col
+out rough = mix(rough, 0.9, dark)
+out metal = clamp(metal * (1 - dark))
+out height = h

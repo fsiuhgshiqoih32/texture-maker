@@ -1,0 +1,118 @@
+about "A polished slice of agate: fine bands around hollow stones, often with crystals in the middle."
+group "Rock"
+color color = #b5653c "First band colour."
+color color2 = #ead9c4 "Second band colour."
+color color3 = #5f2f28 "Third band colour, for single dark bands."
+choice form = nodules | straight | eyes "How the bands run."
+count stones = 3 in 2..8 "Stones or waves across the tile."
+count bands = 14 in 4..32 "Bands in each stone."
+dial crystals = 0.6 "Sparkling crystals in the middle."
+dial polish = 0.9 "0 = sawn and dull, 1 = polished."
+look "Blue lace": color=#7f9fc6, color2=#e9eef4, color3=#5673a3, form=straight, bands=9, crystals=0, stones=3
+look "Malachite": color=#1f7a58, color2=#5fb88c, color3=#0f3f33, form=eyes, stones=4, bands=10, crystals=0
+look "Black onyx": color=#1b1a1c, color2=#e6e2da, color3=#4a4442, form=straight, bands=5, stones=2, crystals=0
+look "Purple geode": color=#8d6cae, color2=#e3dbe8, color3=#46305f, crystals=0.95, bands=8, stones=2
+look "Fire agate": color=#c9521f, color2=#f0b060, color3=#5b1c12, form=eyes, stones=6, bands=7, crystals=0
+look "Tiger eye": color=#a8692a, color2=#e0b060, color3=#3d2413, form=straight, bands=22, stones=4, crystals=0
+look "Sawn moss agate": color=#6f8a6a, color2=#dfe0d2, color3=#2f4a38, crystals=0.15, polish=0.1, stones=5, bands=6
+
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 5)
+k = stones
+a, b = warp("w1", k, 0.10 / k, 3)
+a, b = warp("w2", k * 5, 0.022 / k, 4, a, b)
+middle = 0 * u
+id = 0 * u
+if form == "nodules" {
+  // Bands follow the wall of the hollow, with all its corners.
+  c = cells("stone", k, jitter = 0.95, u = a, v = b)
+  id = c.id
+  // Close to the wall the bands keep its corners, further in they become round.
+  depth = c.edge * 2 + 0.05 * noise("bulge", k * 3, octaves = 3)
+  soft = blur(c.edge * 2, 0.045 / k)
+  depth = mix(depth, soft, smooth(0.1, 0.7, soft))
+  f = depth / 0.95 * bands * per(id, "scale", 0.75, 1.15)
+  middle = smooth(1.02 - 0.75 * crystals, 1.05 - 0.75 * crystals, depth + 0.02 * fine) * (crystals > 0) * (per(id, "hollow") < 0.35 + 0.8 * crystals)
+}
+if form == "eyes" {
+  c = cells("stone", k, jitter = 1, u = a, v = b)
+  c2 = cells("stone2", round(k * 1.7), jitter = 1, u = a, v = b)
+  id = c.id
+  // Rounded lobes that melt together.
+  one = c.near
+  two = c2.near * 0.62 + 0.10 + 0.4 * (per(c2.id, "on") < 0.4)
+  depth = soft_min(one, two, 0.05) + 0.03 * noise("bulge", k * 3, octaves = 3)
+  f = depth * bands * 1.6
+  middle = smooth(0.30 * crystals, 0.30 * crystals - 0.02, depth) * (crystals > 0)
+}
+if form == "straight" {
+  bend = noise("bend", 2, octaves = 3, gain = 0.35)
+  f = k * (b * bands) + bands * (0.28 * bend + 0.05 * noise("bend2", k * 3, 2, 3) + 0.035 * noise("shake", 14, 3, 3))
+  middle = cover(noise("pocket", 3, k, 3, 0.4, a, b), 0.35 * crystals, 0.02) * (crystals > 0)
+}
+// Every band has its own colour, width and clearness.
+total = form == "straight" ? k * bands : 4096
+i = floor(f)
+t = f - i
+i = i % total
+shift = per(i + id * 41 * (form != "straight"), "shift", 0.15, 0.85)
+second = smooth(shift - 0.03 - 1.5 * pixel * bands * k, shift + 0.03 + 1.5 * pixel * bands * k, t)
+key = i * 2 + second + id * 97 * (form != "straight")
+key = floor(key + 0.5)
+soft_ = max(0.02, 1.5 * pixel * bands * k)
+fn tone_of(n) {
+  r = per(n, "pick")
+  base = r < 0.42 ? color : r < 0.78 ? color2 : r < 0.90 ? color3 : mix(color, color2, 0.5)
+  return tint(base, per(n, "v", 0.80, 1.18), per(n, "w", -0.04, 0.04))
+}
+here = i * 2 + id * 97 * (form != "straight")
+next_ = form == "straight" ? (i * 2 + 2) % (total * 2) : here + 2
+col = mix(tone_of(here), tone_of(here + 1), smooth(shift - soft_, shift + soft_, t))
+col = mix(col, tone_of(next_), smooth(1 - soft_ * 2, 1, t))
+// Hair-fine lines inside the bands, and milky clouds.
+line_ = 0.5 + 0.5 * sin(TAU * f * 4 + 2 * cloud)
+col = tint(col, 1 + 0.10 * (line_ - 0.5) + 0.07 * cloud + 0.05 * fine + 0.03 * grit)
+veil = smooth(0.1, 0.9, noise("veil", 7, octaves = 6, gain = 0.6))
+col = mix(col, mix(col, color2, 0.5), 0.55 * veil)
+if form == "straight" {
+  // Silky light that lies across the bands.
+  silk = noise("silk", 60, 3, 4, 0.6, a, b)
+  col = col * (1 + 0.16 * silk * smooth(8, 20, bands))
+}
+rough = mix(0.62, 0.07, polish) + 0.05 * cloud + 0.05 * per(here, "ro", -0.5, 1) + 0.04 * fine
+h = 0.0006 * cloud + 0.0005 * (per(here, "hi") + second * per(here + 1, "hj", -1, 1)) * (1 - 0.4 * polish) + 0.00015 * fine
+
+if form == "nodules" {
+  // The rind and a little host rock where the stones meet.
+  w = 0.030
+  rind = smooth(w + 0.02, w, c.edge + 0.012 * fine)
+  col = mix(col, tint(mix(color3, #5a4c42, 0.55), 0.8 + 0.3 * fine + 0.25 * grit), rind)
+  rough = mix(rough, 0.55 - 0.25 * polish + 0.1 * grit, rind)
+  h -= 0.0009 * rind
+}
+if crystals {
+  // A lining of small points: shaded faces that sink toward the middle.
+  q = cells("quartz", k * 15, jitter = 1)
+  q2 = cells("quartz2", k * 28, jitter = 1)
+  face1 = per(q.id, "x", -1, 1) * q.x + per(q.id, "y", -1, 1) * q.y
+  side = floor((atan2(q.y, q.x) / TAU + 0.5) * 3 + per(q.id, "sd", 0, 3)) % 3
+  shade = per(q.id * 3 + side, "sh")
+  sparkle = per(q2.id, "sp") ^ 3
+  c_q = mix(mix(color, color3, 0.35) * 0.55, mix(color2, #ffffff, 0.35), 0.75 * shade * (0.55 + 0.45 * smooth(0.55, 0.1, q.near)) + 0.35 * sparkle)
+  col = mix(col, c_q, middle)
+  rough = mix(rough, 0.10 + 0.22 * shade, middle)
+  sink = blur(middle, 0.03 / k * 1.5)
+  h = mix(h, -0.045 / k * sink + 0.22 / (k * 15) * (1 - q.near * 1.3 + 0.8 * face1), middle)
+}
+if polish < 1 {
+  saw = noise("saw", 3, 130, 3, 0.7)
+  col = mix(col, mix(col, #a09a90, 0.35), (1 - polish) * (0.6 + 0.3 * saw))
+  h += (1 - polish) * 0.0005 * saw
+  rough += 0.08 * (1 - polish) * saw
+}
+crack = cracks("crack", 3, 0.0018, 0.18)
+col = mix(col, color3 * 0.5, 0.5 * crack)
+out color = col
+out rough = rough
+out height = h

@@ -1,0 +1,193 @@
+about "Tree bark with deep furrows."
+group "Wood"
+color color = #7a6552 "Bark colour."
+choice kind = oak | pine | birch | palm | smooth | stringy "Kind of bark."
+dial depth = 0.6 "How deep the furrows are."
+dial moss = 0.2 "Moss and green algae."
+dial vines = 0 "Roots and vines climbing up the trunk."
+dial burnt = 0 "Charred by fire."
+look "Pine": kind=pine, color=#94674a, moss=0
+look "Birch": kind=birch, color=#dcd8ce, depth=0.3, moss=0.05
+look "Ancient oak": depth=1, moss=0.6, color=#665648
+look "Palm tree": kind=palm, color=#94836d, moss=0
+look "Jungle tree": kind=smooth, color=#87907a, vines=0.7, moss=0.45, depth=0.6
+look "Swamp cypress": kind=stringy, color=#8a5f49, depth=0.55, moss=0.25
+look "Dark oak": color=#54402f, depth=0.85, moss=0
+look "Redwood": kind=stringy, color=#a8502e, depth=1, moss=0
+look "Beech": kind=smooth, color=#a7a69c, moss=0.1, depth=0.25
+look "Burnt tree": burnt=0.9, color=#6b5a4a, moss=0, depth=0.8
+
+fine = noise("fine", 50, 22, 5, 0.65)
+grit = noise("grit", 160, octaves = 3, gain = 0.8)
+broad = noise("broad", 3, octaves = 5)
+if kind == "oak" {
+  // Long upright plates between deep furrows that join and part.
+  a, b = warp("w1", 3, 0.035, 3)
+  a, b = warp("w2", 16, 0.009, 3, a, b)
+  one = abs(noise("furrow", 9, 2, 2, 0.35, a, b))
+  two = abs(noise("furrow2", 16, 4, 2, 0.35, a, b))
+  breaks = smooth(0.0, 0.10, cells("breaks", 10, 9, u = a, v = b).edge)
+  furrow = smooth(0.02, 0.24, one) * mix(0.55, 1, smooth(0.02, 0.22, two)) * mix(0.8, 1, breaks)
+  ribs = noise("ribs", 60, 9, 5, 0.65, a, b)
+  h = 0.042 * depth * furrow + 0.006 * ribs * (0.3 + 0.7 * furrow) + 0.0022 * fine
+  tone = 0.38 + 0.70 * furrow + 0.22 * ribs
+  base = color
+  rough = 0.92
+}
+if kind == "pine" {
+  // Flaky plates lying in layers, reddish inside.
+  a, b = warp("w1", 7, 0.018, 4)
+  h = 0
+  tone = 0.55
+  base = color * 0.5
+  for k in 0..4 {
+    c = cells("flake" + k, 6 + k * 2, 4 + k, u = a, v = b)
+    size = c.edge - 0.06 - 0.10 * per(c.id, "s" + k) + 0.05 * noise("rag" + k, 24, octaves = 4)
+    m = smooth(0, 0.02, size)
+    lift = 0.007 * depth * (k + per(c.id, "z" + k)) + 0.006 * smooth(0, 0.2, size)
+    tint_ = tint(color, per(c.id, "v" + k, 0.7, 1.25), per(c.id, "w" + k, -0.10, 0.12))
+    base = mix(base, tint_, m)
+    tone = mix(tone, 0.95 - 0.25 * smooth(0.05, 0, size) , m)
+    h = max(h, lift * m)
+  }
+  h += 0.0025 * noise("scaly", 20, 44, 5, 0.6) + 0.001 * fine
+  rough = 0.86
+}
+if kind == "birch" {
+  a, b = warp("w1", 5, 0.02, 4)
+  peel = noise("peel", 3, 26, 5, 0.55, a, b)
+  h = 0.0016 * peel + 0.0008 * fine
+  tone = 0.97 + 0.07 * peel
+  base = color
+  rough = 0.62 + 0.08 * peel
+  // Dark lens-shaped marks lying across the trunk.
+  for k in 0..3 {
+    tag = "mark" + k
+    c = cells(tag, 5 + 4 * k, 22 + 14 * k, jitter = 0.9, u = a, v = b)
+    long = per(c.id, tag + "l", 0.10, 0.46)
+    lens = 1 - (c.x / long) ^ 2 - (c.y / 0.17) ^ 2
+    m = smooth(0, 0.5, lens + 0.3 * fine) * (per(c.id, tag + "p") < 0.34)
+    base = mix(base, #3c332c, 0.88 * m)
+    h -= 0.0016 * m
+    rough = mix(rough, 0.9, m)
+  }
+  scar = cells("scar", 2, 3, jitter = 1, u = a, v = b)
+  s = smooth(0.34, 0.05, hypot(scar.x * 1.1, scar.y * 2.3 - 0.9 * abs(scar.x)) + 0.12 * fine) * (per(scar.id, "p") < 0.55)
+  base = mix(base, #2c2521, 0.92 * smooth(0.1, 0.7, s))
+  h += depth * 0.012 * s
+}
+if kind == "palm" {
+  // Old leaf scars: rings around the trunk, each a small ledge above a dark groove, split by upright cracks.
+  n = 7
+  lift = 0.016 * noise("ringbend", 2, 3, octaves = 3) + 0.0050 * noise("ringrag", 14, 5, octaves = 5, gain = 0.6)
+  t = (v + 0.016 * sin(TAU * v * 2) + lift) * n
+  ring = floor(t) % n
+  f = frac(t)
+  a, b = warp("w1", 12, 0.010, 3)
+  fibre = noise("fibre", 80, 4, 5, 0.6, a, b)
+  split = cells("split", 13, 7, jitter = 1, u = a, v = b)
+  slit = smooth(0.10, 0.02, abs(split.x + 0.15 * fibre)) * smooth(0.48, 0.25, abs(split.y)) * (per(split.id, "sp") < 0.45)
+  ledge = smooth(0, 0.10, f) * (1 - 0.72 * smooth(0.10, 0.95, f))
+  groove = smooth(0.10, 0.02, f) + smooth(0.955, 1, f)
+  proud = per(ring, "proud", 0.7, 1.25)
+  h = depth * (0.034 * ledge * proud + 0.004) + 0.0013 * fibre + 0.0035 * broad - 0.007 * depth * slit * (1 - groove)
+  tone = 0.74 + 0.40 * smooth(0.06, 0.16, f) * smooth(0.70, 0.18, f) + 0.06 * fibre + 0.14 * broad - 0.50 * clamp(groove) - 0.35 * slit
+  base = tint(color, per(ring, "v", 0.90, 1.10), per(ring, "w", -0.03, 0.05))
+  rough = 0.88
+}
+if kind == "smooth" {
+  // Thin, tight bark over a fluted trunk: fine wrinkles across, pale lichen, old branch eyes.
+  a, b = warp("w1", 4, 0.030, 3)
+  a, b = warp("w2", 18, 0.006, 3, a, b)
+  flute = noise("flute", 3, 1, 2, 0.4, a, b)
+  wrinkle = noise("wrinkle", 5, 46, 4, 0.6, a, b)
+  upright = noise("upright", 44, 5, 4, 0.6, a, b)
+  h = 0.030 * depth * flute + 0.0022 * wrinkle + 0.0016 * upright + 0.0007 * fine
+  tone = 0.94 + 0.10 * wrinkle + 0.08 * upright + 0.10 * flute
+  base = color
+  rough = 0.74 + 0.06 * wrinkle
+  patchy = cover(noise("pale", 4, 3, 7, 0.62) + 0.15 * upright, 0.34, 0.10)
+  base = mix(base, mix(color, #d8dccb, 0.45), 0.60 * patchy)
+  h += 0.0008 * patchy
+  for k in 0..2 {
+    n = 24 + 22 * k
+    c = cells("pore" + k, n, n * 2, jitter = 1, u = a, v = b)
+    m = smooth(0.1, 0.6, 1 - (c.x / 0.36) ^ 2 - (c.y / 0.22) ^ 2) * (per(c.id, "pp") < 0.20)
+    base = mix(base, color * 0.5, 0.65 * m)
+    h += 0.0012 * m
+  }
+  eye = cells("eye", 3, 2, jitter = 0.9, u = a, v = b)
+  size = per(eye.id, "size", 0.12, 0.22)
+  q = hypot(eye.x * 0.75, eye.y * 1.9 - 0.50 * abs(eye.x)) / size
+  is = per(eye.id, "is") < 0.55
+  brow = exp(-((q - 1) * 5) ^ 2) + 0.55 * exp(-((q - 1.7) * 5) ^ 2)
+  h += is * (0.006 * brow - 0.010 * smooth(0.9, 0.2, q))
+  tone -= is * (0.30 * smooth(0.95, 0.5, q) + 0.12 * brow)
+}
+if kind == "stringy" {
+  // Long flat strips that overlap, fray at the edges and leave deep gaps.
+  a, b = warp("w1", 2, 0.045, 2)
+  a, b = warp("w2", 9, 0.010, 3, a, b)
+  fibre = noise("fibre", 95, 3, 5, 0.65, a, b)
+  rib = smooth(0.02, 0.32, abs(noise("rib", 5, 1, 2, 0.3, a, b)))
+  h = 0
+  tone = 0.36
+  base = color
+  for k in 0..3 {
+    n = 9 + 4 * k
+    c = cells("strip" + k, n, 2 + k, jitter = 0.9, u = a, v = b)
+    size = c.edge - 0.05 - 0.05 * k + 0.10 * fibre
+    m = smooth(0, 0.07, size) * (per(c.id, "is" + k) < 0.95 - 0.15 * k)
+    lift = 0.006 * (k + 1) + 0.005 * per(c.id, "z" + k) + 0.004 * smooth(0, 0.3, size)
+    base = mix(base, tint(color, per(c.id, "v" + k, 0.78, 1.22), per(c.id, "w" + k, -0.07, 0.09)), m)
+    tone = mix(tone, 0.80 + 0.07 * k + 0.12 * smooth(0, 0.25, size), m)
+    h = mix(h, max(h, lift), m)
+  }
+  h = depth * (h + 0.040 * rib * (0.4 + 0.6 * depth)) + 0.0045 * fibre
+  tone = (tone + 0.26 * fibre) * mix(1 - 0.62 * depth, 1.04, rib)
+  rough = 0.93
+}
+low = worn(h, 0.010)
+col = tint(base, clamp(tone + 0.14 * low + 0.12 * fine + 0.08 * grit + 0.08 * broad, 0.12, 2), 0.05 * broad)
+rough += 0.04 * grit
+if burnt {
+  // Charcoal: the wood has cracked into small blocks, shiny black with grey ash in the cracks.
+  a, b = warp("c1", 6, 0.022, 4)
+  c = cells("coal", 10, 12, jitter = 0.8, u = a, v = b)
+  c2 = cells("coal2", 24, 32, jitter = 0.9, u = a, v = b)
+  gap = max(smooth(0.12, 0.03, c.edge), 0.45 * smooth(0.11, 0.02, c2.edge))
+  m = cover(noise("fire", 3, 2, 6, 0.6) + 0.3 * low, 0.25 + 0.75 * burnt, 0.3)
+  black = tint(#2b2826, per(c.id, "cv", 0.75, 1.25) * per(c2.id, "cw", 0.85, 1.15) * (1 + 0.25 * fine), 0)
+  ash = cover(noise("ash", 6, 4, octaves = 6, gain = 0.6) + 0.2 * fine, 0.30, 0.3)
+  black = mix(black, #131110, 0.85 * gap)
+  black = mix(black, #97918a, 0.34 * ash * (1 - 0.6 * gap))
+  col = mix(col, black, m)
+  rough = mix(rough, 0.55 + 0.35 * gap + 0.08 * fine, m)
+  h = mix(h, 0.55 * h, m) + m * (0.009 * smooth(0, 0.30, c.edge) + 0.006 * per(c.id, "cz") - 0.010 * gap)
+}
+if vines {
+  // Climbing roots: they wander, split off thin ones and press flat onto the bark.
+  for j in 0..5 {
+    path = rand("vx", j) + 0.075 * noise("vine" + j, 1, 2, 3, 0.5, 0 * u + 0.31, v) + 0.012 * noise("vjag" + j, 1, 9, 2, 0.5, 0 * u + 0.31, v)
+    wide = rand("vw", j, 0.008, 0.024) * (1 + 0.20 * noise("vwide" + j, 1, 6, 2, 0.5, 0 * u + 0.77, v))
+    d = wrap(u - path) / wide
+    m = smooth(1, 0.86, abs(d)) * (rand("vis", j) < 0.15 + 0.85 * vines || j == 0)
+    dome = sqrt(clamp(1 - d ^ 2))
+    skin = noise("vskin", 70, 14, 4, 0.6)
+    near = smooth(2.6, 1, abs(d)) * (rand("vis", j) < 0.15 + 0.85 * vines || j == 0)
+    col = mix(col, col * 0.5, 0.75 * near * (1 - m))
+    col = mix(col, tint(#7f6a4c, rand("vv", j, 0.75, 1.15) * (0.55 + 0.50 * dome + 0.22 * skin), 0.03), m)
+    rough = mix(rough, 0.85, m)
+    h = mix(h, blur(h, 0.02) + 0.95 * wide * dome + 0.0012 * skin, m)
+  }
+}
+if moss {
+  m = cover(noise("moss", 4, 3, 7, 0.6) - 0.35 * low, 0.7 * moss, 0.22)
+  tuft = noise("tuft", 90, octaves = 3, gain = 0.8)
+  col = mix(col, ramp(0.5 + 0.6 * tuft, 0, #333d1a, 0.5, #5f7233, 1, #97a35e), 0.85 * m)
+  h += m * 0.0022 * (1 + tuft)
+  rough = mix(rough, 0.95, m)
+}
+out color = col
+out rough = rough
+out height = h

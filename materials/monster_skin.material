@@ -1,0 +1,176 @@
+about "Skin of trolls, toads and lizards, and the caps of giant mushrooms."
+group "Creature"
+choice kind = troll | toad | mushroom | lizard "Whose skin it is."
+color color = #6f7d5a "Skin colour."
+color color2 = #97a081 "Colour of warts, spots or scale tips."
+count size = 6 in 3..14 "Folds, spots or scales across the tile."
+dial warts = 0.5 "Warts, spots or thorns."
+dial cracks = 0.4 "Cracks and deep folds."
+dial growth = 0 "Moss that grows on it."
+dial wet = 0.1 "Wet and shiny."
+dial glow = 0 "It glows in the cracks and between the scales."
+look "Troll": growth=0.45
+look "Stone troll": color=#85827c, color2=#a8a49b, size=4, warts=0.15, cracks=1, wet=0
+look "Mushroom cap": kind=mushroom, color=#b8261c, color2=#eee3cc, size=6, warts=0.8, cracks=0.1, wet=0.45
+look "Brown mushroom": kind=mushroom, color=#a8703f, color2=#5c3820, size=11, warts=1, cracks=0.8, wet=0
+look "Swamp toad": kind=toad, color=#6d6a38, color2=#a0a050, size=6, warts=0.8, wet=0.7
+look "Poison toad": kind=toad, color=#1f7fd0, color2=#f0c62c, size=4, warts=0.35, cracks=0.1, wet=1
+look "Lava lizard": kind=lizard, color=#4a3532, color2=#8a4a34, size=7, glow=0.8, warts=0.5, cracks=0, wet=0
+look "Green lizard": kind=lizard, color=#5fa03a, color2=#c6d060, size=13, warts=0.2, cracks=0.2, wet=0.35
+
+soft = noise("soft", 3, octaves = 5)
+skin = noise("skin", 26, octaves = 6, gain = 0.6)
+pore = noise("pore", 150, octaves = 3, gain = 0.8)
+gap = 0 * u                                         // where cracks and seams run
+rough = 0.85 + 0.06 * skin
+
+if kind == "troll" {
+  // Thick folds with deep creases, like weathered stone.
+  a, b = warp("w", size, 0.30 / size, 4)
+  c = cells("plate", size, jitter = 1, u = a, v = b)
+  c2 = cells("plate2", size * 3, jitter = 1, u = a, v = b)
+  fold = clamp(c.edge / 0.26)
+  pad = sqrt(clamp(1 - (1 - fold) ^ 2))
+  little = sqrt(clamp(1 - (1 - clamp(c2.edge / 0.22)) ^ 2))
+  gap = smooth(0.075, 0.0, c.edge)
+  h = (0.05 + 0.13 * cracks) / size * pad * per(c.id, "tall", 0.75, 1.1) + (0.012 + 0.022 * cracks) / size * little + 0.004 * skin + 0.0009 * pore
+  if cracks {
+    split = cracks("split", 7, 0.003 + 0.002 * cracks, 0.55 * cracks) * smooth(0.1, 0.5, fold)
+    h -= 0.006 * split
+    gap = max(gap, split)
+  }
+  col = tint(color, per(c.id, "v", 0.86, 1.12) * (0.80 + 0.20 * pad + 0.10 * little + 0.18 * skin + 0.09 * pore), 0.05 * soft + per(c.id, "warm", -0.03, 0.03))
+  col = mix(col, color2, 0.35 * smooth(0.0, 0.7, skin + 0.6 * soft) * pad)
+  col = mix(col, color * 0.22, (0.55 + 0.35 * cracks) * gap)
+  if warts {
+    for k in 0..3 {
+      m = k == 0 ? 30 : k == 1 ? 18 : 10
+      w = cells("wart" + k, m, jitter = 0.9)
+      r = w.near / per(w.id, "r" + k, 0.18, 0.36)
+      on = (per(w.id, "on" + k) < 0.55 * warts) * (at(gap, u - w.x / m, v - w.y / m) < 0.5)
+      dome = sqrt(clamp(1 - r * r)) * on
+      h = h + 0.22 / m * dome * (1 + 0.3 * skin)
+      col = mix(col, tint(color2, per(w.id, "v" + k, 0.85, 1.15) * (0.9 + 0.2 * skin)), 0.75 * smooth(1, 0.6, r) * on)
+      col = col * (1 - 0.30 * smooth(1.35, 1, r) * smooth(0.8, 1, r) * on)
+    }
+  }
+}
+
+if kind == "toad" {
+  // Loose skin full of warts of all sizes, each with a dark pore.
+  a, b = warp("w", size, 0.25 / size, 3)
+  field = noise("blotch", size, octaves = 3, gain = 0.45, u = a, v = b)
+  blotch = cover(field, 0.42, 0.035)
+  halo = cover(field, 0.54, 0.035) - blotch
+  wrinkle = ridges("wrinkle", size * 2, octaves = 3, sharp = 5)
+  gap = 0.8 * cracks * wrinkle
+  h = 0.020 / size * soft + 0.0022 * skin + 0.0007 * pore - 0.010 * cracks * wrinkle
+  col = tint(color, 0.88 + 0.16 * skin + 0.08 * pore, 0.04 * soft)
+  col = mix(col, color * rgb(0.16, 0.14, 0.12), 0.88 * blotch)
+  col = mix(col, color2 * (0.95 + 0.1 * skin), 0.80 * halo)
+  for k in 0..4 {
+    m = k == 0 ? 44 : k == 1 ? 25 : k == 2 ? 14 : 8
+    w = cells("wart" + k, m, jitter = 0.9)
+    size_ = per(w.id, "r" + k, 0.24, 0.44)
+    r = w.near / size_
+    on = per(w.id, "on" + k) < (k < 2 ? 0.30 + 0.5 * warts : 0.75 * warts)
+    dome = sqrt(clamp(1 - r * r)) * on
+    hole = smooth(0.24, 0.10, r) * on * (k > 1)
+    h = h + 0.50 * size_ / m * dome - 0.10 * size_ / m * hole
+    top = tint(mix(color, color2, 0.35 + 0.5 * per(w.id, "t" + k)), per(w.id, "v" + k, 0.85, 1.12) * (0.92 + 0.15 * skin))
+    col = mix(col, top, (k < 2 ? 0.45 : 0.85) * smooth(1, 0.65, r) * on)
+    col = mix(col, color * 0.18, max(0.75 * hole, 0.45 * smooth(1.30, 1.0, r) * smooth(0.82, 1, r) * on))
+  }
+}
+
+if kind == "mushroom" {
+  // Fine fibres run down the cap; the torn veil leaves raised flakes.
+  fa, fb = warp("fw", 4, 0.020, 3)
+  fibre = noise("fibre", 110, 5, 5, 0.65, u = fa, v = fb)
+  broad = noise("broad", 9, 2, 4, 0.5, u = fa, v = fb)
+  h = 0.006 * soft + 0.0010 * fibre + 0.0012 * broad
+  col = tint(color, 0.90 + 0.10 * soft + 0.16 * fibre + 0.10 * broad, 0.05 * broad)
+  col = mix(col, color * rgb(1.35, 1.7, 1.5) + 0.01, 0.22 * smooth(0.2, 0.9, broad + 0.4 * fibre))
+  if cracks {
+    split = smooth(0.35, 0.62, noise("tear", 16, 3, 4, 0.55, u = fa, v = fb)) * cracks
+    h -= 0.004 * split
+    gap = split
+    col = mix(col, mix(color, #e6d3b2, 0.60), 0.75 * split)
+  }
+  if warts {
+    for k in 0..3 {
+      m = k == 0 ? size * 3 : k == 1 ? round(size * 1.8) : size
+      wa, wb = warp("sw" + k, m * 2, 0.11 / m, 3)
+      w = cells("spot" + k, m, jitter = 0.80, u = wa, v = wb)
+      size_ = per(w.id, "r" + k, 0.26, 0.42)
+      r = w.near / size_
+      on = per(w.id, "on" + k) < (k == 0 ? 0.40 : 0.62) * warts
+      here = smooth(1.03, 0.96, r) * on
+      crumb = noise("crumb", 60, octaves = 4, gain = 0.65)
+      lift = 0.30 * size_ / m * (sqrt(clamp(1 - (0.94 * r) ^ 4)) + 0.25 * crumb)
+      h = h + max(lift, 0) * here
+      flake = tint(color2, per(w.id, "v" + k, 0.90, 1.04) * (0.94 + 0.10 * crumb), 0.02 * crumb)
+      col = col * (1 - 0.38 * smooth(1.28, 1.0, r) * on * (1 - here))
+      col = mix(col, flake, here)
+      rough = mix(rough, 1.6, 0.5 * here)
+    }
+  }
+}
+
+if kind == "lizard" {
+  // Plates of three sizes: large ones among many small ones.
+  a, b = warp("w", 4, 0.02, 2)
+  c = cells("scale", size, jitter = 0.75, u = a, v = b)
+  s2 = cells("scale2", round(size * 2.5), jitter = 0.75, u = a, v = b)
+  is_big = per(c.id, "big") < 0.62
+  big_d = c.near / per(c.id, "reach", 0.42, 0.60)
+  inside = is_big * smooth(1, 0.98, max(big_d, 1.6 - 9 * c.edge * 1.6))
+  d = mix(min(s2.edge, 1 - 0 * u), c.edge * 1.15, inside)
+  d = min(d, inside > 0.5 ? (1 - big_d) * 0.7 : (is_big ? (big_d - 1) * 1.1 : 1))
+  id = inside > 0.5 ? c.id : s2.id + 5000
+  wide = inside > 0.5 ? 1 / size : 0.4 / size
+  dome = sqrt(clamp(1 - (1 - clamp(d / 0.30)) ^ 2))
+  gap = smooth(0.09 + 0.05 * cracks, 0.02, d)
+  keel = inside * smooth(0.9, 0, big_d)
+  h = wide * 0.24 * dome + 0.05 / size * keel + 0.0012 * skin * dome + 0.0005 * pore
+  shade = per(id, "v", 0.78, 1.18)
+  col = tint(color, shade * (0.72 + 0.32 * dome + 0.12 * skin + 0.06 * pore), 0.05 * soft + per(id, "w", -0.03, 0.03))
+  col = mix(col, color2 * shade, 0.70 * keel * (0.75 + 0.35 * skin))
+  band = smooth(-0.1, 0.35, noise("band", 3, octaves = 3))
+  col = mix(col, color2 * shade * 0.8, 0.30 * band * dome)
+  col = mix(col, color * 0.20, 0.85 * gap)
+  if warts {
+    // Short thorns on some of the large plates.
+    thorn = inside * (per(c.id, "thorn") < 0.8 * warts) * clamp(1 - big_d * 1.7)
+    h = h + 0.30 / size * thorn ^ 1.2
+    col = mix(col, mix(color2, #e8dcc4, 0.45), smooth(0.15, 0.7, thorn))
+  }
+  if cracks {
+    split = cracks("split", 6, 0.003, 0.4 * cracks) * dome
+    h -= 0.004 * split
+    gap = max(gap, split)
+    col = mix(col, color * 0.2, 0.7 * split)
+  }
+}
+
+low = worn(h, 0.010)
+col = col * (1 + 0.14 * low)
+if growth {
+  tuft = noise("tuft", 80, octaves = 4, gain = 0.75)
+  m = cover(noise("moss", 4, octaves = 6, gain = 0.6) + 0.45 * gap - 0.35 * low, 0.75 * growth, 0.10)
+  h += m * (0.004 + 0.004 * tuft)
+  col = mix(col, ramp(0.5 + 0.7 * tuft + 0.25 * soft, 0, #2f3d14, 0.5, #5f7a2a, 1, #a3ad52), m)
+  rough = mix(rough, 0.95, m)
+  gap = gap * (1 - m)
+}
+rough = mix(rough, 0.16 + 0.10 * skin + 0.30 * gap, wet)
+if glow {
+  beat = 0.7 + 0.5 * soft
+  heat = clamp(gap * beat)
+  hot = ramp(heat, 0, #000000, 0.35, #7a1204, 0.7, #ee5210, 1, #ffc04a)
+  col = mix(col, hot * 0.6, glow * smooth(0.25, 0.65, gap))
+  out glow = hot * glow + rgb(0.30, 0.05, 0.01) * glow * blur(gap, 0.02) * 0.3
+}
+out color = col
+out height = h
+out rough = clamp(rough, 0.05, 1)

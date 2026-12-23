@@ -1,0 +1,128 @@
+about "Fence wire with see-through gaps: barbed wire, welded mesh and twisted chicken wire."
+group "Metal"
+color color = #a9aaa7 "Zinc on the wire."
+choice kind = barbed | mesh | chicken "Sort of fence."
+count strands = 3 in 1..6 "Strands of barbed wire across the tile."
+count barbs = 4 in 2..8 "Barbs along each strand."
+count cells = 10 in 4..20 step 2 "Holes across the tile, for mesh and chicken wire."
+dial thick = 0.4 "How thick the wire is."
+dial rust = 0.35 "Rust."
+dial bent = 0.3 "Sagging and bent out of shape."
+dial mud = 0 "Mud and dead bits caught on it."
+look "New barbed wire": rust=0.03, bent=0.15
+look "Rusty barbed wire": rust=0.9, bent=0.5, color=#8d8b86
+look "Thick coil": strands=5, barbs=6, rust=0.55, bent=0.9
+look "Welded mesh": kind=mesh, rust=0.15, bent=0.2
+look "Rusty bent mesh": kind=mesh, rust=0.85, bent=0.85, cells=8
+look "Chicken wire": kind=chicken, rust=0.3, bent=0.35, cells=10, thick=0.25
+
+fine = noise("fine", 130, octaves = 3, gain = 0.8)
+grit = noise("grit", 250, octaves = 2, gain = 0.8)
+r = 0.0026 + 0.0036 * thick
+// The nearest wire wins: its round profile gives the height, `wraps` shades where wires cross.
+fn round_(d, rad) = sqrt(max(0, 1 - (d / rad) ^ 2))
+fn seg(px, py, ax, ay, bx, by) {
+  vx = bx - ax
+  vy = by - ay
+  t = clamp(((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy))
+  return hypot(px - ax - t * vx, py - ay - t * vy), t
+}
+h = 0 * u
+on = 0 * u
+if kind == "barbed" {
+  for i in 0..strands {
+    y0 = (i + 0.5) / strands
+    sag = bent * (0.030 * noise("sag" + i, 2, 2, octaves = 2) + 0.008 * noise("kink" + i, 7, 7, octaves = 2))
+    dy = wrap(v - y0 - sag)
+    // Two wires twisted round each other.
+    twist = sin(TAU * 17 * u)
+    for k in 0..2 {
+      off = (k == 0 ? 1 : -1) * 0.9 * r * twist
+      over_ = (k == 0 ? 1 : -1) * cos(TAU * 17 * u)
+      d = abs(dy - off)
+      z = round_(d, r) * r + 0.6 * r * over_
+      wire = d < r
+      h = wire ? max(h, 2 * r + z) : h
+      on = max(on, smooth(r + pixel, r - pixel, d))
+    }
+    for j in 0..barbs {
+      x0 = (j + 0.5 + rand("bx" + i, j, -0.18, 0.18)) / barbs
+      dx = wrap(u - x0)
+      py = dy
+      lean = rand("lean" + i, j, -0.006, 0.006)
+      // Two short turns round the strand and four sharp ends.
+      for s in 0..4 {
+        side = s < 2 ? 1 : -1
+        slant = s % 2 == 0 ? 1 : -1
+        tipx = slant * (0.012 + 0.004 * rand("tx" + i, j * 4 + s)) + lean
+        tipy = side * (0.022 + 0.007 * rand("ty" + i, j * 4 + s))
+        g = seg(dx, py, -slant * 0.004, -side * 0.004, tipx, tipy)
+        rad = r * (1.02 - 0.85 * smooth(0.45, 1.0, g.y))
+        z = round_(g.x, rad) * rad
+        h = g.x < rad ? max(h, 3.1 * r + z) : h
+        on = max(on, smooth(rad + pixel, rad - pixel, g.x))
+      }
+      for s in 0..3 {
+        g = seg(dx, py, (s - 1) * 0.0055 - 0.003, -2.0 * r, (s - 1) * 0.0055 + 0.003, 2.0 * r)
+        z = round_(g.x, r * 0.95) * r
+        h = g.x < r * 0.95 ? max(h, 3.4 * r + z) : h
+        on = max(on, smooth(r * 0.95 + pixel, r * 0.95 - pixel, g.x))
+      }
+    }
+  }
+}
+if kind == "mesh" {
+  for k in 0..2 {
+    along = k == 0 ? u : v
+    across = k == 0 ? v : u
+    line = floor(across * cells + 0.5) % cells
+    push = bent * (0.020 * noise("push" + k, 3, 3, octaves = 3) + 0.006 * noise("wig" + k, 11, 11, octaves = 2)) + per(line + 50 * k, "set", -0.002, 0.002)
+    d = abs(wrap((across - push) * cells) / cells)
+    // The wires of one direction lie on top of the other ones.
+    z = round_(d, r) * r + (k == 0 ? 1.3 * r : 0)
+    h = d < r ? max(h, 2 * r + z) : h
+    on = max(on, smooth(r + pixel, r - pixel, d))
+  }
+  // A little weld at every crossing.
+  cx = wrap(u * cells) / cells - bent * 0.0
+  cy = wrap(v * cells) / cells
+  blob = hypot(cx, cy)
+  weld = smooth(r * 1.7, r * 1.1, blob) * (bent < 0.55 ? 1 : 0)
+  h = max(h, weld * 3.2 * r)
+  on = max(on, weld)
+}
+if kind == "chicken" {
+  a = u + bent * (0.014 * noise("cw1", 4, octaves = 3) + 0.004 * noise("cw3", 13, octaves = 2))
+  b = v + bent * (0.014 * noise("cw2", 4, octaves = 3) + 0.004 * noise("cw4", 13, octaves = 2))
+  t = hexes(cells, u = a, v = b)
+  d = t.d
+  // Where two holes share a side the wires are twisted together: there the wire looks doubled.
+  level = abs(t.y) < 0.29 / cells ? 1 : 0
+  coil = level * sin(TAU * (t.y * cells * 4.2))
+  dd = level > 0 ? abs(d - 0.55 * r * (1 + coil)) : d
+  d1 = level > 0 ? min(dd, abs(d - 0.55 * r * (1 - coil))) : d
+  z = round_(d1, r) * r + 0.4 * r * coil
+  h = d1 < r ? 2 * r + z : h
+  on = smooth(r + pixel, r - pixel, d1)
+}
+patchy = noise("rustat", 9, octaves = 8, gain = 0.66) + 0.35 * noise("rustfine", 70, octaves = 4, gain = 0.75)
+rusty = cover(patchy, rust, 0.35)
+crust = cover(patchy + 0.3 * grit, 0.55 * rust ^ 1.5, 0.15)
+col = color * (1 + 0.10 * fine + 0.06 * grit)
+col = mix(col, ramp(0.5 + 0.55 * noise("rtone", 40, octaves = 5, gain = 0.7) + 0.25 * grit, 0, #3a1d10, 0.45, #6b3116, 0.75, #975224, 1, #b5763a), rusty * (0.6 + 0.4 * rust))
+col = mix(col, col * 0.62, crust * 0.5)
+metal = 1 - clamp(1.25 * rusty)
+rough = mix(0.36 + 0.08 * fine, 0.82 + 0.08 * grit, rusty)
+h += on * (0.0006 * crust * fine + 0.0002 * grit)
+if mud {
+  clump = cover(noise("clump", 14, octaves = 6, gain = 0.65), 0.55 * mud, 0.1) * on
+  col = mix(col, #5b4731 * (0.8 + 0.35 * fine + 0.2 * grit), clump)
+  metal = metal * (1 - clump)
+  rough = mix(rough, 0.95, clump)
+  h += 0.004 * clump * (0.5 + 0.5 * fine)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out metal = metal
+out height = h
+out alpha = on

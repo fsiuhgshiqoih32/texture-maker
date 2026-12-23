@@ -1,0 +1,117 @@
+about "A burn mark to put on a wall or floor: a blast, an old fire, a shot, or soot licking up a wall."
+group "Stickers"
+on "concrete"
+choice form = blast | fire | shot | flame "What burned it."
+dial size = 0.55 "How wide it is."
+dial soot = 0.6 "How black and thick the soot is."
+dial rays = 0.5 "Streaks thrown outward."
+dial ash = 0.4 "Grey ash and black crumbs left behind."
+dial heat = 0.4 "Brown scorched rim."
+color burn = #100e0d "Colour of the soot."
+look "Grenade blast": form=blast, size=0.75, rays=0.85, soot=0.7, ash=0.35
+look "Old campfire": form=fire, size=0.6, ash=1, rays=0, soot=0.7, heat=0.5
+look "Shot burn": form=shot, size=0.25, soot=0.8, heat=0.7, ash=0.1
+look "Flame up a wall": form=flame, size=0.6, soot=0.75, heat=0.6, ash=0
+look "Faint soot": form=blast, soot=0.15, rays=0.3, ash=0.05, size=0.6
+look "Burnt out": form=fire, size=0.9, soot=1, ash=0.6, heat=0.3
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y)
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+ang = atan2(y, x) / TAU + 0.5
+big = noise("big", 5, octaves = 5, gain = 0.6)
+fine = noise("fine", 36, octaves = 5, gain = 0.65)
+grit = noise("grit", 110, octaves = 2, gain = 0.7)
+reach = 0.10 + 0.24 * size
+
+// dark: how much soot lies there, 0..1. hot: the brown rim round it.
+dark = 0 * u
+hot = 0 * u
+if form == "blast" || form == "shot" {
+  // Streaks run outward: a pattern of angle against distance.
+  streak = noise("streak", 26, 3, octaves = 4, gain = 0.65, u = ang, v = r)
+  streak2 = noise("streak2", 70, 5, octaves = 3, gain = 0.65, u = ang, v = r)
+  wob = noise("lobes", 7, 1, octaves = 3, u = ang, v = r)
+  edge = reach * (1 + 0.28 * wob + (0.20 + 0.75 * rays) * clamp(streak + 0.5 * streak2) * (form == "shot" ? 0.7 : 1))
+  d = (edge - r) / reach
+  dark = smooth(-0.30, 0.75, d + 0.22 * big + 0.16 * fine)
+  dark *= 0.72 + 0.28 * clamp(0.5 + 1.6 * streak2 * rays + big)
+  hot = smooth(-0.55, 0.05, d + 0.2 * big) * (1 - smooth(0.05, 0.5, d))
+  if form == "shot" {
+    dark = max(dark, smooth(reach * 0.50, reach * 0.20, r + 0.012 * fine))
+  }
+}
+if form == "fire" {
+  d = (reach + 0.055 * big + 0.015 * fine - r) / reach
+  dark = smooth(-0.25, 0.45, d + 0.12 * noise("lick", 10, octaves = 5, gain = 0.65))
+  hot = smooth(-0.6, 0.0, d + 0.25 * big) * (1 - smooth(0.0, 0.35, d))
+}
+if form == "flame" {
+  // Soot that rose from a fire at the foot of a wall: black low down, fanning out and thinning upward.
+  foot = 0.28
+  tall = 0.40 + 0.30 * size
+  up = clamp((foot - y) / tall)
+  xs = x - 0.05 * noise("sway", 2, 3, octaves = 3) * up + 0.020 * noise("waver", 7, 5, octaves = 4)
+  half = (0.095 + 0.095 * size) * (1 + 0.95 * up - 0.55 * up * up)
+  side = 1 - abs(xs) / half
+  tongues = noise("tongue", 11, 2.6, octaves = 4, gain = 0.58)
+  height_ = up + 0.34 * abs(xs) / half - 0.30 * tongues - 0.10 * big
+  dark = smooth(-0.45, 1.45, side + 0.65 * tongues + 0.45 * big + 0.04 * fine + 0.25 * (1 - up)) * smooth(1.12, 0.30, height_)
+  // Rounded where the fire stood, not cut off straight.
+  dark *= smooth(0.075, -0.01, y - foot + 0.035 + 0.35 * (xs / half) ^ 2 * 0.2 + 0.03 * big + 0.012 * fine)
+  hot = smooth(-0.55, 0.15, side + 0.45 * big + 0.4 * tongues) * (1 - smooth(0.0, 0.45, dark)) * smooth(1.2, 0.4, height_) * smooth(0.14, 0.0, y - foot + 0.035 + 0.06 * (xs / half) ^ 2 + 0.05 * big)
+}
+
+thick = 0.45 + 0.55 * soot
+// Spattered soot: many tiny ragged spots.
+speck = cells("speck", 75, jitter = 1)
+flecks = (per(speck.id, "on") < 0.10 * soot + 0.03) * smooth(0.36, 0.10, speck.near + 0.20 * grit + 0.12 * fine)
+flecks *= form == "flame" ? 0 * u : smooth(reach * 1.9, reach * 0.6, r + 0.06 * big)
+col = mix(burn, burn * 1.9 + #0c0a09 * 0.5, clamp(0.5 + 0.35 * fine + 0.7 * big))
+col = mix(#3f2713, col, smooth(0.0, 0.45, dark + 0.15 * fine))
+alpha = clamp(dark * thick * (1.05 + 0.25 * grit) + flecks * 0.6 * thick)
+rim = hot * heat * (0.6 + 0.4 * clamp(0.5 + fine))
+col = mix(col, #4d2c12, rim * (1 - alpha))
+alpha = clamp(alpha + rim * 0.55 * (1 - alpha))
+h = -0.0006 * dark * soot
+rough = 0.93 + 0.04 * grit - 0.07 * smooth(0.7, 1.0, dark) * clamp(0.5 + big) * soot
+if ash {
+  // Grey powder and crumbs of char where it was hottest.
+  where = smooth(reach * (form == "fire" ? 1.0 : 0.85), reach * 0.2, form == "flame" ? hypot(x * 0.8, (y - 0.24) * 1.8) : r + 0.03 * big)
+  powder = cover(noise("powder", 6, octaves = 6, gain = 0.72) + 0.7 * where, 0.24, 0.9) * where * clamp(ash * 1.6)
+  grey_ = mix(#6c6762, #b4aea5, clamp(0.5 + 1.1 * fine + 0.5 * grit))
+  col = mix(col, grey_, clamp(powder * (0.55 + 0.6 * clamp(0.4 + fine))))
+  alpha = clamp(alpha + powder * 0.9 * (1 - alpha))
+  h += 0.0028 * powder * clamp(0.6 + fine) + 0.0008 * powder * grit
+  // Broken bits of charred wood lying in it.
+  scatter coals (form == "fire" ? 17 : 22, each = form == "fire" ? 2 : 1) {
+    keep = at(where) > 0.06 && rnd() < ash * (form == "fire" ? 0.75 : 0.30)
+    shape = "stick"
+    x += rnd(-0.03, 0.03)
+    y += rnd(-0.03, 0.03)
+    angle = rnd(0, TAU)
+    length = rnd(0.010, form == "fire" ? 0.060 : 0.024)
+    width = length * rnd(0.10, 0.24)
+    bend = gauss(0.25)
+    z = rnd(0, 0.008)
+    crease = 0.9
+    color = tint(#1a1714, rnd(0.6, 1.7))
+    rough = 0.8
+  }
+  p = draw(coals)
+  // Their skin has burned to pale ash in places.
+  pale = smooth(0.15, 0.65, noise("skin", 34, octaves = 4, gain = 0.65))
+  crack_ = cracks("alligator", 38, 0.0012, 0.55)
+  charcol = mix(p.color * (1 + 0.4 * grit), #8f8981, pale * 0.8)
+  charcol = mix(charcol, #0a0908, crack_ * 0.8)
+  col = mix(col, charcol, p.cover)
+  alpha = max(alpha, p.cover)
+  h = mix(h, h + p.height * 0.9 + 0.002, p.cover)
+  rough = mix(rough, 0.8 + 0.1 * grit, p.cover)
+}
+
+out color = col
+out alpha = alpha * free
+out height = h * free
+out rough = clamp(rough)

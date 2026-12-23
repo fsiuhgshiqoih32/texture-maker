@@ -1,0 +1,63 @@
+about "Animal fur, combed one way with tufts, spots or stripes."
+group "Creature"
+color color = #a87b4f "Fur colour."
+color color2 = #3a2a20 "Colour of spots and stripes."
+color under_color = #d8c3a0 "Lighter hair tips and under-fur."
+choice pattern = plain | spots | stripes | patches "Markings."
+dial length = 0.45 "Hair length."
+dial messy = 0.35 "0 = sleek, 1 = shaggy."
+look "Tiger": pattern=stripes, color=#c97a35, color2=#241a15, messy=0.2
+look "Leopard": pattern=spots, color=#c99a58, length=0.25, messy=0.15
+look "Wolf": color=#8b8780, color2=#4f4c49, under_color=#d6d1c8, length=0.8, messy=0.6
+look "Cow": pattern=patches, color=#e6e0d6, color2=#2b2523, under_color=#efe9df, length=0.12, messy=0.1
+look "Polar bear": color=#e2dccd, color2=#cfc6b2, under_color=#f2eee3, length=0.7, messy=0.5
+
+flow = noise("flow", 2, octaves = 4, gain = 0.45)
+tuft = noise("tuft", 9, 5, 4, 0.55)
+a, b = warp("mw", 5, 0.035, 4)
+a, b = warp("mw2", 24, 0.006, 3, a, b)
+if pattern == "plain" { mark = 0.35 * cover(noise("tone", 4, octaves = 5), 0.35, 0.4) }
+if pattern == "stripes" {
+  s = noise("stripe", 2, 9, 3, 0.35, a, b)
+  mark = smooth(0.10, 0.22, s) * smooth(-0.55, -0.2, noise("breaks", 6, 9, 2, 0.5, a, b))
+}
+if pattern == "spots" {
+  c = cells("spot", 9, 11, jitter = 0.75, u = a, v = b)
+  size = per(c.id, "s", 0.26, 0.40)
+  ring = smooth(size, size - 0.05, c.near) * smooth(size - 0.19, size - 0.13, c.near)
+  gap = smooth(-0.1, 0.1, sin(atan2(c.y, c.x) * 3 + per(c.id, "g", 0, TAU)) + 0.75)
+  mark = ring * gap
+  tawny = smooth(size, size - 0.05, c.near) * 0.35
+}
+if pattern == "patches" { mark = cover(noise("patch", 3, octaves = 4, gain = 0.4, u = a, v = b), 0.42, 0.02) }
+if pattern != "spots" { tawny = 0 }
+
+reach = mix(0.030, 0.12, length)
+scatter hairs (190, each = 5) {
+  lean = PI / 2 + 1.1 * at(flow) + (0.25 + 0.9 * messy) * at(tuft)
+  shape = "strand"
+  angle = lean + gauss(0.05 + 0.20 * messy) + same(-0.25, 0.25) * messy
+  length = reach * rnd(0.6, 1.1)
+  width = rnd(0.00055, 0.0010)
+  bend = gauss(0.06 + 0.12 * messy) + 0.1 * at(tuft)
+  rise = rnd(0.35, 0.6)
+  droop = rnd(0.5, 0.9)
+  z = 0.10 * reach * at(tuft) + rnd(0, 0.10) * reach
+  crease = 0.9
+  own = mix(color, under_color, rnd() < 0.22 ? rnd(0.2, 0.7) : 0)
+  own = mix(own, own * rgb(0.72, 0.60, 0.48), at(tawny))
+  own = mix(own, color2, clamp(at(mark) * rnd(0.85, 1.1)))
+  color = tint(own, rnd(0.70, 1.22), gauss(0.025))
+  tip = 0.35
+  tip_color = mix(own, under_color, 0.16)
+  rough = 0.62
+}
+p = draw(hairs)
+top = p.height * p.cover
+deep = smooth(-1, 1, (top - blur(top, 0.006)) / (0.05 * reach))
+clump = smooth(-0.9, 0.9, tuft + 0.4 * noise("clump", 40, 9, 3))
+out color = mix(mix(color, color2, mark) * 0.3, p.color * (0.50 + 0.60 * deep) * (0.84 + 0.22 * clump), p.cover)
+out rough = 0.74 - 0.10 * deep
+out height = 0.22 * top + 0.02 * reach * clump
+n = p.normal * rgb(0.75, 0.75, 1)
+out normal = mix(rgb(0, 0, 1), n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2 + 0.0001), p.cover)

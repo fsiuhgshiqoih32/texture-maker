@@ -1,0 +1,120 @@
+about "Old plastic: fuel cans, ribbed barrels and buckets, crumpled polythene sheet and scuffed crate plastic."
+group "Metal"
+color color = #9e271d "Plastic."
+color dirt_color = #5b4b36 "Grime."
+choice kind = canister | ribbed | sheet | scuffed "What is made of it."
+dial scratches = 0.45 "Scratches and white scuff marks."
+dial faded = 0.3 "Bleached and chalky from the sun."
+dial dirt = 0.4 "Grime in corners and runs down the side."
+dial mud = 0 "Splashed mud."
+dial gloss = 0.55 "How shiny it still is."
+look "Olive can": color=#4c5436, faded=0.4, dirt=0.55, gloss=0.4
+look "Blue barrel": kind=ribbed, color=#245492, faded=0.35, dirt=0.5
+look "White bucket": kind=ribbed, color=#d3d1c8, faded=0.15, dirt=0.65, scratches=0.55
+look "Plastic sheet": kind=sheet, color=#bdc5c4, scratches=0.15, dirt=0.3, faded=0.05, gloss=0.9
+look "Black sheet": kind=sheet, color=#232527, scratches=0.15, dirt=0.12, gloss=0.85, faded=0.1
+look "Yellow crate": kind=scuffed, color=#c79512, scratches=0.8, faded=0.35, dirt=0.45
+
+fine = noise("fine", 150, octaves = 3, gain = 0.75)
+grit = noise("grit", 260, octaves = 2, gain = 0.8)
+broad = noise("broad", 3, octaves = 5)
+mid = noise("mid", 17, octaves = 4, gain = 0.6)
+peel = noise("peel", 95, octaves = 2, gain = 0.5)
+h = 0 * u
+fold = 0 * u
+crease = 0 * u
+if kind == "canister" {
+  // Pressed panel with the stiffening cross that fuel cans carry, and a rounded frame round it.
+  x = wrap(u - 0.5)
+  y = wrap(v - 0.5)
+  frame = box(x, y, 0.41, 0.43, 0.09)
+  inner = smooth(-0.014, 0.014, frame - 0.018)
+  d1 = abs(x * 1.06 - y) * 0.69
+  d2 = abs(x * 1.06 + y) * 0.69
+  cross_ = smooth(0.062, 0.034, min(d1, d2)) * smooth(0.02, 0.07, frame)
+  boss = smooth(0.11, 0.085, hypot(x, y))
+  rim = smooth(0.0, 0.020, frame) * smooth(0.050, 0.030, frame)
+  h = 0.016 * rim - 0.012 * inner + 0.014 * max(cross_, boss)
+}
+if kind == "ribbed" {
+  // Rings pressed round a barrel or bucket.
+  y = frac(v * 3 + 0.5) - 0.5
+  big = smooth(0.14, 0.06, abs(y))
+  thin = smooth(0.035, 0.012, abs(abs(y) - 0.24))
+  h = 0.020 * big + 0.007 * thin - 0.0015 * smooth(0.030, 0.008, abs(y))
+  h += 0.0009 * smooth(0.004, 0.001, abs(wrap(u - 0.28)))
+}
+if kind == "sheet" {
+  // Film: wide soft swells, long sharp creases where it was folded and short ones where it was crushed.
+  a, b = warp("f1", 3, 0.10, 4)
+  c, d = warp("f2", 5, 0.008, 2, a, b)
+  big = noise("big", 3, 4, octaves = 2, gain = 0.4, u = a, v = b)
+  r1 = ridges("r1", 3, 4, octaves = 3, sharp = 9, u = c, v = d)
+  patch = smooth(-0.1, 0.5, noise("crush", 4, octaves = 4))
+  r2 = ridges("r2", 11, 11, octaves = 2, sharp = 8, u = c, v = d) * patch
+  h = 0.030 * big + 0.0055 * blur(r1, 0.0015) + 0.0014 * blur(r2, 0.0012) + 0.0016 * noise("swell", 7, octaves = 2, u = c, v = d)
+  crease = clamp(r1 + 0.7 * r2)
+  fold = clamp((h - blur(h, 0.03)) / 0.006, -1, 1)
+}
+if kind == "scuffed" {
+  // A flat moulded face with a low step running round it.
+  lip = smooth(-0.004, 0.004, box(wrap(u - 0.5), wrap(v - 0.5), 0.40, 0.40, 0.06))
+  h = 0.0045 * lip + 0.0007 * peel
+}
+h += (kind == "sheet" ? 0.00005 : 0.00030) * peel + 0.00010 * grit + 0.0012 * broad
+hollow = clamp((blur(h, 0.016) - h) / 0.005)
+high = clamp((h - blur(h, 0.012)) / 0.004)
+
+col = color * (1 + 0.05 * broad + 0.03 * mid + 0.035 * fine + 0.03 * grit)
+rough = mix(0.62, 0.20, gloss) + 0.05 * mid + (kind == "sheet" ? 0.02 : 0.04) * peel
+if kind == "sheet" {
+  // Light catches the folds; where the film lies doubled it looks denser.
+  col = col * (1 + 0.14 * fold + 0.07 * noise("milk", 5, octaves = 4, gain = 0.5))
+  col = mix(col, col * 1.35 + #0c0d0e, 0.55 * crease * (0.4 + 0.6 * clamp(0.5 + mid)))
+  rough += 0.14 * crease
+}
+if faded {
+  // The sun turns the top chalky and pale, more in some places than others.
+  sun = smooth(-0.55, 0.65, noise("sun", 3, octaves = 6, gain = 0.6) + 0.35 * high)
+  chalk = saturate(col, 0.45) * 1.18 + #16161a
+  col = mix(col, chalk, faded * (0.25 + 0.65 * sun) * (kind == "sheet" ? 0.4 : 1))
+  rough += 0.30 * faded * sun
+}
+if scratches {
+  long_ = strokes("long", round(150 * scratches) + 10, 0.11, 0.00075, spread = PI, curve = 0.5)
+  short_ = strokes("short", round(520 * scratches) + 20, 0.028, 0.0006, spread = PI)
+  scuffat = cover(noise("scuffat", 5, octaves = 6, gain = 0.6) + 0.8 * high, 0.30 * scratches, 0.25)
+  rub = scuffat * smooth(0.05, 0.65, noise("rub", 90, 24, octaves = 3, gain = 0.7) + 0.3 * grit)
+  line = clamp(long_ + 0.8 * short_ * (0.3 + 0.7 * scuffat))
+  pale = saturate(color, 0.5) * 1.35 + #2a2826
+  col = mix(col, pale, clamp(line * 0.75 + rub * 0.45) * scratches ^ 0.4)
+  h -= 0.00055 * line
+  rough += 0.22 * clamp(line + rub)
+}
+if dirt {
+  where = 0.55 * noise("dirt", 6, octaves = 8, gain = 0.66) + 2.2 * hollow + 0.3 * grit
+  grime = cover(where, 0.40 * dirt, 0.45)
+  col = mix(col, dirt_color * (0.75 + 0.3 * fine + 0.25 * grit), grime * (0.22 + 0.38 * dirt))
+  rough = mix(rough, 0.85, grime * 0.8)
+  // Rain has pulled it down in runs.
+  seed = smooth(0.35, 0.75, noise("runat", 34, 11, octaves = 4, gain = 0.65)) * smooth(0.0, 0.5, noise("runzone", 4, octaves = 4))
+  run = drip(seed, 0.22)
+  col = mix(col, dirt_color * 0.75, clamp(run * 1.4) * 0.45 * dirt)
+  rough = mix(rough, 0.75, clamp(run) * dirt * 0.6)
+  dust = cover(noise("dust", 40, octaves = 4, gain = 0.7) + 0.6 * broad, 0.3 * dirt, 0.5)
+  col = mix(col, #8c8270, 0.22 * dust)
+}
+if mud {
+  spl = cells("splat", 46, jitter = 1)
+  zone = smooth(-0.3, 0.6, noise("mudzone", 3, octaves = 5) + mud - 0.55)
+  drop = smooth(0.03, 0.0, spl.near - per(spl.id, "r", 0.05, 0.55) * zone + 0.10 * noise("jag", 110, octaves = 3)) * (per(spl.id, "on") < 0.75)
+  patch = cover(noise("mudpatch", 5, octaves = 8, gain = 0.64) + 0.6 * hollow + 0.5 * zone, 0.5 * mud, 0.06)
+  m = clamp(max(drop, patch))
+  lump = noise("lump", 45, octaves = 4, gain = 0.65)
+  col = mix(col, #6a5236 * (0.8 + 0.3 * lump + 0.2 * grit), m)
+  h += m * (0.0022 + 0.0022 * lump)
+  rough = mix(rough, 0.9, m)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

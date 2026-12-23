@@ -1,0 +1,153 @@
+about "A crack to put on a wall or floor: from a hairline to broken open, single, forked, or running out from one point."
+group "Stickers"
+on "concrete"
+choice form = line | forked | star | web "How it runs."
+dial open = 0.35 "From a hairline to broken open."
+dial branches = 0.5 "Side cracks."
+dial jagged = 0.5 "How ragged the line is."
+dial chips = 0.35 "Pieces broken out along it."
+dial length = 0.7 "How far it runs."
+color inside = #1c1916 "Colour in the depth of the crack."
+color edge = #a8a196 "Freshly broken material at the edges."
+look "Hairline": open=0.02, branches=0.3, chips=0, jagged=0.4
+look "Forked split": form=forked, open=0.45, branches=0.7
+look "Broken open": open=1, chips=0.9, branches=0.6, jagged=0.7
+look "Struck": form=star, open=0.4, chips=0.5, branches=0.4
+look "Crazed patch": form=web, open=0.2, chips=0.2, length=0.6
+look "Old and dark": open=0.55, edge=#6f685d, chips=0.3, branches=0.6
+look "Red brick": open=0.5, edge=#b0705a, inside=#22110c, chips=0.6
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y)
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+grain = noise("grain", 70, octaves = 4, gain = 0.7)
+// Every line is bent the same way, so that side cracks stay joined to their trunk.
+amp = 0.3 + 1.4 * jagged
+xj = x + amp * (0.010 * noise("jx", 11, octaves = 3, gain = 0.6) + 0.0035 * noise("jx2", 44, octaves = 3))
+yj = y + amp * (0.010 * noise("jy", 11, octaves = 3, gain = 0.6) + 0.0035 * noise("jy2", 44, octaves = 3))
+thin = 0.0017 + 0.0105 * open ^ 1.6
+// gap: below 0 is inside the crack. wide: half its width there.
+gap = 0 * u + 1
+wide = 0 * u
+
+// One straight piece, from half-width a to half-width b.
+fn piece(x0, y0, x1, y1, a, b) {
+  px = xj - x0
+  py = yj - y0
+  dx = x1 - x0
+  dy = y1 - y0
+  t = clamp((px * dx + py * dy) / (dx * dx + dy * dy + 0.000001))
+  w = mix(a, b, t)
+  return hypot(px - dx * t, py - dy * t) - w, w
+}
+
+long = 0.22 + 0.21 * length
+if form == "line" || form == "forked" {
+  tilt = rand("tilt", 0, -0.55, 0.55)
+  ox = cos(tilt)
+  oy = sin(tilt)
+  side_x = -oy
+  side_y = ox
+  px = -ox * long
+  py = -oy * long
+  pw = thin * 0.12
+  for k in 1..11 {
+    t = k / 10
+    bend = rand("bend", k, -0.040, 0.040) * (0.5 + jagged) + 0.07 * sin(PI * t * rand("s", 0, 0.8, 2.2) + rand("p", 0, 0, TAU)) * sin(PI * t)
+    qx = ox * long * (2 * t - 1) + side_x * bend
+    qy = oy * long * (2 * t - 1) + side_y * bend
+    qw = thin * (0.12 + sin(PI * clamp(t * 0.94 + 0.03)) ^ 0.8) * rand("thick", k, 0.6, 1.25)
+    s = piece(px, py, qx, qy, pw, qw)
+    wide = s.x < gap ? s.y : wide
+    gap = min(gap, s.x)
+    // Side cracks leave at a slant and die away.
+    if k < 10 {
+      if rand("has", k) < branches * 0.95 + (form == "forked" && k == 4 ? 1 : 0) {
+        big = form == "forked" && (k == 4 || k == 6)
+        turn = tilt + (rand("way", k) < 0.5 ? -1 : 1) * rand("out", k, 0.45, 1.25) + (rand("back", k) < 0.3 ? PI : 0)
+        step_ = big ? long * 0.22 : rand("step", k, 0.016, 0.052) * (0.6 + 0.6 * length)
+        bx = qx
+        by = qy
+        bw = qw * (big ? 0.85 : 0.55)
+        for j in 0..4 {
+          turn2 = turn + rand("turn", k * 8 + j, -0.55, 0.55)
+          cx = bx + cos(turn2) * step_
+          cy = by + sin(turn2) * step_
+          cw = bw * (big ? 0.72 : 0.55)
+          s2 = piece(bx, by, cx, cy, bw, j == 3 ? 0.00015 : cw)
+          wide = s2.x < gap ? s2.y : wide
+          gap = min(gap, s2.x)
+          bx = cx
+          by = cy
+          bw = cw
+        }
+      }
+    }
+    px = qx
+    py = qy
+    pw = qw
+  }
+}
+if form == "star" {
+  many = round(5 + 4 * branches)
+  first = rand("first", 0, 0, TAU)
+  for k in 0..10 {
+    if k < many {
+      turn = first + (k + rand("jit", k, -0.3, 0.3)) / many * TAU
+      reach = long * rand("reach", k, 0.55, 1.05)
+      px = 0
+      py = 0
+      pw = thin * rand("thick", k, 0.7, 1.2)
+      for j in 0..5 {
+        turn2 = turn + rand("turn", k * 8 + j, -0.45, 0.45)
+        qx = px + cos(turn2) * reach / 5
+        qy = py + sin(turn2) * reach / 5
+        qw = pw * 0.74
+        s = piece(px, py, qx, qy, pw, j == 4 ? 0.00015 : qw)
+        wide = s.x < gap ? s.y : wide
+        gap = min(gap, s.x)
+        if j == 1 && rand("fork", k) < branches {
+          a3 = turn2 + (rand("fway", k) < 0.5 ? -1 : 1) * 0.8
+          s2 = piece(qx, qy, qx + cos(a3) * reach * 0.28, qy + sin(a3) * reach * 0.28, qw * 0.8, 0.00015)
+          wide = s2.x < gap ? s2.y : wide
+          gap = min(gap, s2.x)
+        }
+        px = qx
+        py = qy
+        pw = qw
+      }
+    }
+  }
+  // Crushed where it was struck.
+  hole = thin * 2.2 + 0.006 - hypot(xj, yj)
+  wide = -hole < gap ? thin : wide
+  gap = min(gap, -hole * 0.7)
+}
+if form == "web" {
+  c = cells("web", 7, jitter = 1, u = 0.5 + xj, v = 0.5 + yj)
+  fade = smooth(long + 0.02, long * 0.35, r + 0.09 * noise("patch", 4, octaves = 3))
+  w = thin * 1.0 * fade * (0.6 + 0.6 * noise("w", 13, octaves = 2))
+  s = c.edge / 7 - w
+  wide = w
+  gap = fade > 0.02 ? s : 1
+}
+
+cut = smooth(pixel * 0.7, -pixel * 0.7, gap)
+// Broken out pieces: sharp shards beside the widest places.
+spall = cells("spall", 17, jitter = 1, u = 0.5 + xj, v = 0.5 + yj)
+near_ = smooth(thin * 1.5 + 0.034 * chips, thin * 0.6, gap)
+lost = chips ? (per(spall.id, "lost") < chips * 0.75) * smooth(0.02, 0.06, spall.edge) * near_ * smooth(thin * 0.15, thin * 0.6, wide) : 0 * u
+lip = smooth(0.0035 + 0.35 * thin, 0.0008, gap) * (1 - cut)
+dust = smooth(0.030 + thin * 2, 0, gap) * (0.5 + 0.5 * noise("dust", 9, octaves = 5, gain = 0.6))
+
+chip_col = tint(edge, 0.90 + 0.18 * grain + 0.14 * per(spall.id, "tone", -1, 1))
+col = mix(chip_col * 0.72, chip_col, lost)
+col = mix(col, tint(inside, 1 + 0.25 * grain), cut)
+deep_dark = smooth(0, thin, -gap)
+col = mix(col, inside * 0.55, cut * deep_dark)
+out color = col
+out alpha = clamp(max(cut, lost * 0.96, lip * (0.30 + 0.35 * open), dust * 0.16 * (0.3 + open))) * free
+depth = 0.0025 + 0.024 * open
+out height = (-depth * cut * (0.45 + 0.55 * smooth(0, thin, -gap)) - lost * (0.0022 + 0.004 * open + 0.0025 * spall.near) + lost * 0.0007 * grain - 0.0007 * lip) * free
+out rough = 0.90 + 0.08 * grain

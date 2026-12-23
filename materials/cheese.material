@@ -1,0 +1,103 @@
+about "Cheese: holes, blue veins, white rind, crumbly or melted."
+group "Food and toys"
+color color = #ecc35c "Cheese."
+color mold_color = #4c6a72 "Colour of the veins."
+count size = 5 in 2..12 "Holes across the tile."
+dial holes = 0.6 "How many holes."
+dial veins = 0 "Blue mould."
+dial rind = 0 "Soft white rind."
+dial crumbly = 0.1 "0 = smooth cut, 1 = broken by hand."
+dial melted = 0 "Baked until it bubbles and browns."
+look "Cheddar block": color=#e59a35, holes=0, crumbly=0.45
+look "Blue cheese": color=#efe6cd, veins=0.8, holes=0.15, crumbly=0.6
+look "Soft white rind": color=#efe0b8, rind=1, holes=0, crumbly=0
+look "Parmesan": color=#e6cd8f, holes=0, crumbly=1
+look "Melted on pizza": color=#eab94e, melted=1, holes=0.3
+look "Mouse cheese": color=#f6c21e, size=3, holes=1, crumbly=0
+
+k = size
+soft_ = noise("soft", 3, octaves = 5)
+fine = noise("fine", 40, octaves = 6, gain = 0.62)
+grit = noise("grit", 160, octaves = 3, gain = 0.8)
+h = 0.0025 * soft_ + 0.0004 * fine
+col = tint(color, 1 + 0.06 * soft_ + 0.03 * fine, 0.02 * soft_)
+rough = 0.34 + 0.07 * soft_ + 0.05 * fine
+// Marks of the knife.
+knife = noise("knife", 2, 60, 3, 0.6)
+h += 0.0006 * knife * (1 - crumbly)
+col = col * (1 + 0.025 * knife)
+
+if crumbly {
+  // Broken: short, scaly faces and grains.
+  a, b = warp("bw", 6, 0.03, 4)
+  fn face(tag, n) {
+    c = cells(tag, n, jitter = 1, u = a, v = b)
+    return (per(c.id, tag + "z", -0.5, 0.5) + 0.9 * (per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y)) * smooth(0, 0.10, c.edge)
+  }
+  f1 = face("f1", 6)
+  f2 = face("f2", 16)
+  f3 = face("f3", 42)
+  rough_ = 0.020 * f1 + 0.012 * f2 + 0.0045 * f3 + 0.0016 * fine + 0.0005 * grit
+  h += crumbly * rough_
+  col = tint(col, 1 + crumbly * (0.16 * f2 + 0.14 * f3 + 0.06 * grit + 0.10 * worn(rough_, 0.01)))
+  spots = cells("salt", 60)
+  salt = smooth(0.22, 0.10, spots.near) * (per(spots.id, "s") < 0.12 * crumbly)
+  col = mix(col, #fbf4e2, 0.8 * salt)
+  rough += 0.34 * crumbly
+}
+if holes {
+  // Round bubbles, cut open at different depths: a dark wall above, light on the floor.
+  hollow = 0
+  inner = 0
+  for q in 0..3 {
+    tag = "hole" + q
+    n = q == 0 ? k : q == 1 ? k * 2 : k * 4
+    a, b = warp(tag + "w", n, 0.07 / n, 2)
+    c = cells(tag, n, jitter = 0.8, u = a, v = b)
+    r = per(c.id, tag + "r", 0.22, 0.44) * (per(c.id, tag + "p") < holes * (q == 0 ? 0.85 : 0.35))
+    sink = sqrt(clamp(1 - (c.near / max(r, 0.001)) ^ 2)) * (r > 0) * r / n
+    hollow = max(hollow, sink * (0.7 + 0.3 * per(c.id, tag + "d")))
+    inner = max(inner, smooth(r, r * 0.86, c.near) * (r > 0))
+  }
+  h = mix(h, blur(h, 0.004), inner) - 0.85 * hollow
+  col = mix(col, col * mix(color, #ffffff, 0.35) * (1.02 - 6 * hollow), 0.85 * inner)
+  rough = mix(rough, 0.22, inner)
+}
+if veins {
+  a, b = warp("vw", 4, 0.07, 5)
+  net = ridges("vein", 5, octaves = 4, sharp = 4, u = a, v = b)
+  blot = cover(noise("blot", 8, octaves = 6, gain = 0.6, u = a, v = b), 0.30 * veins, 0.18)
+  m = clamp(max(net * smooth(-0.3, 0.3, noise("vm", 3, octaves = 3) + veins - 0.5) * 1.3, blot) * (0.75 + 0.6 * fine)) * smooth(0, 0.2, veins)
+  deep = smooth(0.35, 0.9, m)
+  col = mix(col, mix(mold_color * 1.5, mold_color, deep) * (0.85 + 0.35 * grit), 0.88 * smooth(0.12, 0.6, m))
+  h -= 0.006 * smooth(0.2, 1, m)
+  rough = mix(rough, 0.85, m)
+}
+if rind {
+  // White fur, pressed by the mat it ripened on, worn through in places.
+  mat = 0.5 + 0.5 * cos(TAU * 14 * v + 0.8 * noise("mat", 5, octaves = 2))
+  where = smooth(0.98 - 1.1 * rind, 1.25 - 1.1 * rind, 0.55 + 0.35 * noise("rw", 4, octaves = 7, gain = 0.65) + 0.10 * mat)
+  fuzz = noise("fuzz", 70, octaves = 4, gain = 0.75)
+  wrinkle = maze("wr", 34)
+  h += where * (0.0040 + 0.0035 * mat + 0.0016 * wrinkle + 0.0008 * fuzz)
+  col = mix(col, #f1ede2 * (0.92 + 0.05 * mat + 0.05 * wrinkle + 0.05 * fuzz), 0.95 * where)
+  rough = mix(rough, 0.86 + 0.10 * fuzz - 0.10 * wrinkle, where)
+}
+if melted {
+  a, b = warp("mw", 3, 0.12, 4)
+  flow = noise("flow", 4, 5, 4, 0.45, a, b)
+  bl = cells("blister", k * 2, jitter = 1, u = a, v = b)
+  size_ = per(bl.id, "bs", 0.2, 0.5) * (per(bl.id, "bp") < 0.6)
+  dome = sqrt(clamp(1 - (bl.near / max(size_, 0.001)) ^ 2)) * (size_ > 0)
+  mh = 0.016 * flow + 0.10 / k * dome * 0.6
+  brown = clamp(0.75 * dome * per(bl.id, "bb", 0.4, 1.3) + 0.30 * noise("brown", 6, octaves = 6, gain = 0.6) + 0.12 * fine - 0.08)
+  mc = ramp(brown, 0, color * 1.05, 0.35, color * rgb(0.95, 0.78, 0.55), 0.65, #a8602a, 1, #5f2f16) * (1 + 0.12 * flow)
+  oil = smooth(0.1, 0.5, noise("oil", 5, octaves = 4) - 0.5 * dome)
+  mc = mix(mc, mc * rgb(1.0, 0.72, 0.42), 0.55 * oil)
+  h = mix(h, mh + 0.4 * h, melted)
+  col = mix(col, mc, melted)
+  rough = mix(rough, 0.20 + 0.45 * smooth(0.4, 0.8, brown) - 0.10 * oil, melted)
+}
+out color = col
+out rough = rough
+out height = h

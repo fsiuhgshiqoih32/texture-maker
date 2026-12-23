@@ -1,0 +1,146 @@
+about "Soft moss with small mushrooms that glow in the dark."
+group "Nature"
+color color = #3f6a2c "Colour of the moss."
+color cap_color = #46d8d0 "Colour of the mushrooms and their light."
+dial glow = 0.7 "How strongly they shine."
+dial mushrooms = 0.3 "How many mushrooms."
+count size = 9 in 4..18 "Large mushrooms across the tile."
+dial spots = 0.3 "Light dots on the caps."
+dial spores = 0.35 "Tiny glowing specks in the moss."
+dial ground = 0.1 "Dark soil that shows between the cushions."
+look "Fairy forest": cap_color=#ff6ad0, color=#3a6a4a, spots=0.9, size=6, mushrooms=0.5
+look "Fireflies": mushrooms=0, spores=1, cap_color=#ffd84a, color=#4c6a24, ground=0.15
+look "Toadstools by day": glow=0, cap_color=#c42a1c, spots=1, size=6, spores=0, color=#5c8a2e, mushrooms=0.45
+look "Purple cave": color=#4a3a72, cap_color=#a06aff, size=14, mushrooms=0.7, ground=0.6
+look "Brown button caps": glow=0, spores=0, cap_color=#b08050, spots=0, size=8, mushrooms=1, color=#50702c, ground=0.5
+look "Radioactive": color=#2c3a1a, cap_color=#8aff2a, glow=1, size=4, mushrooms=0.5, ground=0.8, spores=0.7
+look "Frozen lichen": color=#8fb0a8, cap_color=#8ad0ff, size=16, mushrooms=0.35, glow=0.45, ground=0.1, spots=0
+
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 5)
+a, b = warp("w", 9, 0.02, 4)
+
+// Cushions of moss: round lumps of three sizes, with soil in the gaps.
+c1 = cells("lump1", 7, jitter = 1, u = a, v = b)
+c2 = cells("lump2", 17, jitter = 1, u = a, v = b)
+dome1 = sqrt(clamp(1 - (c1.near / 0.85) ^ 2))
+dome2 = sqrt(clamp(1 - (c2.near / 0.85) ^ 2))
+big = noise("big", 3, octaves = 3)
+cushion = 0.62 * dome1 + 0.38 * dome2 + 0.22 * big
+// Between small cushions the moss thins out, never with a sharp edge.
+fray = noise("fray", 14, octaves = 6, gain = 0.65)
+bare = 0 * u
+if ground { bare = cover(0.9 * fray - 0.55 * dome2 - 0.35 * dome1 + 0.25 * cloud, 0.42 * ground, 0.7) }
+h = 0.030 * cushion - 0.003 * bare
+
+// Leaves: little stars and sprigs that stand up from the cushion.
+scatter sprig (54, each = 9) {
+  keep = same() < 0.42 && at(bare) < same(0.25, 0.95)
+  shape = "leaf"
+  angle = i / 9 * TAU + gauss(0.3)
+  length = 0.0115 * same(0.7, 1.3) * rnd(0.8, 1.2)
+  width = 0.0022
+  rise = rnd(0.45, 0.95)
+  bend = gauss(0.4)
+  z = same(0, 0.0035)
+  color = tint(color, same(0.70, 1.25) * rnd(0.85, 1.15), gauss(0.05))
+  tip = 0.6
+  tip_color = tint(mix(color, #e6f0a0, 0.35), rnd(1.15, 1.45))
+  rough = 0.85
+}
+scatter tuft (125, each = 3) {
+  keep = at(bare) < rnd(0.3, 1.1)
+  shape = "blade"
+  angle = rnd(0, TAU)
+  length = rnd(0.0057, 0.0133)
+  width = 0.0016
+  rise = rnd(0, 0.5)
+  bend = gauss(0.8)
+  color = tint(color, rnd(0.55, 1.15), gauss(0.06))
+  tip = 0.5
+  tip_color = tint(mix(color, #dfe89a, 0.22), rnd(1.0, 1.4))
+  rough = 0.92
+}
+s = draw(sprig)
+t = draw(tuft)
+soil = ramp(0.5 + 0.3 * fine + 0.25 * grit, 0, #16110c, 0.5, #2c2219, 1, #4a3b2b)
+soil = mix(soil, color * 0.10, 0.55) * 0.75
+under = color * (0.22 + 0.10 * fine) 
+col = mix(under, soil, bare)
+rough = 0.92 + 0.04 * grit
+shade = 0.55 + 0.55 * smooth(0.1, 1.0, cushion)
+col = mix(col, t.color * shade, t.cover)
+col = mix(col, s.color * (0.70 + 0.40 * shade), s.cover)
+h += 0.0022 * fine * bare + 0.45 * max(t.height * t.cover, s.height * s.cover)
+col = tint(col, 1 + 0.10 * cloud, 0.03 * cloud)
+
+// Mushrooms: small ones first, the larger ones stand above them. Each has a domed cap with fine
+// lines at the rim, and lights the moss around it.
+light = 0 * u
+self = 0 * u
+for j in 0..4 {
+  tag = "cap" + j
+  n = round(size * (j == 0 ? 5 : j == 1 ? 3 : j == 2 ? 1.8 : 1))
+  a2, b2 = warp(tag + "w", n * 2, 0.04 / n, 2)
+  c = cells(tag, n, jitter = 1, u = a2, v = b2)
+  px = a2 - c.x / n
+  py = b2 - c.y / n
+  zone = at(noise("zone", 3, octaves = 4), px, py)
+  is = per(c.id, tag + "is") + 0.5 * zone < mushrooms * (0.72 - 0.08 * j) 
+  is = mushrooms > 0 ? is : 0 * u
+  r = per(c.id, tag + "r", 0.17, 0.36)
+  // Seen a little from the side: the cap leans one way.
+  turn = per(c.id, tag + "t", 0, TAU)
+  x = c.x * cos(turn) + c.y * sin(turn)
+  y = (c.y * cos(turn) - c.x * sin(turn)) * per(c.id, tag + "e", 1.0, 1.22)
+  q = hypot(x, y) / r
+  ang = atan2(y, x)
+  cut = smooth(0, 0.05, c.edge)
+  m = smooth(1.0, 0.93, q) * is * smooth(0, 0.02, c.edge)
+  dome = sqrt(clamp(1 - (0.94 * q) ^ 2))
+  nib = 0.10 * exp(-(q / 0.22) ^ 2) * per(c.id, tag + "nib")
+  lines_ = 0.5 + 0.5 * cos(ang * round(per(c.id, tag + "ln", 18, 26)))
+  gill = lines_ * smooth(0.45, 0.95, q)
+  under_shade = smooth(1.55, 0.95, q) * is * cut * (1 - m)
+  col = col * (1 - 0.55 * under_shade * (1 - 0.6 * glow))
+  halo = is * exp(-max(q - 1, 0) * 1.5) * smooth(0, 0.22, c.edge)
+  light = max(light * (1 - m), halo * (1 - m) * (0.5 + 0.17 * j))
+  stand = blur(h, 0.4 * 0.3 / n) + (0.10 + 0.32 * dome + nib - 0.018 * gill) * r / n * 1.25 + 0.003
+  h = mix(h, max(stand, h * 0 + stand), m)
+  tone = tint(cap_color, per(c.id, tag + "v", 0.75, 1.15) * (0.78 + 0.30 * dome) * (1 - 0.22 * gill), 0.05 * per(c.id, tag + "wa", -1, 1))
+  tone = mix(tone, mix(cap_color, #fff6e0, 0.55), 0.55 * smooth(0.86, 1.0, q) + 0.25 * exp(-(q / 0.3) ^ 2))
+  dot = 0 * u
+  if spots {
+    d = cells(tag + "sp", n * 9, jitter = 0.9, u = a2, v = b2)
+    dr = per(d.id, tag + "dr", 0.12, 0.36)
+    dot = smooth(dr, dr - 0.10, d.near) * (per(d.id, tag + "di") < 0.75 * spots) * smooth(0.97, 0.80, q) * m
+    tone = mix(tone, #f4ecdc, 0.92 * dot)
+    h += 0.018 / n * dot
+  }
+  col = mix(col, tone * (1 - 0.35 * glow), m)
+  rough = mix(rough, 0.38 + 0.12 * per(c.id, tag + "ro") + 0.25 * dot, m)
+  self = mix(self, (0.10 + 0.55 * smooth(0.35, 1.0, q) ^ 1.6 * (0.55 + 0.45 * lines_) + 0.45 * dot) * per(c.id, tag + "gl", 0.55, 1.1), m)
+}
+speck = 0 * u
+if spores {
+  p = cells("spore", 46, jitter = 1)
+  far = noise("sporezone", 6, octaves = 4)
+  on = per(p.id, "on") + 0.4 * far < 0.55 * spores
+  pr = per(p.id, "pr", 0.07, 0.19)
+  bead = smooth(pr, pr * 0.6, p.near) * on * (1 - smooth(0, 0.1, self))
+  soft = on * exp(-p.near / 0.16) * smooth(0, 0.2, p.edge) * (1 - smooth(0, 0.1, self))
+  speck = bead + 0.22 * soft
+  col = mix(col, mix(cap_color, #ffffff, 0.35), bead)
+  h += 0.0016 * bead
+  rough = mix(rough, 0.35, bead)
+}
+if glow {
+  lamp = saturate(cap_color, 1.15)
+  lit = light ^ 1.5 * (0.35 + 0.65 * grey(col) / max(grey(color), 0.02))
+  out glow = glow * (lamp * self * 0.80 + lamp * 0.40 * lit + mix(lamp, #ffffff, 0.2) * 1.0 * speck)
+  col = col * (1 - 0.30 * glow)
+}
+out color = col
+out rough = rough
+out height = h

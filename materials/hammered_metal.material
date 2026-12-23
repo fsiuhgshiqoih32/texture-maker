@@ -1,0 +1,44 @@
+about "Hand-hammered metal: bowls, armour, treasure."
+group "Metal"
+color color = #e0b45a "Metal colour. Silver #d3d5d8, copper #d08a66, iron #8f8d8a."
+count dents = 10 in 4..40 "Hammer marks across the tile."
+dial depth = 0.5 "How deep the marks are."
+dial tarnish = 0.25 "Dark patina in the hollows."
+dial scratches = 0.3 "Fine scratches."
+dial gloss = 0.65 "0 = satin, 1 = polished."
+look "Old silver": color=#d3d5d8, tarnish=0.6
+look "Copper pot": color=#d08a66, dents=8, tarnish=0.25, gloss=0.8
+look "Blacksmith's iron": color=#6d6b69, dents=6, depth=0.8, tarnish=0.8, gloss=0.25
+look "Royal gold": color=#f2c462, dents=14, tarnish=0.1, gloss=0.95
+
+k = dents
+a, b = warp("w", k, 0.10 / k, 2)
+one = cells("one", k, jitter = 0.9, u = a, v = b)
+two = cells("two", round(k * 1.45), jitter = 1, u = a, v = b)
+// Each blow leaves a shallow bowl; neighbours meet in a soft ridge.
+bowl = (one.near / 0.7) ^ 2 * per(one.id, "a", 0.6, 1.2)
+bowl2 = (two.near / 0.7) ^ 2 * per(two.id, "b", 0.4, 1)
+fine = noise("fine", 60, octaves = 5, gain = 0.62)
+cloud = noise("cloud", 3, octaves = 6)
+h = depth * (0.17 * min(bowl, 1.2) + 0.05 * min(bowl2, 1.1)) / k + 0.0004 * cloud + 0.00006 * fine
+high = worn(h, 0.35 / k)
+
+col = tint(color, 0.96 + 0.05 * cloud + 0.04 * per(one.id, "v", -1, 1))
+rough = mix(0.46, 0.12, gloss) + 0.04 * cloud + 0.05 * fine + 0.04 * per(one.id, "r")
+metal = 1
+if tarnish {
+  old = cover(-0.45 * high + noise("old", 5, octaves = 8, gain = 0.62), 0.85 * tarnish, 0.6)
+  col = mix(col, color * rgb(0.24, 0.19, 0.16), 0.82 * old)
+  rough = mix(rough, 0.62, 0.8 * old)
+  metal = 1 - 0.15 * old
+}
+if scratches {
+  s = max(strokes("s1", floor(300 * scratches), 0.10, 0.0006, 0, PI, 0.05), 0.7 * strokes("s2", floor(700 * scratches), 0.05, 0.0004, 0, PI))
+  rough += 0.14 * s
+  col = mix(col, color * 1.1, 0.4 * s)
+  h -= 0.00008 * s
+}
+out color = col
+out rough = rough
+out metal = metal
+out height = h

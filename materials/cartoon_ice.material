@@ -1,0 +1,94 @@
+about "Cartoon ice: clear blue with drawn cracks, shine stripes and snow."
+group "Cartoon"
+color color = #7cc8ee "Ice."
+color light_color = #eafaff "Cracks and shine."
+color deep_color = #3a86c8 "Deep places."
+count cracks = 3 in 1..8 "Plates across the tile."
+dial shine = 0.5 "Slanting stripes of light."
+dial bubbles = 0.3 "Trapped bubbles."
+dial snow = 0 "Snow on top."
+choice style = lake | blocks "A frozen lake, or cut blocks as in an ice palace."
+look "Snowy lake": snow=0.6, cracks=4
+look "Ice palace": style=blocks, cracks=4, color=#a5e0f7, deep_color=#5aa5dc, shine=0.8, bubbles=0.1
+look "Deep lake": color=#2f7fb8, deep_color=#123f7a, light_color=#b5e6ff, bubbles=0.8, shine=0.2, cracks=2
+look "Broken ice": cracks=7, shine=0.25, deep_color=#1f5fa5, bubbles=0
+look "Poison ice": color=#8fe08a, light_color=#f0ffd8, deep_color=#2f8f6a, bubbles=0.7
+look "Igloo": style=blocks, snow=0.75, cracks=3, color=#cfe9f7, light_color=#ffffff, deep_color=#86b8dc, bubbles=0
+
+k = cracks
+soft_ = noise("soft", 3, octaves = 2)
+// Flat patches of depth with soft borders.
+a, b = warp("w", 4, 0.03, 2)
+patch = noise("patch", 4, octaves = 2, gain = 0.35, u = a, v = b)
+s = 0.03
+col = mix(color, deep_color, 0.55 * smooth(-s, s, patch - 0.05) + 0.30 * smooth(-s, s, patch - 0.28))
+col = mix(col, light_color, 0.28 * smooth(-s, s, -patch - 0.22))
+h = 0
+rough = 0.12
+if style == "blocks" {
+  rows = 2 * max(1, round(k * 0.75))
+  t = bricks(k, rows)
+  d = box(t.x, t.y, t.w / 2 - 0.018 / k, t.h / 2 - 0.018 / k, 0.05 / k)
+  body = smooth(0, 0.012 / k, d)
+  rim = smooth(0.10 / k, 0.06 / k, d) * body
+  up = -t.x / t.w - t.y / t.h
+  col = tint(col, per(t.id, "v", 0.90, 1.10))
+  col = mix(col, light_color, 0.85 * rim * smooth(-0.05, 0.10, up))
+  col = mix(col, deep_color, 0.65 * rim * smooth(0.05, -0.10, up))
+  col = mix(deep_color * 0.72, col, body)
+  h = (0.12 * smooth(0, 0.14 / k, d) * body + 0.02 * per(t.id, "z") * body) / k
+  off = per(t.id, "off", 0, 1)
+  net = max(3, k * 2)
+} else {
+  body = 1
+  off = 0
+  net = k
+}
+// Cracks: straight pieces with a bright line, a dark one below it and a pale veil.
+a2, b2 = warp("cw", max(3, net * 2), 0.030 / net, 1)
+c = cells("plate", net, jitter = 1, u = a2, v = b2)
+e = c.edge / net
+part = smooth(-0.55, -0.30, noise("cm", net + 1, octaves = 1) + (style == "blocks" ? -0.25 : 0.12))
+wide = (0.0050 + 0.0060 * smooth(0.55, 0.95, c.near)) * part * (style == "blocks" ? 0.55 : 1)
+line_ = smooth(wide + 0.0012, wide - 0.0012, e) * (wide > 0.0012) * body
+far = at(line_, u - 0.005, v - 0.008)
+veil = smooth(0.040, 0.030, e) * part * per(c.id, "veil", 0, 1) * body
+col = mix(col, light_color, 0.30 * veil)
+col = mix(col, deep_color * 0.85, 0.75 * far * (1 - line_))
+col = mix(col, light_color, line_)
+h -= 0.0035 * line_
+if shine {
+  // Two stripes side by side, broad and thin, in some of the plates.
+  x = (u + v + off) * 6
+  p = x - floor(x)
+  stripes = max(smooth(0.10, 0.12, p) * smooth(0.36, 0.34, p), smooth(0.44, 0.46, p) * smooth(0.54, 0.52, p))
+  lane = floor(x) % 6
+  spot = smooth(0.10, 0.13, noise("lane", 4, octaves = 1) + 0.55 * shine - 0.25 + 0.15 * per(lane, "ln", -1, 1))
+  col = mix(col, light_color, 0.48 * stripes * spot * body * (1 - line_))
+}
+if bubbles {
+  for q in 0..2 {
+    n = q == 0 ? 9 : 18
+    o = cells("b" + q, n, jitter = 0.7)
+    r = per(o.id, "br" + q, 0.10, 0.30)
+    is_ = per(o.id, "bp" + q) < 0.45 * bubbles
+    f = 1.5 * pixel * n + 0.02
+    disc = is_ * smooth(r + f, r - f, o.near)
+    ring = disc * smooth(r * 0.70 - f, r * 0.70 + f, o.near)
+    dot = is_ * smooth(r * 0.24 + f, r * 0.24 - f, hypot(o.x + r * 0.34, o.y + r * 0.34))
+    col = mix(col, mix(col, light_color, 0.35), disc * body)
+    col = mix(col, light_color, max(0.75 * ring, dot) * body)
+  }
+}
+if snow {
+  lump = noise("snow", 5, octaves = 3, gain = 0.4) + (style == "blocks" ? 0.6 * smooth(0.0, -0.5, t.y / t.h) - 0.25 : 0)
+  m = cover(lump, 0.72 * snow, 0.015)
+  high = cover(lump, 0.45 * snow, 0.02)
+  col = mix(col, #b9d9ee, m)
+  col = mix(col, #ffffff, high)
+  h += 0.010 * m + 0.008 * blur(m, 0.02)
+  rough = mix(rough, 0.85, m)
+}
+out color = col
+out rough = rough + 0.03 * soft_
+out height = h

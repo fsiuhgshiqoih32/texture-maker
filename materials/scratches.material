@@ -1,0 +1,96 @@
+about "Scratches to put on metal, paint or a wall: fine wear, deep key scratches, a scuff or a tally of gouges."
+group "Stickers"
+on "painted_wood"
+choice form = wear | key | scuff | gouges "What made them."
+dial amount = 0.55 "How many."
+dial deep = 0.5 "How deep they cut."
+dial size = 0.55 "How far they spread."
+dial turn = 0.5 "Which way they run."
+color color = #b9bcc0 "Colour of what shows underneath."
+color burr = #5d554c "Dirt and burr beside the cut."
+look "Fine wear": form=wear, amount=0.6, deep=0.2
+look "Key scratches": form=key, amount=0.4, deep=0.65
+look "Scuffed": form=scuff, amount=0.65, deep=0.35, size=0.6
+look "Gouged": form=gouges, amount=0.5, deep=1
+look "Down to wood": form=key, color=#b98d5a, burr=#4a3521, deep=0.8, amount=0.6
+look "Pale on a wall": form=wear, color=#d8d3c6, burr=#8a857a, amount=0.8, size=0.85
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+reach = 0.14 + 0.27 * size
+way = (turn - 0.5) * PI
+// Turned coordinates: a runs along the scratches, b across them.
+a = x * cos(way) + y * sin(way)
+b = y * cos(way) - x * sin(way)
+cut = 0 * u
+edge = 0 * u
+smudge = 0 * u
+
+fn line_(a0, b0, long, wide, slant, bend) {
+  t = clamp((a - a0 + long * 0.5) / long)
+  path = b0 + (a - a0) * slant + bend * (4 * t * (1 - t)) + 0.0016 * noise("shake", 16, octaves = 3) + 0.0012 * noise("shake2", 60, octaves = 3)
+  w = wide * sin(PI * clamp(t * 0.96 + 0.02)) ^ 0.45 * (1 + 0.35 * noise("swell", 22, octaves = 3))
+  off = abs(b - path) + 0.0006 * grit + wide * 0.22 * noise("ragged", 90, octaves = 3)
+  on = (a > a0 - long * 0.5) * (a < a0 + long * 0.5)
+  return on * smooth(w + pixel * 0.7, max(w - pixel * 0.7, 0), off), on * smooth(w * 3 + 0.003, w, off) * sin(PI * t)
+}
+
+if form == "wear" {
+  zone = smooth(reach * 1.15, reach * 0.25, hypot(a * 0.85, b * 1.25) + 0.05 * noise("zone", 5, octaves = 4))
+  for j in 0..3 {
+    s = strokes("hair" + j, round(40 + 200 * amount), 0.06 + 0.065 * j, 0.0018 + 0.0006 * j, angle = way + (j - 1) * 0.16, spread = 0.18 + 0.12 * j, curve = 0.05)
+    cut = max(cut, clamp(s * 1.5) * zone * (1.0 - 0.14 * j))
+  }
+  smudge = zone * smooth(-0.2, 0.6, noise("film", 9, 24, octaves = 4, gain = 0.6)) * 0.22 * amount
+}
+if form == "key" {
+  many = round(2 + 8 * amount)
+  for k in 0..11 {
+    if k < many {
+      s = line_(rand("a", k, -0.14, 0.14) * (0.5 + size), rand("b", k, -0.55, 0.55) * reach, reach * rand("long", k, 0.8, 1.8),
+                0.0014 + 0.0022 * deep * rand("w", k, 0.5, 1.2), rand("slant", k, -0.16, 0.16), rand("bend", k, -0.035, 0.035))
+      cut = max(cut, s.x * rand("strong", k, 0.7, 1.0))
+      edge = max(edge, s.y)
+    }
+  }
+}
+if form == "scuff" {
+  zone = smooth(reach, reach * 0.2, hypot(a * 0.7, b * 1.9) + 0.06 * noise("zone", 7, octaves = 5, gain = 0.6))
+  lanes = noise("lanes", 2, 46, octaves = 4, gain = 0.68, u = 0.5 + a, v = 0.5 + b)
+  skid = noise("skid", 6, 90, octaves = 3, gain = 0.65, u = 0.5 + a, v = 0.5 + b)
+  body = smooth(0.05, 0.55, lanes + 0.55 * skid + 0.9 * zone - 0.85 + 0.5 * amount) * smooth(0.0, 0.25, zone)
+  cut = body * (0.55 + 0.35 * clamp(0.5 + grit))
+  smudge = zone * (0.25 + 0.25 * amount) * smooth(-0.3, 0.5, lanes)
+  for k in 0..7 {
+    s = line_(rand("a", k, -0.1, 0.1), rand("b", k, -0.4, 0.4) * reach, reach * rand("long", k, 0.5, 1.3), 0.0011 + 0.001 * deep, rand("slant", k, -0.08, 0.08), rand("bend", k, -0.02, 0.02))
+    cut = max(cut, s.x * (rand("on", k) < amount ? 1 : 0))
+    edge = max(edge, s.y * 0.5)
+  }
+}
+if form == "gouges" {
+  many = round(2 + 5 * amount)
+  for k in 0..7 {
+    if k < many {
+      s = line_(rand("a", k, -0.09, 0.09), (k - (many - 1) / 2) * reach * 1.15 / many + rand("b", k, -0.022, 0.022), reach * rand("long", k, 0.7, 1.35),
+                0.004 + 0.009 * deep * rand("w", k, 0.6, 1.1), rand("slant", k, -0.28, 0.28), rand("bend", k, -0.04, 0.04))
+      cut = max(cut, s.x)
+      edge = max(edge, s.y)
+    }
+  }
+}
+
+steel = tint(color, 1 + 0.14 * fine + 0.10 * grit + 0.10 * noise("along", 3, 70, u = 0.5 + a, v = 0.5 + b))
+col = mix(burr, steel, clamp(cut * 1.6))
+floor_ = smooth(0.75, 1.0, cut) * deep
+col = mix(col, steel * 0.72, floor_ * clamp(0.5 + 2 * fine))
+alpha = max(cut * (0.82 + 0.18 * deep), edge * (0.20 + 0.55 * deep) * clamp(0.55 + fine), smudge)
+col = mix(col, steel * 0.85, clamp(smudge * 2) * (1 - clamp(cut * 3)) * (1 - clamp(edge * 2)))
+depth = 0.0012 + 0.010 * deep ^ 1.5 * (form == "gouges" ? 1.6 : 1)
+out color = col
+out alpha = clamp(alpha) * free
+out height = (-depth * cut + depth * 0.45 * edge * (1 - clamp(cut * 2)) * deep) * free
+out rough = clamp(mix(0.75, 0.30, clamp(cut)) + 0.10 * fine + 0.10 * grit)
+out metal = smooth(0.35, 0.75, cut) * (grey(color) > 0.3 && color.b >= color.r * 0.95 ? 1 : 0)

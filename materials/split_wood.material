@@ -1,0 +1,77 @@
+about "The inside of a freshly split log: long torn fibres, splinters and grain."
+group "Wood"
+color color = #c39a69 "Fresh wood."
+color heart_color = #a06c45 "Darker heart wood."
+dial torn = 0.55 "How roughly it was torn."
+dial splinters = 0.45 "Loose splinters."
+dial knots = 0.25 "Knots."
+dial age = 0.15 "Grey from lying outside."
+dial burnt = 0 "Charred by fire."
+look "Red cedar": color=#b98060, heart_color=#864a35
+look "Birch": color=#d3bc94, heart_color=#b98f64, torn=0.35, splinters=0.6
+look "Old and grey": age=0.9, color=#a48a6b, heart_color=#7f6650
+look "Torn by a storm": torn=1, splinters=1
+look "Half burnt": burnt=0.6, torn=0.7
+
+a, b = warp("w", 3, 0.010, 4)
+bend = noise("bend", 3, 2, octaves = 4, gain = 0.45)
+kn = cells("knot", 3, 3, jitter = 0.9)
+has = per(kn.id, "on") < 0.6 * knots
+kr = hypot(kn.x, kn.y * 0.6) / per(kn.id, "size", 0.05, 0.11)
+eye = smooth(1.1, 0.85, kr) * has
+push = exp(0 - 0.35 * kr * kr) * has
+aa = a + 0.05 * push * (kn.x > 0 ? 1 : -1) * min(1, abs(kn.x) * 6)
+g1 = noise("g1", 9, 1, octaves = 5, gain = 0.6, u = aa, v = b)
+g2 = noise("g2", 46, 2, octaves = 4, gain = 0.7, u = aa, v = b)
+g3 = noise("g3", 180, 6, octaves = 3, gain = 0.8, u = aa, v = b)
+grit = noise("grit", 200, octaves = 2, gain = 0.8)
+// Fibres let go in steps: long narrow ledges with torn ends.
+st = (0.9 * g1 + 0.55 * noise("tear", 14, 2, octaves = 6, gain = 0.55, u = aa, v = b)) * (2 + 5 * torn)
+fr = st - floor(st)
+step = floor(st) + smooth(0, 0.14, fr)
+h = 0.0035 * bend + 0.0040 * g1 + torn * 0.0030 * step + 0.0014 * g2 + 0.0008 * g3 + 0.010 * eye + 0.008 * push
+lip = smooth(0.20, 0.0, fr) * torn
+heart = 0.65 * smooth(-0.7, 0.8, noise("heart", 2, 1, octaves = 4, gain = 0.5) + 0.5 * g1)
+ring = frac(3.2 * bend + 2.4 * g1 + 14 * a)
+late = smooth(0.35, 0.9, ring) * smooth(1, 0.93, ring)
+col = tint(mix(color, heart_color, heart), 0.98 + 0.10 * g2 + 0.12 * g3 - 0.13 * late + 0.05 * grit + 0.06 * per(floor(st) + 40, "s", -1, 1), 0.03 * g1)
+col = mix(col, heart_color * 0.45, 0.85 * eye)
+col = col * (1 - 0.30 * lip)
+rough = 0.82 + 0.06 * g3
+if splinters {
+  scatter bits (26, each = 2) {
+    keep = rnd() < 0.5 * splinters
+    shape = "strand"
+    angle = PI / 2 + gauss(0.07 + 0.10 * torn) + (rnd() < 0.5 ? PI : 0)
+    length = rnd(0.02, 0.13)
+    width = rnd(0.0004, 0.0018)
+    bend = gauss(0.08)
+    rise = rnd(0, 0.10)
+    crease = 0.6
+    z = at(h) + rnd(-0.0004, 0.0016)
+    color = tint(mix(color, heart_color, at(heart)), rnd(0.85, 1.22), gauss(0.02))
+    rough = 0.8
+  }
+  p = draw(bits)
+  col = mix(col, p.color * (1 + 0.10 * g3), p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+}
+deep = clamp((blur(h, 0.006) - h) / 0.004)
+col = col * (1 - 0.34 * deep)
+if age {
+  old = clamp(age * (0.9 + 0.5 * noise("old", 3, 2, octaves = 6, gain = 0.6)))
+  col = mix(col, tint(#8a857c, 0.95 + 0.22 * g2 + 0.24 * g3 - 0.12 * late - 0.3 * deep), clamp(old))
+}
+if burnt {
+  char_ = cover(noise("char", 3, octaves = 6, gain = 0.6) + 0.3 * g1, burnt, 0.25)
+  crisp = cells("crisp", 34, 20, jitter = 1, u = aa, v = b)
+  cut = smooth(0.09, 0.02, crisp.edge)
+  near = cover(noise("char", 3, octaves = 6, gain = 0.6) + 0.3 * g1, min(1, burnt + 0.12), 0.3) * (1 - char_)
+  col = mix(col, col * rgb(0.62, 0.44, 0.30), near)
+  col = mix(col, tint(#242221, 0.75 + 0.4 * per(crisp.id, "v") + 0.3 * g3), 0.97 * char_)
+  h -= char_ * (0.0020 + 0.0024 * cut)
+  rough = mix(rough, 0.55 + 0.25 * per(crisp.id, "r"), char_)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

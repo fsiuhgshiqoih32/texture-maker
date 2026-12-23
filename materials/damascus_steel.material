@@ -1,0 +1,163 @@
+about "Forged steel with the flowing lines of many folded layers, as on fine blades. Also meteorite iron."
+group "Metal"
+color color = #c3c4c4 "Bright layers."
+color dark_color = #4b4c50 "Dark layers."
+choice pattern = folded | ladder | raindrop | twist | meteorite "How the steel was forged."
+count layers = 22 in 8..48 "Lines across the tile."
+dial wild = 0.4 "How much the lines wander."
+dial etch = 0.4 "Depth and darkness left by the acid."
+dial heat = 0 "Colours from the fire: straw, purple, blue."
+dial wear = 0.1 "Scratches, spots and fine rust."
+look "Raindrop blade": pattern=raindrop, layers=30, wild=0.25, etch=0.5, wear=0.05
+look "Ladder knife": pattern=ladder, layers=26, wild=0.2, color=#d6d6d4, dark_color=#2f3034, etch=0.7, wear=0
+look "Twisted sword": pattern=twist, layers=18, wild=0.3, etch=0.5, wear=0.25
+look "Meteorite iron": pattern=meteorite, layers=20, wild=0.3, color=#cdcac3, dark_color=#55524e, etch=0.5, wear=0
+look "Dragon fire": pattern=folded, layers=14, wild=1, etch=0.6, heat=1, wear=0
+look "Copper and silver": pattern=raindrop, layers=12, wild=0.9, color=#d3d3cf, dark_color=#a4552c, etch=0.4, wear=0
+look "Dug up sword": pattern=twist, layers=12, wild=0.7, color=#8d8984, dark_color=#3f3a37, etch=1, wear=1
+
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 6)
+a, b = warp("bend", 5, 0.030 * wild + 0.004, 4)
+hammer = noise("hammer", 5, octaves = 4, gain = 0.45)
+border = 0
+
+if pattern == "folded" {
+  // Wood-like: a slanted cut through waves of layers.
+  f = b * layers + layers * (0.10 + 0.22 * wild) * noise("fold", 3, 2, 4, 0.42, a, b) + 1.2 * noise("rip", 12, 9, 3, 0.5)
+}
+if pattern == "ladder" {
+  // Rungs: the smith filed grooves across and pressed them flat.
+  bars = max(2, round(layers / 5))
+  s = b * bars + 0.05 * noise("slip", 4, bars * 2, 3)
+  hill = 0.5 + 0.5 * cos(TAU * s)
+  hill = hill ^ 0.8
+  f = layers * (0.20 * hill + 0.045 * wild * noise("rough", 9, 6, 4, 0.5, a, b) + 0.13 * noise("broad", 3, 3, 3, 0.45, a, b)) * 1.0 + 0.0 * s
+}
+if pattern == "raindrop" {
+  // Round dimples that turn into rings.
+  n = max(3, round(layers / 5))
+  U = a * n
+  V = b * n
+  row = floor(V)
+  f = 0
+  for j in 0..3 {
+    for i in 0..3 {
+      gx = floor(U) + i - 1
+      gy = floor(V) + j - 1
+      pid = gx % n + n * (gy % n)
+      dx = U - gx - 0.5 - per(pid, "x", -0.5, 0.5) * (0.35 + 0.5 * wild)
+      dy = V - gy - 0.5 - per(pid, "y", -0.5, 0.5) * (0.35 + 0.5 * wild)
+      r2 = (dx * dx + dy * dy) / per(pid, "s", 0.10, 0.22)
+      f += exp(-r2) * per(pid, "h", 0.7, 1.15)
+    }
+  }
+  f = 6.5 * f + layers * 0.09 * noise("broad", 3, 3, 4, 0.5, a, b) + 0.5 * noise("rip", 14, octaves = 3)
+}
+if pattern == "twist" {
+  // Bars that were twisted and welded side by side.
+  bars = max(2, round(layers / 5))
+  X = a * bars + 0.02 * noise("weld", 3, 14, 3)
+  bar = floor(X) % bars
+  x = X - floor(X) - 0.5
+  turns = max(2, round(bars * 0.9))
+  way = bar % 2 ? 1 : -1
+  th = TAU * (b * turns * way + per(bar, "ph")) + wild * 1.6 * noise("slack", bars, 5, 3)
+  deep_ = 0.20 + 0.16 * noise("depth", bars * 2, 6, 2) * wild
+  f = 9.5 * (x * cos(th) + deep_ * sin(th)) + 0.7 * wild * noise("rip", 14, octaves = 4) + 31 * bar
+  border = smooth(0.030, 0.006, 0.5 - abs(x))
+}
+if pattern == "meteorite" {
+  // Plates of iron crystals that cross in three directions.
+  g = max(1, round(layers / 8.06))
+  ma, mb = warp("slip", 3, 0.004 + 0.02 * wild, 2)
+  best = u * 0 - 9
+  tone = u * 0
+  lineq = u * 0
+  for k in 0..3 {
+    na = k == 0 ? 0 : 7
+    nb = k == 0 ? 8 : k == 1 ? 4 : -4
+    sq = (na * na + nb * nb) * g
+    for z in 0..3 {
+      tag = "p" + k + "_" + z
+      q = (na * ma + nb * mb) * g + z / 3
+      d = q - floor(q) - 0.5
+      // Read along the middle line of the plate, so that each one is even and ends bluntly.
+      cu = u - d * na / sq
+      cv = v - d * nb / sq
+      here = at(noise(tag + "h", 7, octaves = 2), cu, cv)
+      wide = 0.17 + 0.13 * at(noise(tag, 6, octaves = 2), cu, cv)
+      on = abs(d) < wide && here > -0.10
+      score = at(noise(tag + "s", 9, octaves = 1), cu, cv)
+      up = on && score > best
+      best = up ? score : best
+      tone = up ? 0.5 + 0.26 * (k - 1) + 0.75 * at(noise(tag + "t", 8, octaves = 1), cu, cv) : tone
+      lineq = up ? smooth(0.055, 0.015, wide - abs(d)) : lineq
+    }
+  }
+  f = u * 0
+}
+
+if pattern == "meteorite" {
+  open_ = best < -5
+  inner_ = noise("plessite", 46, octaves = 5, gain = 0.7)
+  k = open_ ? 0.10 + 0.22 * inner_ : clamp(0.08 + 0.95 * tone + 0.06 * fine)
+  edge_line = lineq
+  dark = 1 - clamp(k)
+  lines = 1.6 * edge_line
+}
+else {
+  // Every layer has its own thickness and its own shade of grey.
+  i = floor(f)
+  p = f - i
+  cut = per(i, "cut", 0.32, 0.66)
+  slope = clamp(hypot(at(f, u + 1 / 512, v) - at(f, u - 1 / 512, v), at(f, u, v + 1 / 512) - at(f, u, v - 1 / 512)) * 0.5, 0.0, 6)
+  e = 0.05 + 0.55 * slope
+  tri = min(p, 1 - p, abs(p - cut))
+  isdark = p < cut
+  body = isdark ? 1 : 0
+  soft_ = clamp(0.5 + 0.5 * tri / e)
+  dark = isdark ? soft_ : 1 - soft_
+  shade = per(2 * i + isdark, "sh", -1, 1)
+  // Within a layer finer ones show.
+  sub = per(floor(f * 5), "sub", -1, 1) * smooth(0.5, 0.12, slope)
+  dark = clamp(dark * (0.82 + 0.16 * shade) + 0.10 * sub + 0.10 * (1 - dark) * (shade > 0.6))
+  lines = smooth(0.10 + e * 0.5, 0, min(p, abs(p - cut))) * (1 - smooth(0.4, 1.2, slope))
+  dark = max(dark, border * 0.9)
+}
+grind = strokes("grind", 150, 0.02, 0.12, 4)
+contrast = 0.55 + 0.45 * smooth(0, 0.5, etch)
+light = tint(color, 1 + 0.05 * cloud + 0.04 * grind + 0.02 * grit)
+deep_c = tint(mix(color, dark_color, contrast), 1 + 0.08 * cloud + 0.05 * grit)
+col = mix(light, deep_c, dark)
+col = mix(col, light * 1.08, 0.45 * lines)
+rough = 0.17 + 0.05 * abs(grind) + (0.10 + 0.32 * etch) * dark + 0.05 * hammer
+metal = 1 - 0.12 * dark * etch
+h = 0.0032 * hammer * (0.4 + wild) - 0.0030 * etch * blur(dark, 0.0012) - 0.0003 * dark * etch * grit + 0.00010 * grind
+if heat {
+  // The hotter it was, the thicker the skin: straw, bronze, purple, blue, pale blue.
+  t = clamp(0.52 + 0.55 * noise("fire", 2, 2, 5, 0.45, a, b) + 0.10 * dark + 0.05 * fine)
+  oxide = ramp(t, 0.00, #d8d2c0, 0.22, #d9b25e, 0.38, #b5662f, 0.50, #7b3480, 0.62, #2d3fa5, 0.78, #2f82c4, 1.00, #9dc3cf)
+  col = mix(col, oxide * (0.55 + 0.75 * grey(col) / max(0.05, grey(color))), 0.9 * heat)
+  rough += 0.04 * heat
+}
+if wear {
+  sc = cracks("scr", 9, 0.0010, 0.25) * smooth(0.0, 0.5, noise("sw", 6, octaves = 4) + 0.6 * wear)
+  s2 = smooth(0.62, 0.85, strokes("s2", 60, 0.03, 0.9, 3) + 0.3 * wear) + smooth(0.62, 0.85, strokes("s3", 60, 0.03, 2.4, 3) + 0.3 * wear)
+  col = mix(col, color * 1.08, 0.35 * wear * clamp(s2))
+  rough = mix(rough, 0.42, 0.6 * wear * clamp(s2 + sc))
+  rf = noise("rust", 7, octaves = 8, gain = 0.66) + 0.35 * dark + 0.4 * cloud
+  film = cover(rf, 0.55 * wear, 0.35)
+  thick_ = cover(rf + 0.4 * fine, 0.42 * wear ^ 1.5, 0.08) * smooth(0.12, 0.3, wear)
+  rc = tint(mix(#5c2f18, #94552a, smooth(-0.4, 0.5, noise("rc", 26, octaves = 5, gain = 0.65))), 1 + 0.18 * grit + 0.12 * fine)
+  col = mix(col, col * rgb(0.66, 0.54, 0.44), 0.75 * film)
+  col = mix(col, rc, 0.90 * thick_)
+  rough = mix(mix(rough, 0.55, 0.7 * film), 0.92, thick_)
+  metal = metal * (1 - 0.92 * thick_) * (1 - 0.2 * film)
+  h += 0.0007 * thick_ * (0.7 + 0.3 * grit) - 0.0018 * thick_ * smooth(0.2, 0.6, noise("pit", 34, octaves = 4, gain = 0.6))
+}
+out color = col
+out rough = clamp(rough, 0.06, 1)
+out metal = clamp(metal)
+out height = h

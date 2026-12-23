@@ -1,0 +1,106 @@
+about "Wet jelly with bubbles: slime, honey or tar."
+group "Creature"
+color color = #6cc23a "Colour where it is thin."
+color deep_color = #1f6a1c "Colour where it is thick."
+count lumps = 4 in 2..10 "Soft lumps across the tile."
+dial bubbles = 0.5 "Air bubbles in it and on it."
+dial runs = 0 "It runs down in thick drops."
+dial cloudy = 0.2 "Milky instead of clear."
+dial light = 0 "It shines from inside."
+look "Blue jelly": color=#58c4ec, deep_color=#1660b4, lumps=6, bubbles=0.25, cloudy=0.1
+look "Pink bubblegum": color=#f4a0c2, deep_color=#cf4a86, lumps=4, bubbles=0, cloudy=0.8
+look "Toxic slime": color=#c8f03a, deep_color=#3a7a10, lumps=3, bubbles=1, light=0.8, runs=0.4
+look "Honey": color=#f2ad24, deep_color=#a04c06, lumps=2, bubbles=0.15, runs=1, cloudy=0
+look "Black tar": color=#36302d, deep_color=#0f0d0b, lumps=3, bubbles=0.4, runs=0.7, cloudy=0
+look "Purple goo": color=#b46ae4, deep_color=#46127e, lumps=10, bubbles=0, cloudy=0.05, light=0.25
+
+// Large soft lumps that melt into each other.
+a, b = warp("w", lumps, 0.20 / lumps, 2)
+piled = 0 * u
+for k in 0..3 {
+  m = k == 0 ? lumps : k == 1 ? lumps + 1 : lumps * 2
+  c = cells("lump" + k, m, jitter = 0.9, u = a, v = b)
+  reach = per(c.id, "reach" + k, 0.52, 0.72)
+  piled = soft_max(piled, sqrt(clamp(1 - (c.near / reach) ^ 2)) * lumps / m * per(c.id, "tall" + k, 0.65, 1), 0.10)
+}
+piled = blur(piled, 0.05 / lumps)
+swell = noise("swell", lumps, octaves = 2)
+h = 0.24 / lumps * piled + 0.02 / lumps * swell
+crease = clamp(2.6 * (blur(piled, 0.14 / lumps) - piled))
+
+if runs {
+  // Tongues of different length run down over each other, thick at the lower end.
+  for k in 0..3 {
+    m = k == 0 ? 5 : k == 1 ? 7 : 4
+    x = u * m + rand("shift", k) + 0.16 * noise("bend" + k, 3, octaves = 2)
+    i = floor(x) % m
+    fx = 2 * (x - floor(x)) - 1
+    y = frac(v - per(i, "foot" + k))                   // 0 just below the end, 1 just above it
+    up = 1 - y
+    long = per(i, "long" + k, 0.45, 0.85)
+    wide = per(i, "wide" + k, 0.55, 0.88) * (0.72 + 0.28 * exp(-up * 9)) * smooth(long, long * 0.35, up)
+    t = clamp(up * 2 * m / wide)
+    tip_ = sqrt(1 - (1 - t) ^ 2)                       // half a circle at the lower end
+    q = clamp(abs(fx) / max(wide * tip_, 0.01))
+    thick = sqrt(1 - q * q) * wide * tip_ * (0.45 + 0.60 * exp(-(up * m * 1.1 - 0.5) ^ 2 * 1.2))
+    crease = crease + 0.8 * runs * smooth(1.35, 1, abs(fx) / max(wide * tip_, 0.01)) * (q >= 1) * (up < long)
+    crease = crease * (q < 1 ? 0.3 : 1)
+    h = soft_max(h, blur(h, 0.03) * 0.85 + runs * 0.32 / m * thick, 0.003)
+  }
+}
+lowest_ = lowest(h)
+range = highest(h) - lowest_
+thick = (h - lowest_) / range
+rim = clamp(1 - blur(thick, 0.02) + 0.5 * (thick - blur(thick, 0.05)))
+col = mix(color, deep_color, clamp(0.12 + 0.55 * smooth(0.75, 0.1, thick) + 0.75 * crease + 0.12 * swell))
+// Light gathers in the lower edge of every lump, as in real jelly.
+s = slope(blur(h, 0.006))
+glow_edge = clamp(-s.y * 1.5) * 0.6 * (1 - clamp(crease))
+col = mix(col, color * 1.12 + 0.02, clamp(glow_edge) * (1 - 0.4 * cloudy))
+milk = noise("milk", lumps * 2, octaves = 4)
+col = mix(col, mix(color, #ffffff, 0.12) * (0.96 + 0.06 * milk), 0.75 * cloudy * (0.8 + 0.2 * milk))
+rough = 0.05 + 0.14 * smooth(-0.2, 0.6, milk) + 0.16 * cloudy
+glow = deep_color * 0
+
+if bubbles {
+  // Bubbles below the surface: a bright rim, a darker middle, a light spot.
+  for k in 0..3 {
+    m = k == 0 ? 26 : k == 1 ? 15 : 8
+    e = cells("in" + k, m, jitter = 0.9)
+    size = per(e.id, "is" + k, 0.14, 0.40)
+    on = per(e.id, "on" + k) < (k == 2 ? 0.30 : 0.42) * bubbles
+    r = e.near / size
+    body = smooth(1, 0.90, r) * on
+    ring = smooth(0.62, 0.92, r) * body
+    spot = smooth(0.32, 0.18, hypot(e.x + 0.35 * size, e.y + 0.38 * size) / size) * on
+    see = 1 - 0.5 * cloudy
+    col = mix(col, deep_color * 0.85, 0.35 * body * (1 - ring) * see)
+    col = mix(col, mix(color, #ffffff, 0.35), (0.75 * ring + 0.9 * spot) * see)
+  }
+  // Bubbles that stand on the surface.
+  for k in 0..2 {
+    m = k == 0 ? 13 : 7
+    e = cells("up" + k, m, jitter = 0.9)
+    size = per(e.id, "us" + k, 0.18, 0.40)
+    on = per(e.id, "uon" + k) < 0.38 * bubbles
+    r = e.near / size
+    here = smooth(1.02, 0.96, r) * on
+    dome = sqrt(clamp(1 - r * r))
+    foot = exp(-abs(r - 1) * 7) * on
+    h = h + (0.62 * size / m) * dome * on - 0.05 * size / m * foot
+    // Clear skin: only the rim, a light spot and the light in the lower half show.
+    lower = clamp(e.y / size) * smooth(0.35, 0.85, r)
+    spot = smooth(0.24, 0.10, hypot(e.x + 0.38 * size, e.y + 0.42 * size) / size)
+    col = mix(col, deep_color, here * 0.30 * smooth(0.75, 0.2, r))
+    col = mix(col, mix(color, #ffffff, 0.40), here * clamp(0.55 * smooth(0.80, 0.97, r) + 0.55 * lower + 0.95 * spot))
+    col = col * (1 - 0.35 * smooth(1.3, 1.0, r) * on * (1 - here))
+  }
+}
+if light {
+  pulse = 0.65 + 0.5 * swell
+  out glow = mix(deep_color, color, clamp(0.3 + thick - crease)) * light * 0.55 * pulse * (0.5 + 0.8 * clamp(glow_edge + rim * 0.4))
+}
+ripple = noise("ripple", lumps * 5, octaves = 2)
+out color = col
+out height = h + 0.0006 * ripple
+out rough = rough

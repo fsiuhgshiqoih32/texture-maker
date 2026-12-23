@@ -1,0 +1,138 @@
+about "The sawn end of one log, cut square like a beam: bark all around, year rings, heart cracks."
+group "Wood"
+color color = #d0b182 "Wood colour."
+color bark_color = #6a5140 "Bark colour."
+choice kind = rings | fibres "Year rings, or the fibre dots of a palm."
+count rings = 15 in 5..32 "Year rings."
+dial cracks = 0.35 "Cracks that run out from the heart."
+dial age = 0.25 "Grey and stained by the weather."
+dial moss = 0 "Moss that creeps in from the bark."
+dial burnt = 0 "Charred by fire."
+look "Oak": color=#a87642, bark_color=#5f4c3c, rings=22, cracks=0.6
+look "Birch": color=#e3c690, bark_color=#dedad0, rings=11, cracks=0.15, age=0.05
+look "Pine": color=#e2a54e, bark_color=#9a5a38, rings=7, cracks=0.3, age=0.05
+look "Dark oak": color=#6d4a30, bark_color=#3a2c22, rings=20, cracks=0.45, age=0.1
+look "Palm": kind=fibres, color=#c9a672, bark_color=#8f7e66, cracks=0.1, age=0.1
+look "Jungle wood": color=#b0694a, bark_color=#737a63, rings=8, cracks=0.2, age=0, moss=0.32
+look "Swamp wood": color=#8f8359, bark_color=#6f4c3a, rings=24, cracks=0.6, age=0.8, moss=0.35
+look "Charred": burnt=1, color=#8a6a48, bark_color=#4a3d33, cracks=1, rings=12, age=0.2
+
+// Position from the middle. All wobble fades to nothing at the border, so that the bark frame stays straight.
+x = u - 0.5
+y = v - 0.5
+far = 2 * max(abs(x), abs(y))
+calm = 1 - far ^ 2
+x += calm * (rand("cx", 0, -0.07, 0.07) + 0.030 * noise("bx", 3, octaves = 3))
+y += calm * (rand("cy", 0, -0.07, 0.07) + 0.030 * noise("by", 3, octaves = 3))
+box_ = max(abs(x), abs(y))
+r = mix(hypot(x, y), box_, smooth(0.10, 1.02, far))
+turn = atan2(y, x) / TAU
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+broad = noise("broad", 3, octaves = 5)
+
+// The bark starts about 4 cm from the border.
+rag = 0.006 * noise("rag", 16, octaves = 4) + 0.003 * fine
+corner = (abs(u - 0.5) ^ 9 + abs(v - 0.5) ^ 9) ^ (1 / 9)
+in_ = 0.458 + rag - corner
+wood = smooth(-0.0015, 0.0015, in_)
+t = r / 0.46
+
+if kind == "rings" {
+  q = rings * (t + 0.05 * noise("spacing", 7, octaves = 2, u = 0 * u + 0.4, v = 0.9 * t)) + 0.10 * noise("ringrag", 12, octaves = 4)
+  p = frac(q)
+  id = floor(q)
+  late = smooth(0.30, 0.94, p) * smooth(1, 0.95, p) * per(id, "late", 0.55, 1.15)
+  rays = noise("rays", 110, 4, octaves = 3, gain = 0.6, u = turn, v = t) * smooth(0.08, 0.35, t)
+  heart = smooth(0.66, 0.56, t + 0.03 * broad)
+  tone = 1.06 - 0.36 * late + 0.06 * rays + 0.05 * broad + 0.05 * fine + 0.03 * grit
+  col = tint(color, tone * mix(1.06, 0.84, heart), 0.05 * heart - 0.03 * late + per(id, "warm", -0.02, 0.02))
+  h = 0.0012 * late * (1 + 2 * age) + 0.0006 * rays
+  rough = 0.70 - 0.10 * late
+  // The pith.
+  col = mix(col, color * 0.42, 0.85 * smooth(0.034, 0.018, r + 0.004 * fine))
+  h -= 0.003 * smooth(0.028, 0.012, r)
+}
+else {
+  // Palm wood has no rings: dark fibre bundles, close together near the bark, loose in the soft middle.
+  edge_ = smooth(0.25, 0.95, t + 0.05 * broad)
+  col = tint(color, 1.04 - 0.20 * edge_ + 0.10 * broad + 0.10 * fine + 0.04 * grit, 0.03 * edge_)
+  h = 0.0008 * fine
+  rough = 0.78
+  for j in 0..2 {
+    c = cells("bundle" + j, j == 0 ? 38 : 56, jitter = 1)
+    size = per(c.id, "s" + j, 0.20, 0.42)
+    m = smooth(size, 0.6 * size, c.near) * (per(c.id, "is" + j) < (j == 0 ? 0.42 + 0.5 * edge_ : 0.95 * edge_))
+    col = mix(col, tint(color, per(c.id, "v" + j, 0.32, 0.58), 0.05), 0.92 * m)
+    col = mix(col, color * 1.10, 0.35 * smooth(1.7 * size, size, c.near) * (1 - m) * (1 - edge_))
+    h += 0.0016 * m
+  }
+  slack = clamp(1 - rings / 32)
+  col = col * (1 - 0.10 * smooth(0.55, 0.2, t) * slack)
+}
+// Marks of the saw, a little bent.
+saw = noise("saw", 1, 46, octaves = 3, gain = 0.7, u = 0 * u + 0.5, v = v + 0.10 * u + 0.05 * u ^ 2)
+h += 0.0009 * saw * (1 - 0.6 * age)
+col = col * (1 + 0.045 * saw)
+
+if age {
+  stain = noise("stain", 4, octaves = 7, gain = 0.6)
+  old = cover(stain + 0.5 * (t - 0.5), 0.9 * age, 0.5)
+  col = mix(col, grey(col) * mix(rgb(1.07, 0.98, 0.86), #ffffff, 0.1) * 0.92, 0.75 * old * age ^ 0.5)
+  col = col * (1 - 0.30 * age * smooth(0.0, 0.6, noise("damp", 5, octaves = 6)))
+  rough = mix(rough, 0.88, old)
+}
+if cracks {
+  // Long ones start in the heart, short ones come from the bark. They get thinner to the end and wander a little.
+  open_ = 0 * u
+  for j in 0..9 {
+    start = (j + rand("ca", j, 0.1, 0.9)) / 9
+    wander = 0.012 * noise("cw" + j, 9, octaves = 3, u = 0 * u + 0.2, v = t) + 0.004 * noise("cj" + j, 40, octaves = 2, u = 0 * u + 0.2, v = t)
+    inner = j % 2 == 0 || j == 1
+    side = abs(wrap(turn - start - wander * (inner ? 1 : 0.4))) * TAU * r
+    reach = rand("cl", j, 0.35, 1.0) * (0.45 + 0.60 * cracks)
+    part = inner ? t / reach : (1 - t) / (0.62 * reach)
+    wide = (0.0028 + 0.0075 * cracks) * rand("cs", j, 0.45, 1.1) * clamp(1 - part) ^ 0.7 * (inner ? smooth(0, 0.12, t) * 0.6 + 0.4 : 1)
+    on = rand("co", j) < 0.25 + 0.80 * cracks
+    open_ = max(open_, on * smooth(wide + 0.0010, 0.55 * wide - 0.0002, side) * (part < 1) * (wide > 0.0004))
+  }
+  col = mix(col, color * 0.16, 0.92 * open_)
+  h -= 0.012 * open_
+  rough = mix(rough, 0.95, open_)
+}
+// Bark seen from the end: thin dark and light layers that follow the border, broken by cracks across.
+layer = noise("layers", 26, octaves = 4, gain = 0.6)
+flakes = noise("flakes", 34, octaves = 4, gain = 0.65)
+split = cells("barksplit", 13, jitter = 1)
+crust = tint(bark_color, 0.92 + 0.26 * flakes + 0.12 * layer + 0.10 * grit, 0.06 * layer)
+crust = mix(crust, bark_color * 0.38, 0.8 * smooth(0.10, 0.02, split.edge))
+crust = mix(crust, mix(bark_color, color, 0.5) * 0.62, 0.8 * smooth(-0.014, -0.004, in_ + 0.003 * flakes))
+bark_h = 0.008 + 0.0045 * flakes + 0.002 * layer - 0.007 * smooth(0.10, 0.02, split.edge)
+col = mix(crust, col * (1 - 0.40 * smooth(0.012, 0, in_)), wood)
+h = mix(bark_h, h, smooth(-0.004, 0.002, in_))
+rough = mix(0.92, rough, wood)
+
+if burnt {
+  a, b = warp("c1", 6, 0.020, 4)
+  c = cells("coal", 11, jitter = 0.9, u = a, v = b)
+  c2 = cells("coal2", 27, jitter = 0.9, u = a, v = b)
+  gap = max(0.75 * smooth(0.07, 0.02, c.edge), 0.25 * smooth(0.09, 0.02, c2.edge)) * mix(1, smooth(0.15, 0.6, t), wood)
+  m = cover(noise("fire", 3, octaves = 6, gain = 0.6) + 0.9 * (t - 0.6), 0.15 + 0.85 * burnt, 0.3)
+  // The rings stay visible as a shimmer in the charcoal.
+  coal = tint(#393533, mix(0.62, 0.22 + 1.45 * (grey(col) / max(grey(color), 0.05)) ^ 3, wood) * per(c.id, "cv", 0.82, 1.18) * (1 + 0.2 * fine), 0)
+  coal = mix(coal, #8d8883, 0.30 * gap * smooth(0.0, 0.6, noise("ash", 5, octaves = 5)))
+  coal = mix(coal, #151312, 0.7 * gap * smooth(0.1, -0.4, noise("ash", 5, octaves = 5)))
+  col = mix(col, coal, m)
+  rough = mix(rough, 0.55 + 0.35 * gap, m)
+  h -= 0.005 * m * gap
+}
+if moss {
+  tuft = noise("tuft", 85, octaves = 3, gain = 0.8)
+  m = cover(noise("moss", 4, octaves = 7, gain = 0.6) + 2.6 * (far - 0.80), 0.55 * moss, 0.16)
+  col = mix(col, ramp(0.45 + 0.6 * tuft + 0.2 * broad, 0, #2f3d18, 0.5, #5f7a32, 1, #9fb060), 0.93 * m)
+  h = mix(h, blur(h, 0.008) + 0.004 * blur(m, 0.01) + 0.0016 * tuft, m)
+  rough = mix(rough, 0.95, m)
+}
+out color = col
+out rough = rough + 0.03 * grit
+out height = h

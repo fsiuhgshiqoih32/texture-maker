@@ -1,0 +1,39 @@
+about "Cartoon brick wall: chunky bricks with bright edges."
+group "Cartoon"
+color color = #c0563c "Brick colour."
+color light_color = #f0956a "Colour of the bright edges."
+color gap_color = #6b4a4a "Mortar colour."
+count rows = 6 in 2..16 step 2 "Rows of bricks."
+dial variation = 0.5 "Colour difference between the bricks."
+dial chips = 0.4 "Chipped corners and dents."
+look "Castle": color=#8b93a6, light_color=#c4cede, gap_color=#4d5268, rows=4
+look "Candy": color=#ef7fae, light_color=#ffd0e2, gap_color=#a0527f, chips=0
+look "Dungeon": color=#5d6a5f, light_color=#93a58e, gap_color=#2c3532, chips=0.9
+
+cols = max(1, round(rows / 2))
+a, b = warp("w", rows, 0.030 / rows, 2)
+t = bricks(cols, rows, u = a, v = b)
+cut = smooth(0.35, 0.55, noise("cut", rows * 2, octaves = 2)) * chips
+hw = t.w / 2 - 0.045 / rows
+hh = t.h / 2 - 0.045 / rows
+d = box(t.x, t.y, hw, hh, 0.15 / rows) - 0.10 / rows * cut
+body = smooth(0, 0.012 / rows, d)
+puff = smooth(0, 0.22 / rows, d)
+value = 1 + variation * per(t.id, "v", -0.30, 0.22)
+odd = per(t.id, "odd") < 0.22 * variation
+col = tint(color, value, variation * per(t.id, "w", -0.09, 0.09))
+col = mix(col, mix(color, gap_color, 0.45), 0.6 * odd)
+soft_ = noise("soft", rows, octaves = 2)
+col = mix(col, light_color, 0.12 * smooth(-0.1, 0.4, soft_))
+band = smooth(0.12 / rows, 0.07 / rows, d) * body
+up = clamp((-t.x / t.w - t.y / t.h) * 3.2, -1, 1)
+col = mix(col, light_color, 0.9 * band * clamp(up))
+col = mix(col, mix(color, gap_color, 0.55), 0.8 * band * clamp(-up))
+n = cells("nick", rows * 2, jitter = 1)
+nick = smooth(0.16, 0.13, hypot(n.x * 0.8, n.y * 1.5)) * (per(n.id, "p") < 0.22 * chips) * smooth(0.10 / rows, 0.16 / rows, d)
+col = mix(col, mix(color, gap_color, 0.4), 0.8 * nick)
+edge_ = smooth(0.20, 0.17, hypot(n.x * 0.8 - 0.02, n.y * 1.5 - 0.05)) * (1 - nick) * (per(n.id, "p") < 0.22 * chips) * smooth(0.10 / rows, 0.16 / rows, d)
+col = mix(col, light_color, 0.6 * edge_)
+out color = mix(gap_color, col, body)
+out rough = 0.82
+out height = (0.13 * puff * body + 0.03 * per(t.id, "z") * body - 0.025 * nick) / rows

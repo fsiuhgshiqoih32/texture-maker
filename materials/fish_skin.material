@@ -1,0 +1,152 @@
+about "Skin of a freshly caught fish: rows of overlapping scales, spots or dark bars, silver sheen and slime."
+group "Creature"
+color color = #71724a "Flank colour."
+color back_color = #343b27 "Dark pigment."
+color silver_color = #b9bcb0 "Silver under the pigment."
+color spot_color = #1c1a14 "Dark spots."
+color red_color = #a8401f "Coloured spots, as on a brown trout."
+count across = 44 in 18..72 step 2 "Scales from head to tail across the tile."
+dial silver = 0.4 "How silvery the flank is."
+dial spots = 0.7 "Dark spots."
+dial red_spots = 0.5 "Red spots with pale rings."
+dial bars = 0 "Dark bands from back to belly, as on a perch."
+dial rough_scales = 0.1 "Toothed, horny scale rims, as on a perch."
+dial wet = 0.75 "Water and slime."
+dial sheen = 0.5 "Colours that change with the light."
+look "Perch": color=#7d7a2e, back_color=#27301a, silver_color=#c9b85e, across=36, silver=0.3, spots=0, red_spots=0, bars=0.95, rough_scales=0.9, sheen=0.35
+look "Salmon": color=#6f7d84, back_color=#27353f, silver_color=#bfc4c4, across=52, silver=0.82, spots=0.45, red_spots=0, sheen=0.5
+look "Rainbow trout": color=#8d8670, back_color=#3c4431, silver_color=#d2a9a0, across=60, silver=0.62, spots=1, red_spots=0, sheen=0.9
+look "Char": color=#4a5048, back_color=#1f2624, silver_color=#c07a52, across=64, silver=0.35, spots=0, red_spots=1, red_color=#d8a070, sheen=0.3
+look "Roach": color=#8b8f86, back_color=#3a4038, silver_color=#d9d6c8, across=28, silver=0.85, spots=0, red_spots=0, sheen=0.3
+look "Dried fish": color=#8a7248, back_color=#453620, silver_color=#b3a179, across=40, silver=0.3, spots=0.3, red_spots=0, wet=0, sheen=0.05
+
+cols = across
+rows = round(across * 0.92)
+grit = noise("grit", 190, octaves = 2, gain = 0.5)
+fine = noise("fine", 90, octaves = 4, gain = 0.65)
+broad = noise("broad", 3, octaves = 4)
+mid = noise("mid", 9, octaves = 5, gain = 0.6)
+
+// The rows run from head (left) to tail and bend gently with the body.
+a, b = warp("lie", 3, 0.026, 3)
+a, b = warp("lie2", 14, 0.0055, 3, a, b)
+b = b + 0.024 * sin(TAU * a + 1.7 * sin(TAU * v))
+a = a + 0.012 * sin(TAU * 2 * b + TAU * u)
+
+// Scales, drawn from the tail end so that each lies on the one behind it.
+s = a * cols
+h = 0 * u
+inside_ = 0 * u
+along = 0 * u
+side = 0 * u
+ident = 0 * u
+shadow = 0 * u
+for o in 0..3 {
+  j = floor(s) + 1 - o
+  jj = j % cols
+  t = b * rows + 0.5 * (j % 2) + per(jj, "col", -0.13, 0.13)
+  i = floor(t + 0.5)
+  id = jj * rows + i % rows
+  x = s - j + per(id, "dx", -0.07, 0.07)
+  y = t - i + per(id, "dy", -0.05, 0.05)
+  big = per(id, "size", 0.93, 1.07)
+  // Outline: straight sides at the hidden root and a round, slightly pointed rim.
+  dist = hypot(max(x - 0.12, 0) / (1.04 * big), y / (0.70 * big))
+  inside = 1 - dist - rough_scales * 0.035 * (0.5 + 0.5 * cos(TAU * 7 * y)) * smooth(0.5, 0.9, x)
+  here = smooth(-0.015, 0.045, inside) * (x > -0.45)
+  near = smooth(-0.34, 0, inside) * (x > 0.3)
+  shadow = max(shadow * (1 - here), near * (1 - here))
+  inside_ = mix(inside_, inside, here)
+  along = mix(along, x, here)
+  side = mix(side, y, here)
+  ident = here > 0.5 ? id : ident
+  lift = 0.62 * (x + 0.45) - 0.34 * y * y - 0.10 * exp(-((inside - 0.16) / 0.12) ^ 2) + 0.10 * smooth(0.12, 0.0, inside)
+  h = mix(h, lift, here)
+}
+step_ = 0.15 / cols
+
+// Fine growth rings around the middle of every scale.
+rr = hypot(along - 0.30, side * 1.25)
+rings = sin(TAU * (rr * 9 + 0.18 * fine)) * smooth(0.25, 0.55, rr) * smooth(0.02, 0.2, inside_)
+radii = smooth(0.75, 1, cos(atan2(side, along - 0.2) * 16 + 3 * per(ident, "ra"))) * smooth(0.35, 0.8, along)
+rim = smooth(0.17, 0.03, inside_)
+pocket = smooth(0.55, 0.05, along) * smooth(0.02, 0.3, inside_)
+
+// Colour: pigment dots over a silver ground, thicker near the root of each scale.
+speck = noise("speck", 140, octaves = 2, gain = 0.6)
+patch = noise("patch", 6, 6, octaves = 6, gain = 0.62, u = a, v = b)
+dark = clamp(0.30 + 0.55 * patch + 0.36 * pocket - 0.20 * rim + 0.22 * per(ident, "dk", -1, 1))
+body = mix(color, silver_color, clamp(silver * (0.85 + 0.6 * mid - 0.5 * pocket + 0.3 * rim + per(ident, "sv", -0.25, 0.25))))
+col = mix(body, back_color, clamp(dark * (1 - 0.45 * silver)))
+dots = smooth(0.12, 0.45, speck + 0.5 * pocket - 0.35 + 0.3 * patch)
+col = mix(col, back_color * 0.7, 0.55 * dots * (1 - 0.5 * silver))
+col = tint(col, per(ident, "v", 0.88, 1.12) * (1 + 0.08 * broad + 0.05 * grit), per(ident, "w", -0.02, 0.02))
+
+if bars {
+  ba, bb = warp("barw", 7, 0.035, 4, a, b)
+  phase = 3 * ba + 0.14 * noise("barbend", 2, 3, octaves = 3, u = ba, v = bb)
+  wide = 0.23 + 0.09 * noise("barwide", 4, 3, octaves = 4, u = ba, v = bb)
+  band = smooth(wide + 0.06, wide - 0.06, abs(frac(phase) - 0.5) + 0.07 * noise("barfray", 22, octaves = 4, gain = 0.7))
+  band = band * clamp(0.8 + 0.7 * noise("barfade", 3, 5, octaves = 4, u = ba, v = bb))
+  col = mix(col, back_color * (0.45 + 0.25 * per(ident, "bv") + 0.2 * speck), 0.90 * bars * band)
+}
+
+// Silver glints and shifting colours.
+if sheen {
+  play = noise("play", 4, 7, octaves = 3, u = a, v = b) + 0.35 * per(ident, "pl", -1, 1) + 0.5 * (along - 0.4)
+  col = mix(col, saturate(hue(col, 42 * play), 1.35) * (1.08 + 0.25 * play), 0.60 * sheen)
+  stripe = smooth(0.55, 0.0, abs(noise("stripe", 2, 4, octaves = 3, u = a, v = b)))
+  col = mix(col, mix(col, silver_color, 0.6), 0.45 * sheen * stripe)
+}
+glint = smooth(0.40, 0.90, noise("glint", 90, octaves = 2, gain = 0.6) + 0.25 * mid) * silver
+col = mix(col, silver_color * 1.2, 0.32 * glint)
+
+// Spots lie in the skin across several scales.
+sa, sb = warp("spotw", 22, 0.011, 4, a, b)
+if spots {
+  c = cells("spot", 13, 12, jitter = 1, u = sa, v = sb)
+  on = per(c.id, "on") < 0.55 * spots
+  r = per(c.id, "r", 0.10, 0.30) * (0.55 + 0.45 * per(c.id, "r2"))
+  d = c.near + 0.07 * noise("spotedge", 60, octaves = 4, gain = 0.7)
+  spot = smooth(r + 0.05, r - 0.07, d) * on
+  c2 = cells("spot2", 27, 25, jitter = 1, u = sa, v = sb)
+  spot2 = smooth(0.24, 0.10, c2.near + 0.07 * noise("spotedge2", 110, octaves = 3)) * (per(c2.id, "on") < 0.30 * spots)
+  col = mix(col, spot_color * (0.7 + 0.5 * speck + 0.3 * rim), 0.88 * max(spot, 0.8 * spot2))
+}
+if red_spots {
+  c = cells("red", 7, 6, jitter = 1, u = sa, v = sb)
+  on = per(c.id, "on") < 0.65 * red_spots
+  r = per(c.id, "r", 0.07, 0.13)
+  d = c.near + 0.035 * noise("rededge", 50, octaves = 4, gain = 0.7)
+  halo = smooth(r * 2.3, r * 1.5, d) * on
+  core = smooth(r + 0.03, r - 0.04, d) * on
+  col = mix(col, mix(silver_color, #d8c9a0, 0.5) * (0.85 + 0.3 * speck), 0.55 * halo)
+  col = mix(col, red_color * (0.8 + 0.4 * speck + 0.25 * rim), 0.92 * core)
+}
+
+// The clear rim of each scale catches the light, and the scale below lies in its shade.
+col = mix(col, col * 1.28 + #0e100e, 0.55 * rim)
+col = col * (1 - 0.50 * shadow ^ 1.5)
+col = col * (1 + 0.05 * rings + 0.07 * radii)
+
+h = h * step_ + 0.00007 * rings + 0.00012 * radii + rough_scales * 0.00025 * grit * smooth(0.5, 0.9, along)
+h += 0.0045 * broad + 0.0014 * mid + 0.00010 * fine
+dry = 1 - wet
+h += dry * 0.0005 * noise("shrivel", 26, 40, octaves = 5, gain = 0.65) + dry * 0.0004 * rim * per(ident, "lift")
+
+rough = mix(0.58, 0.20, wet) + 0.09 * mid + 0.05 * fine - 0.07 * glint + 0.12 * shadow + 0.10 * rough_scales * pocket + 0.05 * per(ident, "ro", -1, 1)
+if wet {
+  slime = cover(noise("slime", 5, 6, octaves = 6, gain = 0.6), 0.5 * wet, 0.3) * wet
+  rough = mix(rough, 0.09, 0.6 * slime)
+  soft = blur(h, 0.45 / cols)
+  h = mix(h, max(h, soft), 0.55 * slime)
+  bead = cells("bead", 46, jitter = 1)
+  drop_ = smooth(per(bead.id, "r", 0.10, 0.30), 0.03, bead.near) * (per(bead.id, "on") < 0.07 * wet)
+  h += 0.0010 * drop_
+  rough = mix(rough, 0.07, drop_)
+  col = col * (1 + 0.12 * drop_)
+}
+
+out color = col
+out rough = clamp(rough, 0.06, 1)
+out height = h

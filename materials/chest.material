@@ -1,0 +1,120 @@
+about "A chest as one block: boards, iron bands and a lock. One tile is one side of the block, 1 x 1 m."
+group "Game"
+choice face = front | side | top "Which side of the block."
+color color = #9a6234 "Colour of the boards."
+color frame_color = #5f3a20 "Colour of the frame."
+color metal_color = #7c7f85 "Colour of bands and lock."
+count boards = 5 in 3..8 "Boards on one side."
+dial age = 0.15 "Grey wood, splits and rust."
+look "Wooden chest, side": face=side
+look "Wooden chest, top": face=top
+look "Treasure chest": color=#7a2f26, frame_color=#3c1d17, metal_color=#e0b050, boards=4, age=0
+look "Treasure chest, side": face=side, color=#7a2f26, frame_color=#3c1d17, metal_color=#e0b050, boards=4, age=0
+look "Treasure chest, top": face=top, color=#7a2f26, frame_color=#3c1d17, metal_color=#e0b050, boards=4, age=0
+look "Old chest": color=#83796a, frame_color=#6a6054, metal_color=#77706a, boards=6, age=1
+
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 5)
+x = u - 0.5
+y = v - 0.5
+to_side = 0.5 - abs(x)
+to_top = 0.5 - abs(y)
+to_edge = min(to_side, to_top)
+
+// Wood: fibres and year rings along every board, some long splits. a runs along the board, s across it.
+fn timber(a, s, k, base) {
+  g = s + per(k, "gv")
+  fibre = noise("fibre", 3, 100, 5, 0.6, a, g)
+  rings = noise("rings", 1, 22, 4, 0.5, a, g + 0.005 * noise("rb", 4, octaves = 3))
+  split = noise("split", 2, 34, 3, 0.5, a + 0.010 * fibre, g)
+  split = smooth(0.024 + 0.030 * age, 0.004, abs(split)) * smooth(0.10, 0.5, noise("where", 3, 14, 3, 0.5, a, g) + 0.40 * age)
+  c = tint(base, 1 + per(k, "v", -0.13, 0.12) + 0.20 * fibre + 0.17 * rings + 0.05 * grit, per(k, "t", -0.03, 0.04))
+  c = mix(c, tint(#928c80, 0.95 + 0.35 * fibre + 0.2 * rings), 0.55 * age * smooth(-0.5, 0.5, cloud + age - 0.4))
+  return c * (1 - 0.60 * split), 0.0009 * fibre - 0.0035 * split, 0.70 + 0.08 * fibre
+}
+
+// Iron: hammered, with rust where the weather gets at it.
+fn iron(base, h) {
+  dents = noise("dents", 22, octaves = 3)
+  r = cover(noise("rust", 9, octaves = 7, gain = 0.62) - 0.35 * worn(h, 0.008), 0.60 * max(0, age - 0.20), 0.10)
+  c = tint(base, 1 + 0.10 * fine + 0.10 * dents + 0.08 * cloud + 0.22 * worn(h, 0.006))
+  return mix(c, tint(#80431f, 0.85 + 0.4 * fine + 0.2 * grit), r), 0.42 + 0.08 * dents + 0.40 * r, 1 - r
+}
+
+F = 0.095
+seam_y = -0.14                       // where the lid ends
+lidded = face != "top"
+rail = to_top < F
+post = !rail && to_side < F
+inner = 1 - 2 * F
+b = floor((v - F) / inner * boards)
+bs = ((v - F) / inner * boards - b - 0.5) * inner / boards
+bd = 0.5 * inner / boards - abs(bs) - 0.0026
+k = rail ? 1 + (y > 0) : post ? 3 + (x > 0) + 2 * (lidded && y > seam_y) : 10 + b
+a = post ? v : u
+s = rail ? to_top : post ? to_side : bs
+d = rail ? F - to_top : post ? min(F - to_side, to_top - F) : bd
+c, dh, r = timber(a, s, k, k >= 10 ? color : frame_color)
+on = smooth(0, 0.003, d)
+z = k >= 10 ? 0.012 : 0.026
+h = on * (z + 0.004 * (1 - (1 - smooth(0, 0.012, d)) ^ 2)) + dh - 0.004 * smooth(0.006, 0, to_edge)
+c = c * mix(0.32, 1, on) * (1 - 0.35 * smooth(0.030, 0, min(to_side - F, to_top - F)) * (k >= 10))
+if lidded {
+  // The lid closes over the box: a dark gap with a lip above it.
+  g = y - seam_y
+  gap = smooth(0.0085, 0.0060, abs(g))
+  lip = smooth(0.045, 0.041, abs(g + 0.006)) * (1 - gap)
+  lc, lh, lr = timber(u, g, 40 + (g > 0), frame_color)
+  c = mix(c * (1 - 0.35 * smooth(0.075, 0.040, abs(g))), lc, lip)
+  h = mix(h, 0.029 + lh, lip)
+  c = c * (1 - 0.85 * gap)
+  h = h * (1 - gap) + 0.002 * gap
+  r = mix(r, lr, lip)
+}
+// Bands from top to bottom, and a plate on every corner.
+half_ = 0.042
+bx = abs(abs(x) - 0.235)
+band = half_ - bx
+corner = min(0.125 - to_side, 0.125 - to_top, 0.200 - to_side - to_top)
+mdist = max(band, corner)
+if lidded { mdist = min(mdist, abs(y - seam_y) - 0.007) }
+hole_y = abs(frac(v * 5) - 0.5) / 5
+rv = min(hypot(bx, hole_y), hypot(to_side - 0.045, to_top - 0.045))
+rivet = smooth(0.0150, 0.0120, rv)
+m = smooth(0, 0.003, mdist)
+c = c * (1 - 0.35 * smooth(0.014, 0, -mdist) * (mdist < 0))
+mh = 0.034 + 0.004 * smooth(0, 0.007, mdist) - 0.005 * smooth(0.008, 0, to_edge) + 0.0006 * fine + 0.008 * rivet * sqrt(clamp(1 - (rv / 0.015) ^ 2))
+if face == "front" {
+  // Lock plate with a keyhole, its tongue comes down from the lid.
+  ly = y - seam_y - 0.055
+  plate = box(x, ly, 0.095, 0.120, 0.030)
+  pm = smooth(0, 0.003, plate)
+  tongue = box(x, ly + 0.055, 0.048, 0.080, 0.018)
+  tm = smooth(0, 0.003, tongue)
+  key = max(smooth(0.024, 0.021, hypot(x, ly - 0.045)), smooth(0.0100, 0.0075, abs(x) - 0.12 * (ly - 0.045)) * (ly > 0.045) * (ly < 0.092))
+  pr = hypot(abs(x) - 0.074, abs(ly) - 0.098)
+  mh = mix(mh, 0.044 + 0.005 * smooth(0, 0.008, plate) + 0.012 * tm * smooth(0, 0.008, tongue) + 0.005 * smooth(0.011, 0.007, pr) - 0.030 * key + 0.0006 * fine, pm)
+  c = c * (1 - 0.35 * smooth(0.018, 0, -plate) * (plate < 0))
+  m = max(m, pm)
+}
+if face == "side" {
+  // A ring to carry it.
+  q = hypot(x, (y - 0.17) * 1.0)
+  ring = 0.016 - abs(q - 0.095)
+  base_ = box(x, y - 0.075, 0.050, 0.034, 0.010)
+  rm = smooth(0, 0.003, ring) 
+  bm = smooth(0, 0.003, base_)
+  mh = mix(mh, 0.028 + 0.016 * sqrt(clamp(1 - ((q - 0.095) / 0.016) ^ 2)), rm * (1 - m))
+  mh = mix(mh, 0.046 + 0.004 * smooth(0, 0.008, base_), bm)
+  c = c * (1 - 0.35 * smooth(0.016, 0, -max(ring, base_)) * (max(ring, base_) < 0))
+  m = max(m, rm, bm)
+}
+h = mix(h, max(h, mh), m)
+ic, ir, im = iron(metal_color, h)
+dark = 0
+if face == "front" { dark = key * pm }
+out color = mix(c, ic, m) * (1 - 0.92 * dark)
+out rough = mix(mix(r, ir - 0.08, m), 0.9, dark)
+out metal = im * m * (1 - dark)
+out height = h

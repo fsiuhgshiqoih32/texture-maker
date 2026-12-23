@@ -1,0 +1,195 @@
+about "Metal poured into a mould of sand: bells, cannons, statues, bars and machine parts."
+group "Metal"
+color color = #b98f55 "Metal."
+color patina_color = #5f8f7c "Colour of the patina."
+choice form = plain | bell | folds | bars | studs | fins "What was cast."
+count count = 6 in 2..12 "Bands, folds, bars or studs across the tile."
+dial grain = 0.4 "Grain left by the sand, with small holes."
+dial polish = 0.3 "Rubbed and polished places."
+dial patina = 0.3 "Dark skin, patina and stains."
+look "Bell metal": form=bell, color=#b5884c, patina_color=#6b7f62, count=4, grain=0.25, polish=0.55, patina=0.35
+look "Cannon iron": color=#6b6865, patina_color=#7a4526, count=4, grain=0.8, polish=0.15, patina=0.5
+look "Green statue": form=folds, color=#8a6238, patina_color=#6fa890, count=5, grain=0.2, polish=0.15, patina=1
+look "Gold bars": form=bars, color=#f0b94e, patina_color=#c9862e, count=6, grain=0.15, polish=0.8, patina=0
+look "Manhole cover": form=studs, color=#6d6a66, patina_color=#75482c, count=8, grain=0.5, polish=0.6, patina=0.45
+look "Engine fins": form=fins, color=#b9babb, patina_color=#4c4a45, count=8, grain=0.6, polish=0.2, patina=0.3
+look "Pewter mug": form=bell, color=#a5a49f, patina_color=#55554f, count=7, grain=0.1, polish=0.35, patina=0.55
+
+n = count
+S = 1 / n
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 7, gain = 0.55)
+lump = noise("lump", 6, octaves = 5, gain = 0.45)
+a, b = warp("hand", 7, 0.0022, 3)
+e = 0.7 * pixel
+h = u * 0
+id = u * 0
+fn bead(d, wide) = wide * sqrt(clamp(1 - (d / wide) ^ 2))
+
+if form == "bell" {
+  // Rings run round the bell; between them a band of ornament and one of letters.
+  V = b * n
+  band = floor(V) % n
+  y = (V - floor(V) - 0.5) * S            // from the middle of the band
+  yr = S * 0.5 - abs(y)                    // from the ring between two bands
+  h = bead(yr, 0.055 * S) * 0.75
+  h = max(h, bead(yr - 0.090 * S, 0.020 * S) * 0.8, bead(yr - 0.135 * S, 0.012 * S) * 0.9)
+  kind_ = band % 4
+  py = y / S
+  if n >= 2 {
+    // Letters.
+    many = 4 * n
+    X = a * many
+    g = floor(X) % many
+    gx = (X - floor(X) - 0.5)
+    gy = py / 0.20
+    lid = g + 100 * band
+    w_ = 0.13
+    left = min(w_ / 2 - abs(gx + 0.24), 0.5 - abs(gy) / 2)
+    right = min(w_ / 2 - abs(gx - 0.24), 0.5 - abs(gy) / 2) - (per(lid, "r") < 0.45)
+    slant = min(w_ / 2 - abs(gx * 0.8 + gy * 0.24 * (per(lid, "sd") < 0.5 ? 1 : -1)), 0.5 - abs(gy) / 2) - (per(lid, "s") < 0.72)
+    b1 = min(0.30 - abs(gx), (0.13 - abs(gy + 0.87)) * 0.4) - (per(lid, "a") < 0.40)
+    b2 = min(0.30 - abs(gx), (0.13 - abs(gy)) * 0.4) - (per(lid, "b") < 0.45)
+    b3 = min(0.30 - abs(gx), (0.13 - abs(gy - 0.87)) * 0.4) - (per(lid, "c") < 0.45)
+    letter = max(left, right, slant, b1, b2, b3) - (per(lid, "gap") < 0.12)
+    letters = smooth(0, 0.05, letter) * (abs(gy) < 1.02)
+    // Lilies in arches.
+    many2 = 2 * n
+    X2 = a * many2
+    fx = abs(X2 - floor(X2) - 0.5)
+    fy = py * 2
+    petal1 = 0.115 * sqrt(clamp(1 - ((fy + 0.10) / 0.40) ^ 2)) - fx
+    cur = hypot(fx - 0.21, fy + 0.10)
+    petal2 = 0.045 - abs(cur - 0.13) - (fy > 0.02 && fx < 0.21)
+    cross_ = min(0.24 - fx, 0.040 - abs(fy - 0.13))
+    foot = min(0.05 + 0.35 * clamp(fy - 0.15) - fx, 0.42 - fy, fy - 0.1)
+    lily = max(petal1, petal2, cross_, foot)
+    arch = 0.022 - abs(hypot(0.5 - fx, max(fy + 0.05, 0) * 0.0 + (fy + 0.42) * 0.8) - 0.20)
+    lilies = max(smooth(0, 0.04, lily) * (0.75 + 1.6 * clamp(lily)), 0.7 * smooth(0, 0.015, arch) * (fy < 0.42))
+    // Leaves on a wave.
+    wave = 0.13 * sin(TAU * a * many2)
+    vine = 0.022 - abs(py - wave) * 0.9
+    leaf_x = X2 * 2 - floor(X2 * 2) - 0.5
+    side = floor(X2 * 2) % 2 ? 1 : -1
+    leaf_d = 1 - hypot(leaf_x / 0.40, (py + side * 0.055) / 0.095)
+    leafs = max(smooth(0, 0.012, vine), smooth(0, 0.25, leaf_d) * (1 - 0.5 * smooth(0.05, 0.0, abs(leaf_x + 0.4 * (py + side * 0.055)))))
+    orn = kind_ == 0 ? letters : kind_ == 2 ? lilies : kind_ == 1 ? 0 : leafs
+    orn = n < 4 && band == 1 ? leafs : orn
+    h += 0.034 * S * blur(orn, 0.0016) * smooth(0.14 * S, 0.17 * S, yr)
+  }
+}
+if form == "folds" {
+  // Heavy cloth: long folds that swing, meet and part.
+  x2, y2 = warp("swing", 2, 0.10, 3)
+  f1 = noise("fold", n, 1, 2, 0.35, x2, y2)
+  f2 = noise("fold2", n * 2, 2, 2, 0.4, x2, y2)
+  ridge = 1 - abs(f1) * 1.7
+  h = S * (0.28 * smooth(-0.6, 1.0, ridge) ^ 1.5 + 0.09 * (1 - abs(f2) * 1.8) + 0.07 * f1)
+  // A hem with a cord here and there.
+  h += 0.0004 * noise("weave", 120, 20, 3)
+}
+if form == "bars" {
+  // Bars in a stack, narrower at the top, with a sunken face and a stamp.
+  t = bricks(max(1, round(n / 2)), n + n % 2, 0.5, a, b)
+  id = t.id
+  slope = 0.17 * t.h
+  up = clamp((t.d - 0.010 * t.h) / slope)
+  lift = per(id, "z", 0, 0.05) * t.h + (per(id, "tx", -1, 1) * t.x + per(id, "ty", -1, 1) * t.y) * 0.03
+  ripple = noise("ripple", 16, octaves = 3)
+  dish = smooth(0, 0.16 * t.h, t.d - slope - 0.02 * t.h)
+  h = t.h * (0.30 * up - 0.035 * dish + 0.006 * ripple * dish) + lift
+  // Stamp: an oval with a star, and a number.
+  sx = (t.x + 0.17 * t.w) / t.h
+  sy = t.y / t.h
+  oval = 1 - hypot(sx / 0.26, sy / 0.18)
+  st_a = abs(frac(atan2(sx, -sy) / TAU * 5 + 0.5) - 0.5) * TAU / 5
+  star = 0.095 - hypot(sx, sy) * (cos(st_a) + 1.55 * sin(st_a))
+  stamp = smooth(0.0, 0.04, oval) * (1 - smooth(0.10, 0.14, oval)) + smooth(0, 0.01, star)
+  dig = (t.x - 0.02 * t.w) / t.h / 0.115
+  di = floor(dig)
+  dq = dig - di - 0.5
+  dy = sy / 0.10
+  nid = id * 9 + di
+  seg = max(min(0.10 - abs(abs(dq) - 0.26) - (per(nid + (dq > 0) * 500 + (dy > 0) * 900, "sg") < 0.25), 1 - abs(dy)), min(0.32 - abs(dq), 0.13 - abs(abs(dy) - 0.90)), min(0.32 - abs(dq), 0.13 - abs(dy)) - (per(nid, "m") < 0.4))
+  stamp = clamp(stamp + smooth(0, 0.04, seg) * (di >= 0) * (di < 6))
+  h -= 0.020 * t.h * blur(stamp, 0.001) * smooth(0.6, 1, up)
+  gapd = smooth(0.012 * t.h, 0, t.d)
+  h -= 0.05 * t.h * gapd
+}
+if form == "studs" {
+  // Raised blocks in a woven order, for grip, on a ribbed plate.
+  t = tiles(n, n, a, b)
+  id = t.id
+  turned = (floor(a * n) + floor(b * n)) % 2
+  x = (turned ? t.x : t.y) / S
+  y = (turned ? t.y : t.x) / S
+  lug = max(box(x - 0.23, y, 0.115, 0.40, 0.05), box(x + 0.23, y, 0.115, 0.40, 0.05))
+  h = S * 0.085 * smooth(-0.005, 0.055, lug)
+  hollow_d = 0.075 - hypot(x, y)
+  h -= S * 0.03 * smooth(0, 0.02, hollow_d) * (per(id, "hole") < 0.0)
+  h += S * 0.016 * smooth(0.02, 0.0, abs(abs(x) - 0.0) - 0.012) * (lug < -0.02)
+}
+if form == "fins" {
+  // Cooling fins with bosses and bolts here and there.
+  X = a * n * 2
+  x = X - floor(X) - 0.5
+  fin = smooth(0.30, 0.18, abs(x))
+  h = S * 0.30 * fin * (1 + 0.02 * noise("tall", n * 2, 3, 2))
+  k = max(1, round(n / 4))
+  t = bricks(k, 2 * k, 0.5, a, b)
+  id = t.id
+  r = hypot(t.x, t.y)
+  boss = smooth(0.62 * S + 0.05 * S, 0.62 * S, r) * (per(id, "boss") < 0.7)
+  hexr = max(abs(t.x), abs(t.x) * 0.5 + abs(t.y) * 0.866)
+  h = mix(h, S * 0.20, boss) + S * 0.10 * boss * smooth(0.60 * S, 0.54 * S, r) 
+  bolt = smooth(0.30 * S, 0.27 * S, hexr) * boss
+  h += S * 0.13 * bolt - S * 0.04 * smooth(0.13 * S, 0.11 * S, r) * boss
+  h -= S * 0.035 * smooth(0.030 * S, 0.012 * S, abs(r - 0.40 * S)) * boss
+}
+
+// ---- The skin of the casting: lumps, grains of sand, pinholes.
+sand = noise("sand", 80, octaves = 4, gain = 0.75)
+holes = cells("holes", 34, jitter = 1)
+hole = smooth(0.24 * per(holes.id, "s", 0.2, 1), 0.05, holes.near) * (per(holes.id, "is") < 0.04 + 0.42 * grain ^ 2) * smooth(-0.2, 0.5, noise("hz", 5, octaves = 3) + grain - 0.2)
+shape = h
+h += 0.0040 * lump * (form == "plain" ? 1.8 : 0.5) + (0.0002 + 0.0019 * grain) * sand + 0.00025 * grit * grain - 0.0045 * hole * grain
+if form == "plain" {
+  // A long seam where the two halves of the mould met, and shallow waves.
+  seam_y = abs(wrap(b * max(1, round(n / 4)) - 0.5)) / max(1, round(n / 4))
+  h += 0.0030 * smooth(0.0065, 0.0015, seam_y + 0.0016 * sand) + 0.0045 * noise("flow", n, 2, 3, 0.5, a, b)
+}
+reach = form == "plain" ? 0.010 : 0.05 * S + 0.002
+rub = smooth(0.05, 0.75, worn(h, reach) + 0.35 * cloud + 0.8 * (polish - 0.45) + 0.25 * lump)
+rub = rub * smooth(0, 0.4, polish)
+hollow = clamp(-worn(h, reach) + 0.3 * hole)
+
+tone = form == "bars" ? per(id, "v", 0.94, 1.05) : 1
+col = tint(color, tone * (1 + 0.06 * cloud + 0.05 * sand + 0.04 * grit), 0.01 * cloud)
+// Untouched castings carry a dull dark skin.
+skin = col * mix(rgb(0.52, 0.47, 0.42), #ffffff, form == "bars" ? 0.92 : 0.25)
+col = mix(skin, col * 1.06, rub)
+rough = mix(0.56 + 0.10 * sand * (0.4 + grain) + 0.12 * grain, 0.20 + 0.06 * fine, rub)
+rough = form == "bars" ? mix(rough, 0.24 + 0.05 * fine + 0.08 * grain, 0.75) : rough
+metal = mix(0.94, 1, rub)
+col = col * (1 - 0.45 * hollow * (form == "bars" ? 0.4 : 1))
+if patina {
+  runs = drip(smooth(0.35, 0.85, noise("lane", 50, 12, 3)) * hollow, 0.22)
+  f = 0.75 * hollow + noise("pat", 5, octaves = 8, gain = 0.63) + 0.55 * runs - 0.75 * rub
+  film = cover(f, 0.92 * patina, 0.40)
+  thick_ = cover(f + 0.3 * fine, 0.78 * patina ^ 1.4, 0.45)
+  pc = tint(patina_color, 0.95 + 0.20 * cloud + 0.16 * fine + 0.14 * grit + 0.28 * noise("pc", 14, octaves = 6, gain = 0.65), 0.04 * lump)
+  pc = mix(pc * rgb(0.62, 0.66, 0.60), pc, smooth(0.2, 0.9, thick_))
+  dark = col * rgb(0.50, 0.42, 0.34)
+  col = mix(col, dark, 0.75 * film)
+  col = mix(col, pc, 0.90 * thick_)
+  streaks = smooth(0.1, 0.8, noise("streaks", 60, 3, 5, 0.6) + 0.4 * cloud) * thick_ * smooth(0.4, 1, patina)
+  col = mix(col, tint(patina_color, 1.35), 0.35 * streaks)
+  col = mix(col, #2c2a22, 0.35 * smooth(0.2, 0.8, runs) * patina)
+  rough = mix(mix(rough, 0.62, 0.7 * film), 0.88 + 0.05 * grit, thick_)
+  metal = metal * (1 - smooth(0.35, 0.65, thick_)) * (1 - 0.10 * film)
+}
+out color = col
+out rough = clamp(rough, 0.08, 1)
+out metal = clamp(metal)
+out height = h

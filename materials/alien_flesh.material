@@ -1,0 +1,184 @@
+about "Living alien tissue: wet muscle, brain or suckers, with veins and staring eyes."
+group "Creature"
+color color = #8a3a3c "Flesh."
+color vein_color = #4a2a5a "Veins."
+color eye_color = #d8a51f "Iris of the eyes."
+choice skin = muscle | brain | suckers | blisters "What it is made of."
+dial veins = 0.5 "Veins under and on the skin."
+dial eyes = 0 "Eyes that have grown in it."
+dial wet = 0.7 "Slime."
+dial glow = 0 "Light inside the veins and blisters."
+look "Watching eyes": eyes=0.9, color=#9a5248, vein_color=#6a2430, veins=0.35
+look "Alien hive": color=#474a3c, vein_color=#8a8a5e, veins=1, wet=1
+look "Giant brain": skin=brain, color=#c28f86, vein_color=#8a2a34, veins=0.4, wet=0.6
+look "Kraken arm": skin=suckers, color=#7a4a78, vein_color=#4a2a58, veins=0.15, wet=0.85
+look "Zombie rot": skin=blisters, color=#8c9466, vein_color=#6a2432, veins=0.45, wet=0.35
+look "Glowing spores": skin=blisters, color=#24434a, vein_color=#3ff0c0, veins=0.7, glow=1, wet=0.8
+
+a, b = warp("flow", 2, 0.12, 3)
+a, b = warp("flow2", 6, 0.022, 3, a, b)
+swell = noise("swell", 3, octaves = 4, u = a, v = b)
+fine = noise("fine", 55, octaves = 5, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+deep = 0 * u                 // how thick the tissue seems: 0 thin and light, 1 in the folds
+tone = color
+h = 0.010 * swell
+blister = 0 * u
+
+if skin == "muscle" {
+  // Bundles of fibre that run side by side and slip under each other.
+  m = noise("bundle", 6, 2, 2, 0.4, a, b)
+  sm = slope(m)
+  seam_ = abs(m) / (hypot(sm.x, sm.y) + 3)
+  bundle = smooth(0, 0.035, seam_)
+  f1 = noise("fibre", 30, 3, 4, 0.55, a, b)
+  f2 = noise("fibre2", 80, 5, 3, 0.6, a, b)
+  bands = noise("bands", 5, 34, 2, 0.5, a, b)
+  h += 0.016 * sqrt(bundle) + 0.0055 * f1 + 0.0016 * f2 + 0.0012 * bands
+  deep = clamp(0.75 - 0.75 * bundle + 0.30 * clamp(-f1) + 0.2 * clamp(-f2))
+  tone = tint(color, 1 + 0.18 * f1 + 0.14 * f2)
+  // Pale sinews.
+  sinew = smooth(0.30, 0.62, f1) * smooth(-0.1, 0.4, noise("where", 4, octaves = 3))
+  tone = mix(tone, color * 0.55 + rgb(0.34, 0.27, 0.22), 0.55 * sinew)
+}
+if skin == "brain" {
+  m = maze("folds", 13)
+  m = at(m, u + 0.012 * noise("bx", 5, octaves = 2), v + 0.012 * noise("by", 5, octaves = 2))
+  fold = smooth(-0.75, 0.30, m)
+  groove = smooth(-0.35, -0.85, m)
+  h += 0.030 * fold ^ 0.6 + 0.0012 * fine
+  deep = clamp(1 - fold + 0.3 * groove)
+  tone = tint(color, 0.92 + 0.12 * fold + 0.08 * fine)
+}
+if skin == "suckers" {
+  // Two kinds of cups on leathery skin.
+  ca, cb = warp("cupw", 4, 0.012, 2)
+  wrinkle = ridges("wrinkle", 26, octaves = 3, sharp = 3, u = a, v = b)
+  h += 0.0030 * fine - 0.0035 * wrinkle
+  deep = 0.35 * wrinkle
+  spots = cells("spots", 34, jitter = 1)
+  tone = tint(color, 1 + 0.10 * swell - 0.30 * smooth(0.35, 0.15, spots.near) * (per(spots.id, "s") < 0.6))
+  for n in 0..2 {
+    g = n == 0 ? 15 : 6
+    c = cells("cup" + n, g, jitter = 0.5, u = ca, v = cb)
+    r = c.near / per(c.id, "r" + n, 0.30, 0.40)
+    is = n == 1 ? 1 : per(c.id, "is") < 0.7
+    here = smooth(1.05, 0.92, r) * is
+    ang = atan2(c.y, c.x)
+    ring = exp(-((r - 0.80) / 0.20) ^ 2)
+    bowl = smooth(0.74, 0.30, r)
+    pit_ = smooth(0.24, 0.12, r)
+    spokes = 0.5 + 0.5 * cos(16 * ang + per(c.id, "a" + n, 0, TAU))
+    cup = (0.105 * ring * (0.92 + 0.08 * spokes) - 0.050 * bowl * (1 - 0.35 * spokes * smooth(0.2, 0.6, r)) - 0.06 * pit_) / g
+    h = mix(h, blur(h, 0.01) + 0.012 / g * 6 + cup, here)
+    pale = color * 0.45 + rgb(0.42, 0.30, 0.30)
+    c_cup = pale * (0.62 + 0.45 * ring) * (1 - 0.30 * bowl * spokes) * (1 - 0.75 * pit_) * (1 + 0.08 * fine)
+    tone = mix(tone, c_cup, here)
+    deep = mix(deep, 0.35 * bowl + 0.5 * pit_, here)
+    shade_ = smooth(1.35, 1.0, r) * (1 - here) * is
+    tone = tone * (1 - 0.40 * shade_)
+  }
+}
+if skin == "blisters" {
+  pits = noise("pits", 22, octaves = 4, gain = 0.6)
+  lumps = ridges("skin", 12, octaves = 4, sharp = 3, u = a, v = b)
+  h += 0.0035 * pits - 0.004 * lumps
+  deep = clamp(0.5 * lumps + 0.2 * pits)
+  tone = tint(color, 1 + 0.16 * pits + 0.10 * swell)
+  for n in 0..3 {
+    g = n == 0 ? 26 : n == 1 ? 13 : 6
+    c = cells("bl" + n, g, jitter = 0.9, u = a, v = b)
+    r = c.near / min(per(c.id, "r" + n, 0.18, 0.46), 0.46)
+    crowd = at(noise("crowd", 4, octaves = 2), a - c.x / g, b - c.y / g)
+    is = per(c.id, "is" + n) < (n == 2 ? 0.42 : 0.55) + 0.35 * crowd
+    here = smooth(1.02, 0.96, r) * is * smooth(0, 0.06, c.edge)
+    dome = sqrt(clamp(1 - r ^ 2)) * here
+    rim = smooth(1.45, 1.0, r) * is * smooth(0, 0.10, c.edge)
+    h = max(h + 0.05 / g * rim, blur(h, 0.008) + 0.36 / g * dome * per(c.id, "tall" + n, 0.5, 1))
+    ripe = per(c.id, "ripe" + n)
+    full = hue(color, -25 + 30 * ripe) * 0.8 + rgb(0.34, 0.28, 0.08) * ripe
+    tone = mix(tone, color * rgb(0.95, 0.38, 0.38), 0.75 * rim * (1 - here))
+    tone = mix(tone, full * (0.45 + 0.75 * dome), here)
+    head_ = here * smooth(0.30, 0.10, r) * (ripe > 0.45)
+    tone = mix(tone, #d9c98a, 0.65 * head_)
+    deep = mix(deep, 0.1, here)
+    blister = max(blister * (1 - here), dome * (0.4 + 0.6 * ripe))
+  }
+}
+
+// Veins: round tubes along the zero lines of smooth noise. Broad ones carry thinner ones.
+tubes = 0 * u
+for n in 0..3 {
+  k = n == 0 ? 3 : n == 1 ? 6 : 12
+  va, vb = warp("vw" + n, k * 2, 0.10 / k, 3)
+  f = noise("vein" + n, k, octaves = 1, u = va, v = vb)
+  s = slope(f)
+  d = abs(f) / (hypot(s.x, s.y) + 0.25 * k)
+  where = smooth(0.35, -0.15, noise("vm" + n, 3, octaves = 3) + 0.9 - 1.7 * veins)
+  w = (n == 0 ? 0.0105 : n == 1 ? 0.0062 : 0.0036) * (0.45 + 0.75 * where)
+  tube = sqrt(clamp(1 - (d / w) ^ 2)) * where * (veins > 0)
+  tubes = max(tubes, tube)
+  h += tube * w * 0.55
+}
+deep = clamp(deep)
+col = tone * (1 - 0.62 * deep)
+col = mix(col, col * vein_color * 2.2 + 0.25 * vein_color, 0.40 * smooth(0, 0.3, blur(tubes, 0.008)))
+col = mix(col, vein_color * (0.70 + 0.55 * tubes + 0.2 * fine), 0.62 * smooth(0, 0.45, tubes))
+col = col * (1 + 0.10 * grit + 0.12 * fine)
+
+// Eyes: a ball under two swollen lids.
+ball_ = 0 * u
+if eyes {
+  for n in 0..2 {
+    g = n == 0 ? 6 : 3
+    c = cells("eye" + n, g, jitter = 0.7)
+    is = per(c.id, "e" + n) < (n == 0 ? 0.45 : 0.75) * eyes
+    R = per(c.id, "R" + n, 0.22, 0.31)
+    turn = per(c.id, "tilt" + n, -0.6, 0.6)
+    x = (c.x * cos(turn) + c.y * sin(turn)) / R
+    y = (c.y * cos(turn) - c.x * sin(turn)) / R
+    r = hypot(x, y)
+    fold_ = smooth(1.62, 1.05, r) * is
+    lens = per(c.id, "open" + n, 0.45, 0.85) * (1 - x * x) - abs(y)
+    open_ = smooth(0.0, 0.07, lens) * (abs(x) < 1) * is
+    lid = fold_ * sqrt(clamp(1.62 - r)) 
+    creases_ = 0.5 + 0.5 * sin(TAU * 2.2 * r)
+    h = mix(h, h * 0.4 + (0.20 * lid + 0.018 * creases_ * smooth(1.0, 1.3, r)) * R / g, fold_)
+    col = mix(col, tint(color, 0.72 + 0.35 * lid + 0.10 * fine) * (0.85 + 0.15 * creases_), max(0.8 * fold_, smooth(1.5, 1.4, r) * is))
+    col = mix(col, color * rgb(0.95, 0.45, 0.45), 0.7 * smooth(-0.22, 0.0, lens) * fold_)
+    // The ball looks in its own direction.
+    gx = x - per(c.id, "gx" + n, -0.25, 0.25)
+    gy = y - per(c.id, "gy" + n, -0.12, 0.12)
+    q = hypot(gx, gy)
+    ang = atan2(gy, gx)
+    red = ridges("redvein", 40, octaves = 3, sharp = 5)
+    white = mix(#d8cfae, #a83c30, clamp(0.75 * red * smooth(0.45, 1, q) + 0.4 * smooth(0.75, 1.1, r)))
+    rays = 0.5 + 0.5 * noise("rays" + n, 30, 3, 3, 0.6, ang / TAU + 0.5, 0.35 * q + per(c.id, "ry" + n))
+    iris = mix(eye_color * 0.35, eye_color * 1.25, clamp(rays * 1.3 - 0.25)) * (0.55 + 0.75 * smooth(0.55, 0.2, q))
+    c_eye = mix(white, iris, smooth(0.54, 0.50, q))
+    c_eye = mix(c_eye, #0c0a08, smooth(0.57, 0.53, q) * smooth(0.44, 0.50, q) * 0.85)
+    slit = smooth(0.05, 0.0, abs(gx) - 0.11 * (1 - (gy / 0.42) ^ 2)) * (abs(gy) < 0.42)
+    c_eye = mix(c_eye, #070606, slit)
+    glint = smooth(0.12, 0.06, hypot(x + 0.22, y + 0.20))
+    c_eye = mix(c_eye * (0.55 + 0.45 * smooth(0.0, 0.22, lens)), #f2f2ea, 0.75 * glint)
+    ball = sqrt(clamp(1 - 0.75 * r * r))
+    h = mix(h, (0.24 * ball) * R / g + 0.010 * swell * 0.4, open_)
+    col = mix(col, c_eye, open_)
+    ball_ = max(ball_ * (1 - fold_), open_)
+  }
+}
+
+// Slime gathers in the hollows and hangs in drops.
+low = clamp(-worn(h, 0.012))
+film = clamp(wet * (0.65 + 0.35 * low + 0.35 * noise("film", 6, octaves = 4)))
+drops = cells("drops", 30, jitter = 1)
+dr = per(drops.id, "dr", 0.05, 0.34) * (per(drops.id, "don") < 0.35 * wet)
+drop = sqrt(clamp(1 - (drops.near / max(dr, 0.001)) ^ 2)) * (dr > 0) * (1 - ball_)
+h += drop * 0.0045 * dr * 2
+col = col * (1 - 0.18 * film) * (1 + 0.15 * drop)
+rough = mix(0.62 + 0.10 * fine, 0.16 + 0.05 * fine, film)
+rough = mix(rough, 0.05, max(drop, ball_))
+out color = col
+out rough = rough
+out height = h
+if glow { out glow = (vein_color * 1.1 * smooth(0.1, 0.9, tubes) * (0.7 + 0.5 * swell) + hue(vein_color, -30) * 0.55 * blister ^ 1.5) * glow }

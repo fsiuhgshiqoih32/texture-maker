@@ -1,0 +1,135 @@
+about "A wall of rammed earth: compacted layers of soil with gravel, loose pockets under each layer and marks of the forms."
+group "Walls"
+color color = #9c7a55 "Main earth."
+color color2 = #75533c "Second earth, mixed into some layers."
+color stone_color = #8b8274 "Gravel."
+count lifts = 15 in 6..24 "Rammed layers in one tile."
+dial banding = 0.55 "How much the layers differ."
+dial stones = 0.5 "Gravel in the earth."
+dial hollows = 0.5 "Loose pockets at the foot of each layer."
+dial erosion = 0.3 "Washed out by rain."
+dial cracks = 0.3 "Cracks."
+dial formwork = 0.5 "Joint and tie holes of the forms."
+dial stains = 0.4 "Water streaks, damp and salt."
+look "Sandy ochre": color=#ae8d5f, color2=#8c6445, banding=0.8, stones=0.35
+look "Red laterite": color=#955638, color2=#6b3a29, stone_color=#8d6a54, banding=0.5, stones=0.7, hollows=0.65
+look "Grey loam": color=#8c8272, color2=#665c50, banding=0.45, cracks=0.6, formwork=0.3
+look "Weather-beaten": erosion=0.9, hollows=0.8, stains=0.75, cracks=0.55, color=#8f7354, stones=0.65
+look "New and smooth": erosion=0, hollows=0.2, stains=0.05, cracks=0.05, formwork=0.85, stones=0.3, color=#a68360
+
+broad = noise("broad", 3, octaves = 5, gain = 0.55)
+cloud = noise("cloud", 9, octaves = 7, gain = 0.62)
+fine = noise("fine", 75, octaves = 4, gain = 0.7)
+grit = noise("grit", 235, octaves = 3, gain = 0.85)
+
+// Layers of uneven thickness with wavy borders.
+wav = 0.0105 * noise("wav", 4, 3, 6, 0.6) + 0.0045 * noise("wav1", 12, octaves = 5, gain = 0.6) + 0.0022 * noise("wav2", 30, octaves = 4, gain = 0.65)
+s = (v + 0.020 * sin(TAU * (3 * v + rand("p1"))) + 0.012 * sin(TAU * (5 * v + rand("p2"))) + wav) * lifts
+i = floor(s) % lifts
+y = s - floor(s)
+// The earth is rammed from above: dense on top, loose at the foot of a layer.
+loose = smooth(0.45, 0.98, y + 0.22 * noise("edge", 22, 40, 4, 0.6)) * per(i, "loose", 0.25, 1.0)
+
+// Colour: each layer its own soil, with thin streaks inside.
+streak = noise("streak", 3, 85, 6, 0.66, u, v + wav)
+streak2 = noise("streak2", 5, 40, 5, 0.6, u, v + wav)
+second = smooth(0.42, 0.62, per(i, "soil") + 0.30 * noise("swirl", 4, 24, 6, 0.62, u, v + wav))
+col = mix(color, color2, second * (0.35 + 0.65 * banding))
+col = tint(col, 1 + banding * (per(i, "val", -0.17, 0.19) + 0.10 * streak + 0.09 * streak2), banding * per(i, "warm", -0.035, 0.045))
+col = tint(col, 1 + 0.08 * cloud + 0.05 * broad + 0.11 * fine + 0.14 * grit + 0.05 * streak)
+h = 0.0016 * broad + 0.0009 * cloud + 0.00055 * fine + 0.00022 * grit
+h += 0.0016 * loose * noise("crumbly", 90, octaves = 4, gain = 0.75)
+h -= 0.0014 * loose
+// The border between two layers shows here and hardly there.
+line = smooth(-0.35, 0.5, noise("line", 7, 30, 5, 0.6, u, v + wav))
+h -= line * (0.0018 * smooth(0.11, 0.0, y) + 0.0009 * smooth(0.93, 1.0, y))
+col = col * (1 - 0.08 * line * smooth(0.10, 0.0, y) - 0.06 * loose)
+
+// Rain eats hollows that run downwards, deepest in the loose foot.
+run = drip(clamp(noise("eat", 12, 4, 6, 0.62) - 0.08), 0.12)
+eat = cover(noise("wear", 4, octaves = 8, gain = 0.6) + 0.8 * run + 0.9 * loose, 0.75 * erosion, 0.2) * smooth(0, 0.15, erosion)
+h -= eat * (0.0055 + 0.0035 * loose + 0.0028 * noise("pit", 68, octaves = 4, gain = 0.7) + 0.0012 * ridges("rill", 40, 6, 4, 0.6, 3))
+
+// Gravel: flush in the pressed face, standing proud where the fines washed out.
+gravel = 0 * u
+wa, wb = warp("sw", 42, 0.0068, 3)
+for n in 0..3 {
+  across = n == 0 ? 34 : n == 1 ? 70 : 140
+  p = pebbles("g" + n, across, n == 0 ? 0.20 : n == 1 ? 0.34 : 0.42, n == 0 ? 0.36 : 0.40, 0)
+  px = at(p.x, wa, wb)
+  py = at(p.y, wa, wb)
+  id = floor(at(p.id, wa, wb) + 0.5)
+  on = per(id, "on") < 0.15 + 0.85 * stones
+  py = py * on * smooth(0, 0.1, stones)
+  kind_ = per(id, "c")
+  st = kind_ < 0.40 ? stone_color : kind_ < 0.62 ? stone_color * 0.66 : kind_ < 0.86 ? mix(stone_color, color, 0.55) * 1.18 : #b7ab97
+  st = tint(st, per(id, "v", 0.78, 1.2) + 0.16 * grit + 0.1 * fine, per(id, "w", -0.03, 0.03))
+  shows = clamp(0.55 + 0.45 * loose + eat)
+  col = mix(col, st, py * (0.55 + 0.45 * shows))
+  gravel = max(gravel, py)
+  h += px * py * (0.22 + 0.50 * eat + 0.22 * loose) - 0.00035 * py * (1 - eat)
+}
+
+// Pockets where the earth never closed.
+hn = noise("hol", 24, 55, 5, 0.66) + 0.45 * noise("hol2", 90, 140, 3, 0.7)
+pocket = cover(hn + 1.5 * loose + 0.5 * eat, 0.13 * hollows + 0.04 * hollows * erosion, 0.035) * smooth(0, 0.1, hollows)
+h -= pocket * (0.0048 + 0.0022 * noise("deep", 45, octaves = 4, gain = 0.65))
+col = col * (1 - 0.20 * pocket)
+tiny = cells("tiny", 130, jitter = 1, u = wa, v = wb)
+pin = smooth(0.45, 0.14, tiny.near / per(tiny.id, "s", 0.2, 1.1)) * (per(tiny.id, "on") < 0.10)
+h -= 0.0016 * pin
+col = col * (1 - 0.22 * pin)
+sand = cells("sand", 200, jitter = 1)
+dot = smooth(0.42, 0.15, sand.near)
+col = col * (1 + 0.20 * dot * (per(sand.id, "on") < 0.09) - 0.16 * dot * (per(sand.id, "on") > 0.92))
+
+// Joint between two forms, and the holes of the rods that held them.
+if formwork {
+  ju = rand("joint")
+  x = wrap(u - ju) + 0.0016 * noise("jj", 2, 7, 4, 0.6)
+  seam = smooth(0.0036, 0.0006, abs(x)) * smooth(-0.55, 0.25, noise("jd", 3, 11, 5, 0.62))
+  side = smooth(0.006, 0.0, abs(x - 0.007))
+  h -= formwork * (0.0042 * seam - 0.0008 * side)
+  col = col * (1 - 0.20 * formwork * seam)
+  col = col * (1 + formwork * 0.035 * (wrap(u - ju) > 0 ? 1 : -1) * smooth(0.45, 0.2, abs(wrap(u - ju))))
+  for k in 0..4 {
+    hx = wrap(u - ju - 0.21 - 0.55 * (k % 2) - rand("hx", k, -0.015, 0.015))
+    hy = wrap(v - 0.17 - 0.5 * floor(k / 2) - rand("hy", k, -0.012, 0.012))
+    r = hypot(hx, hy) * (1 + 0.30 * noise("hr", 55, octaves = 4, gain = 0.75) + 0.22 * noise("hr2", 22, octaves = 2))
+    use = rand("huse", k) < formwork + 0.45
+    hole = smooth(0.0140, 0.0100, r) * use
+    ring = smooth(0.028, 0.016, r + 0.004 * grit) * (1 - hole) * use
+    filled = rand("hfill", k) < 0.3
+    h -= filled ? hole * (0.0030 + 0.0016 * fine + 0.0010 * grit) : hole * (0.012 + 0.003 * fine)
+    h -= 0.0012 * ring * noise("chip", 60, octaves = 3, gain = 0.7)
+    col = col * (1 - (filled ? 0.05 + 0.12 * fine : 0.55) * hole * (0.7 + 0.3 * smooth(0.012, 0.0, r + hy)))
+    col = col * (1 + 0.07 * ring * (filled ? 1.4 : 0.5))
+  }
+}
+
+if cracks {
+  big = cracks("big", 3, 0.0030, 0.70 * cracks)
+  hair = cracks("hair", 9, 0.0012, 0.70 * cracks)
+  h -= 0.0065 * big + 0.0016 * hair
+  col = col * (1 - 0.50 * big - 0.28 * hair)
+}
+
+// Dust in the hollows, light on what sticks out.
+low = clamp((blur(h, 0.006) - h) / 0.004)
+col = col * (1 - 0.20 * low) * (1 + 0.10 * clamp(worn(h, 0.004)))
+// The pressed face is a little smooth, stones more so, loose earth is dead matte.
+pressed = noise("pressed", 9, 16, 6, 0.66)
+rough = 0.86 + 0.09 * pressed + 0.03 * grit + 0.09 * loose + 0.06 * eat - 0.22 * gravel * (0.6 + 0.4 * fine)
+if stains {
+  source = clamp(noise("source", 8, 3, 5, 0.62) - 0.10)
+  trail = clamp(drip(source, 0.28) * 1.7) * (0.75 + 0.5 * noise("thin", 60, 4, 4, 0.65))
+  col = col * mix(rgb(1, 1, 1), rgb(0.66, 0.60, 0.55), clamp(0.85 * trail * stains))
+  damp_ = cover(noise("damp", 3, octaves = 8, gain = 0.6), 0.45 * stains, 0.35)
+  col = col * (1 - 0.13 * damp_ - 0.08 * damp_ * (1 - damp_) * 4)
+  rough -= 0.14 * damp_
+  salt = cover(noise("salt", 6, 8, 8, 0.68) + 0.35 * loose + 0.5 * trail, 0.16 * stains, 0.22)
+  col = mix(col, #cbc2b0, 0.32 * salt * (0.65 + 0.7 * grit + 0.5 * fine))
+}
+out color = col
+out rough = clamp(rough)
+out height = h

@@ -1,0 +1,108 @@
+about "Paint on a road: lines, arrows, a crossing or a parking sign, new or worn away. Lines join end to end."
+group "Stickers"
+on "asphalt"
+choice form = line | double | dashed | arrow | turn | crossing | parking | stop "What is painted."
+dial width = 0.5 "How broad the strokes are."
+dial wear = 0.4 "How much traffic has taken."
+dial cracked = 0.3 "Cracks running through the paint."
+dial thick = 0.4 "How thick the paint lies."
+dial dirt = 0.3 "Road grime on top."
+color color = #e8e4d8 "Colour of the paint."
+look "White line": form=line
+look "Yellow double": form=double, color=#d9a514
+look "Dashed": form=dashed, wear=0.3
+look "Arrow": form=arrow, wear=0.45
+look "Turn left": form=turn, wear=0.25
+look "Zebra crossing": form=crossing, wear=0.55, dirt=0.45
+look "Parking": form=parking, wear=0.3
+look "Nearly gone": form=stop, wear=0.85, cracked=0.7
+
+x = u - 0.5
+y = v - 0.5
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 120, octaves = 2, gain = 0.7)
+w = 0.028 + 0.055 * width
+wob = 0.0028 * noise("wob", 22, octaves = 4)
+px_ = x + wob
+py_ = y + wob
+
+fn bar(cx, cy, hx, hy) {
+  return min(hx - abs(px_ - cx), hy - abs(py_ - cy))
+}
+
+d = -1
+if form == "line" {
+  d = w - abs(px_)
+}
+if form == "double" {
+  d = w * 0.62 - abs(abs(px_) - w * 1.05)
+}
+if form == "dashed" {
+  d = min(w - abs(px_), (0.145 - abs(frac(v * 2 + 0.25 + wob * 2) - 0.5) * 0.5 * 1.0))
+}
+if form == "arrow" {
+  shaft = bar(0, 0.10, w * 0.75, 0.28)
+  // A long point: wide at its foot.
+  tall = 0.26
+  k = clamp((py_ + 0.40) / tall)
+  head = min(min((w * 2.9) * k - abs(px_), py_ + 0.40), -0.14 - py_)
+  d = max(shaft, head)
+}
+if form == "turn" {
+  r_ = 0.17
+  cx = 0.10 - r_
+  cy = -0.05
+  shaft = bar(0.10, 0.17, w * 0.72, 0.22)
+  bend = min(min(w * 0.72 - abs(hypot(px_ - cx, py_ - cy) - r_), px_ - cx), cy - py_)
+  across = bar(cx - 0.025, cy - r_, 0.03, w * 0.72)
+  tip = cx - 0.24
+  k = clamp((px_ - tip) / 0.20)
+  head = min(min((w * 2.5) * k - abs(py_ - (cy - r_)), px_ - tip), tip + 0.20 - px_)
+  d = max(shaft, bend, across, head)
+}
+if form == "crossing" {
+  d = min(min((0.5 - abs(frac(px_ * 5 + 0.5) - 0.5) * 1 - 0.5 + 0.24 + 0.10 * width) / 5, 0.34 - abs(py_)), 0.40 - abs(px_))
+  d = min(min((abs(frac(px_ * 5) - 0.5) - 0.24 + 0.08 * (width - 0.5)) / 5, 0.34 - abs(py_)), 0.40 - abs(px_))
+}
+if form == "parking" {
+  left = -0.14
+  stem = bar(left, 0, w, 0.32)
+  ry = 0.175
+  cy = -0.32 + ry
+  cx = 0.02
+  ring = min(w * 1.7 - abs(hypot(px_ - cx, py_ - cy) - (ry - w * 0.85) ) * 2 + w * 0.0, px_ - cx + 0.001)
+  top = bar((left + cx) * 0.5, -0.32 + w * 0.85, (cx - left) * 0.5 + 0.002, w * 0.85)
+  low = bar((left + cx) * 0.5, -0.32 + 2 * ry - w * 0.85, (cx - left) * 0.5 + 0.002, w * 0.85)
+  round_ = min(w * 0.85 - abs(hypot(px_ - cx, py_ - cy) - (ry - w * 0.85)), px_ - cx + 0.001)
+  d = max(stem, top, low, round_)
+}
+if form == "stop" {
+  d = bar(0, 0, 0.40, w * 1.4)
+}
+
+on = smooth(-0.0012, 0.0012, d)
+if form != "line" && form != "double" && form != "dashed" {
+  on = on * smooth(0.495, 0.455, max(abs(x), abs(y)))
+}
+
+// Traffic takes the tops of the stones first, then whole patches.
+a_, b_ = warp("jag", 34, 0.007, octaves = 3)
+stones = cells("stones", 92, jitter = 1, u = a_, v = b_)
+tops = smooth(0.6, 0.1, stones.near) * per(stones.id, "high", 0.0, 1)
+patchy = noise("patchy", 5, octaves = 6, gain = 0.66)
+lost = cover(patchy + 0.34 * (tops - 0.3) + 0.30 * fine, wear * 0.82, 0.16)
+thin = smooth(-0.3, 0.45, noise("thin", 9, octaves = 4) + 0.3 * grit)
+split_ = cracks("split", 6, 0.0013 + 0.0014 * cracked, 0.62) * (cracked > 0.01 ? 1 : 0)
+split_ = split_ * smooth(0.0, 0.3, noise("where", 4, octaves = 3) + cracked - 0.5)
+chips = cover(noise("chips", 34, octaves = 4, gain = 0.7) + 0.6 * smooth(0.012, 0.0, d), 0.05 + 0.16 * wear, 0.06)
+
+alpha = on * (1 - lost) * (1 - 0.92 * split_) * (1 - 0.8 * chips * smooth(0.02, 0.0, d))
+alpha = alpha * (1 - 0.45 * wear * thin) * (0.96 + 0.04 * grit)
+road = smooth(-0.25, 0.55, noise("road", 3, 9, octaves = 5, gain = 0.65) + 0.35 * fine) * dirt
+col = tint(color, 1 + 0.06 * fine + 0.07 * grit)
+col = mix(col, #4b463d, road * 0.75 + dirt * 0.25 * clamp(0.5 + patchy))
+
+out color = col
+out alpha = clamp(alpha)
+out height = alpha * (0.0003 + 0.0028 * thick) * (1 - 0.6 * wear) + alpha * 0.00035 * fine
+out rough = clamp(0.56 + 0.2 * wear + 0.25 * road + 0.08 * grit)

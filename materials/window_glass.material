@@ -1,0 +1,195 @@
+about "A window with a frame along the border of the tile and glass you can see through. One tile is one window."
+group "Walls"
+color frame_color = #a3764a "Colour of the frame."
+color glass_color = #bcd8d8 "Tint of the glass."
+choice frame = wood | stone | metal "What the frame is made of."
+choice panes = square | diamond | round "Shape of the panes. Diamond and round panes are held by lead."
+count across = 2 in 1..6 "Panes side by side."
+dial see_through = 0.75 "How clear the glass is."
+dial frost = 0 "Ice flowers that grow from the frame."
+dial dirt = 0.15 "Dust, drips and old paint."
+dial light = 0 "Warm light in the room behind. It glows at night."
+look "Cottage window": frame=wood, across=2, frame_color=#f0ede4, dirt=0.1
+look "Leaded castle window": frame=stone, panes=diamond, across=4, frame_color=#8d8a84, glass_color=#b8cfa6, see_through=0.6, dirt=0.25
+look "Shop window": frame=wood, across=1, frame_color=#1f4a3a, glass_color=#c4dde4, see_through=0.95, dirt=0
+look "Frosted window": frame=wood, across=2, frame_color=#5f7f9b, glass_color=#cfe4f2, frost=0.75, dirt=0
+look "Lit window": frame=wood, across=3, frame_color=#4a2f1e, glass_color=#ffd08a, light=1, see_through=0.4, dirt=0.05
+look "Dirty old window": frame=wood, across=3, frame_color=#8a8374, glass_color=#a9b39a, see_through=0.5, dirt=1
+look "Round panes": frame=metal, panes=round, across=3, frame_color=#4b4f55, glass_color=#8fc7a0, see_through=0.55, dirt=0.1
+
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 5)
+x = u - 0.5
+y = v - 0.5
+
+// Frame: 0 at the border of the tile. Rails run through on stone and metal, posts on wood.
+F = frame == "stone" ? 0.105 : frame == "metal" ? 0.062 : 0.085
+to_side = 0.5 - abs(x)
+to_top = 0.5 - abs(y)
+to_edge = min(to_side, to_top)
+hole_w = 0.5 - F
+d_hole = box(x, y, hole_w, hole_w, frame == "stone" ? 0.03 : 0.004)       // above 0 inside the opening
+K = 2 * hole_w / across                                   // size of a pane
+gx = (x + hole_w) / K
+gy = (y + hole_w) / K
+rod = panes == "square" ? 0.020 : 0.0095                 // half the width of the bars
+i = clamp(floor(gx), 0, across - 1)
+j = clamp(floor(gy), 0, across - 1)
+id = i + 8 * j
+px = (gx - i - 0.5) * K
+py = (gy - j - 0.5) * K
+e = K / 2 - max(abs(px), abs(py))
+if panes == "diamond" {
+  // Diamonds a little taller than wide.
+  s1 = gx + 0.75 * gy
+  s2 = gx - 0.75 * gy + 8
+  i = floor(s1)
+  j = floor(s2)
+  id = i + 16 * j
+  f1 = s1 - i - 0.5
+  f2 = s2 - j - 0.5
+  e = (0.5 - max(abs(f1), abs(f2))) * K / 1.25
+  px = (f1 + f2) / 2 * K
+  py = (f1 - f2) / 1.5 * K
+}
+if panes == "round" {
+  // Bull's eyes with small three-cornered panes between them.
+  r = hypot(px, py)
+  disc = r < 0.482 * K
+  e = abs(0.482 * K - r)
+  id = disc ? id : 100 + floor(gx + 0.5) + 8 * floor(gy + 0.5)
+  px = disc ? px : (gx - floor(gx + 0.5)) * K
+  py = disc ? py : (gy - floor(gy + 0.5)) * K
+}
+square_ = panes == "square"
+q = min(e, square_ ? d_hole + 0.006 : 9) - rod              // above 0 on glass
+q = across == 1 && square_ ? d_hole - 0.012 : q
+in_hole = smooth(0, 0.0025, d_hole)
+glass = smooth(-0.6 * pixel, 0.6 * pixel + 0.0006, min(q, d_hole))
+
+// Glass: drawn by hand, never quite flat, every pane set at its own small angle.
+waves = noise("waves", 4, 7, 3, 0.5)
+bow = noise("bow", 12, 16, 2, 0.5)
+seeds = cells("seeds", 34, jitter = 1)
+bub = smooth(0.13, 0.08, seeds.near / (0.4 + 0.9 * per(seeds.id, "sz"))) * (per(seeds.id, "is") < 0.10)
+glass_h = 0.006 + 0.0030 * waves + 0.0010 * bow + 0.0012 * bub + (per(id, "tx", -1, 1) * px + per(id, "ty", -1, 1) * py) * 0.030
+bull = 0
+if panes == "round" {
+  rr = r / (0.482 * K)
+  rings = 0.5 + 0.5 * sin(TAU * 4.5 * rr + 0.6 * waves)
+  bull = disc * (0.35 * rings * smooth(1, 0.75, rr) + smooth(0.24, 0.12, rr))
+  glass_h += disc * K * (0.012 * rings * smooth(1, 0.8, rr) + 0.045 * sqrt(clamp(1 - (rr / 0.22) ^ 2)) + 0.03 * rr ^ 3)
+}
+rim = exp(-max(q, 0) / 0.010)
+// Slanting streaks of sky, one broad and one thin, a little broken by the waves.
+sk = x + 0.62 * y + 0.018 * waves
+streak = smooth(0.085, 0.070, abs(sk - 0.02)) + 0.8 * smooth(0.024, 0.014, abs(sk - 0.155))
+streak = streak * (square_ ? 1 : 0.55 + 0.45 * (per(id, "st") < 0.6)) * smooth(0, 0.012, q)
+gc = tint(glass_color, (0.80 + per(id, "gv", -0.10, 0.10) + 0.08 * waves + 0.20 * bull) * (1 - 0.35 * rim))
+streak = streak * (1 - 0.8 * frost) * (1 - 0.6 * light)
+gc = mix(gc, #f2f8fa, 0.34 * streak)
+see = mix(0.62, 0.24, see_through) + 0.13 * streak + 0.16 * rim + 0.14 * bull + 0.25 * bub
+gr = 0.05 + 0.10 * (1 - see_through) + 0.02 * waves
+
+film = 0
+if dirt {
+  // Dust lies in the lower corners and under the bars, rain has drawn lines through it.
+  low = smooth(0.10, 0, q) + 0.7 * smooth(0.0, 0.5 * K, py)
+  film = cover(0.8 * low + noise("dust", 4, octaves = 7, gain = 0.6) + 0.45 * noise("rain", 34, 2, 4, 0.55), 0.12 + 0.55 * dirt, 0.55) * dirt
+  gc = mix(gc, #8d8468 * (0.85 + 0.25 * grit), 0.85 * film)
+  see += 0.55 * film
+  gr += 0.60 * film
+}
+ice = 0
+if frost {
+  // Ice flowers: feathers that branch, thick at the frame and thin toward the middle.
+  wa, wb = warp("iw", 5, 0.050, 4)
+  c1 = cells("ice1", 9, jitter = 1, u = wa, v = wb)
+  ray = abs(sin(9 * atan2(c1.y, c1.x) + 5 * noise("ib", 9, octaves = 3)))
+  feather = (1 - ray) ^ 2 + 0.55 * (1 - abs(noise("needle", 46, octaves = 3, u = wa, v = wb))) ^ 5
+  reach = frost * 0.62 * K / (0.6 + 0.4 * min(across, 2)) * (across > 2 ? 0.8 : 1)
+  grow = smooth(reach, 0.05 * reach, q - 0.35 * reach * (c1.near - 0.45) - 0.30 * reach * noise("ig", 6, octaves = 5))
+  ice = clamp(grow * (0.45 + 0.70 * feather) + 0.75 * smooth(0.75, 1, grow))
+  gc = mix(gc, tint(#eef6fc, 0.92 + 0.12 * feather + 0.05 * grit), ice)
+  see = mix(see, 0.94, ice)
+  gr = mix(gr, 0.62, ice)
+  glass_h += 0.0045 * ice * (0.4 + feather)
+}
+glow_ = rgb(0, 0, 0)
+if light {
+  // A lamp in the room: brightest a little below the middle, a curtain at both sides.
+  lamp = exp(-((x / 0.42) ^ 2 + ((y - 0.05) / 0.46) ^ 2))
+  folds = 0.5 + 0.5 * sin(TAU * 13 * (abs(x) + 0.015 * sin(TAU * v) + 0.01 * waves))
+  curtain = smooth(0.17, 0.21, abs(x) + 0.05 * y + 0.012 * waves) * 0.75
+  warm_ = lamp * (1 - curtain * (0.30 + 0.35 * folds)) * (1 + per(id, "lv", -0.10, 0.10) + 0.10 * waves) * (1 - 0.5 * rim) * (1 - 0.7 * film)
+  shine = glass_color * mix(rgb(1, 0.62, 0.30), rgb(1, 0.92, 0.74), warm_)
+  gc = mix(gc, shine * (0.45 + 0.60 * warm_), 0.9 * light)
+  see = mix(see, 0.92, light)
+  glow_ = shine * (0.12 + 0.95 * warm_) * light * glass * (1 - 0.35 * ice)
+}
+
+// Bars and frame.
+along = to_side < to_top ? v : u
+over_ = to_side < to_top ? u : v
+fibre = noise("fibre", 3, 90, 5, 0.6, along, over_)
+bar = clamp(1 - max(min(e, 9), 0) / rod)
+bar_h = 0
+fc = frame_color * 1.0
+fr = 0.5
+fm = 0
+if frame == "stone" {
+  chip = smooth(0.2, 0.8, noise("chip", 16, octaves = 5, gain = 0.6))
+  bev = smooth(0, 0.035, -d_hole - 0.010 * chip) ^ 0.8
+  // Joints between the stones of the frame: at the corners and halfway.
+  jd = min(abs(abs(to_side < to_top ? y : x) - 0.5 + F), abs(to_side < to_top ? y : x)) - 0.0022
+  joint = smooth(0.0035, 0, jd)
+  body_h = 0.012 + 0.030 * bev + 0.0022 * fine + 0.0012 * grit + 0.003 * noise("lump", 9, octaves = 4) - 0.008 * joint
+  part = (to_side < to_top ? 2 + (x > 0) : (y > 0)) * 4 + (to_side < to_top ? y > 0 : x > 0)
+  fc = tint(frame_color, (1 + per(part, "sv", -0.12, 0.10) + 0.12 * fine + 0.10 * grit + 0.06 * cloud) * (1 - 0.40 * joint) * (0.82 + 0.18 * bev), per(part, "sw", -0.03, 0.03))
+  fr = 0.84 + 0.05 * grit
+}
+if frame == "wood" {
+  mitre = smooth(0.0022, 0.0004, abs(to_side - to_top)) * (to_edge < F)
+  step_ = smooth(0, 0.010, -d_hole) + smooth(0.028, 0.036, -d_hole) * 0.7
+  body_h = 0.014 + 0.012 * step_ - 0.010 * smooth(0.008, 0, to_edge) + 0.0007 * fibre - 0.004 * mitre
+  worn_ = cover(noise("peel", 12, octaves = 6, gain = 0.62) + 0.35 * fibre + 0.3 * smooth(0.02, 0, abs(d_hole)), 0.55 * max(0, dirt - 0.2), 0.05)
+  fc = tint(frame_color, (1 + 0.07 * fibre + 0.04 * cloud + 0.04 * grit) * (1 - 0.45 * mitre) * (1 - 0.25 * smooth(0.010, 0, to_edge)))
+  bare = tint(#8f7a5e, 0.85 + 0.35 * fibre + 0.12 * grit)
+  fc = mix(fc, bare, worn_)
+  body_h -= 0.0012 * worn_
+  fr = mix(0.42 + 0.06 * fibre, 0.85, worn_)
+}
+if frame == "metal" {
+  bev = smooth(0, 0.012, -d_hole)
+  screw = smooth(0.0125, 0.0105, hypot(abs(x) - 0.5 + 0.5 * F, abs(y) - 0.5 + 0.5 * F))
+  slot = screw * smooth(0.0026, 0.0012, abs(x * 0.8 + y * 0.6 - 0.8 * (x > 0 ? 0.5 - F / 2 : F / 2 - 0.5) - 0.6 * (y > 0 ? 0.5 - F / 2 : F / 2 - 0.5)))
+  body_h = 0.014 + 0.016 * bev - 0.010 * smooth(0.007, 0, to_edge) + 0.004 * screw - 0.004 * slot + 0.0006 * fine
+  fc = tint(frame_color, (1 + 0.10 * fine + 0.08 * cloud) * (1 - 0.5 * slot) * (1 - 0.25 * smooth(0.010, 0, to_edge)))
+  fr = 0.42 + 0.08 * fine
+  fm = 0.95
+}
+// Bars between the panes: thin wood on square panes, lead with solder on the others.
+if square_ {
+  half = rod
+  round_ = sqrt(clamp(1 - (max(e, 0) / half) ^ 2 * 0.85))
+  bar_h = 0.010 + 0.014 * round_ + 0.0006 * fibre
+  bc = fc * (0.86 + 0.16 * round_)
+  br = fr
+  bm = fm
+} else {
+  round_ = sqrt(clamp(1 - (max(e, 0) / rod) ^ 2))
+  bar_h = 0.008 + 0.75 * rod * round_ + 0.0008 * fine
+  bc = tint(#565a60, 0.80 + 0.20 * fine + 0.35 * round_)
+  br = 0.48 + 0.10 * fine
+  bm = 0.9
+}
+bars_h = mix(bar_h, glass_h, glass)
+h = mix(body_h, bars_h, in_hole)
+rim_shade = 1 - 0.30 * smooth(0.016, 0, d_hole) * in_hole
+out color = mix(fc, mix(bc, gc, glass), in_hole) * rim_shade
+out rough = mix(fr, mix(br, clamp(gr, 0.03, 0.95), glass), in_hole)
+out metal = mix(fm, bm * (1 - glass), in_hole)
+out height = h
+out alpha = mix(1, clamp(see, 0.2, 1), glass * in_hole)
+out glow = glow_ * in_hole

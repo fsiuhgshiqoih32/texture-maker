@@ -1,0 +1,188 @@
+about "A glowing sky full of stars, with nebulas, the Milky Way, northern lights or galaxies."
+group "Magic"
+color color = #7a3ab8 "Main colour of the clouds of light."
+color color2 = #2a8ac8 "Second colour."
+color base = #070a18 "The dark sky."
+choice scene = nebula | milky_way | northern_lights | galaxy | constellations "What is in the sky."
+dial stars = 0.5 "How many stars."
+dial clouds = 0.6 "How strong the clouds of light are."
+dial sparkle = 0.4 "Large stars with rays."
+dial glow = 0.8 "Brightness."
+look "Milky Way": scene=milky_way, color=#c8a888, color2=#5a6ab0, stars=0.9, clouds=0.75, sparkle=0.15
+look "Northern lights": scene=northern_lights, color=#2ae08a, color2=#8a4ae0, base=#08121f, stars=0.35, sparkle=0.1, clouds=0.8
+look "Galaxy": scene=galaxy, color=#6a8af0, color2=#f0b070, stars=0.4, clouds=0.8, sparkle=0.2
+look "Star map": scene=constellations, color=#c8a850, color2=#3a5a9a, base=#0c1a38, stars=0.25, clouds=0.25, sparkle=0
+look "Deep space": color=#2a3a6a, color2=#5a3050, stars=0.7, clouds=0.12, sparkle=0.25
+look "Fire nebula": color=#e0481a, color2=#f0b040, base=#140808, clouds=1, stars=0.35, sparkle=0.6
+
+fine = noise("fine", 60, octaves = 4, gain = 0.65)
+haze = noise("haze", 2, octaves = 5, gain = 0.55)
+a, b = warp("drift", 2, 0.16, 5)
+a, b = warp("drift2", 6, 0.035, 4, a, b)
+gas = noise("gas", 2, octaves = 8, gain = 0.56, u = a, v = b)
+gas2 = noise("gas2", 3, octaves = 7, gain = 0.55, u = a, v = b)
+folds = ridges("folds", 4, octaves = 6, sharp = 2.2, u = a, v = b)
+sky = base * (1 + 0.35 * haze)
+dim = 0 * u                    // clouds of dust in front of the stars
+crowd = 0 * u                  // where stars are dense
+light = 0 * color * u
+
+if scene == "nebula" {
+  body = smooth(-0.55, 0.75, gas + 0.25 * haze)
+  hot = smooth(0.15, 0.85, gas + 0.30 * folds)
+  dust = smooth(0.30, 0.75, folds + 0.4 * gas2) * smooth(0.1, 0.6, body)
+  mixed = smooth(-0.45, 0.50, gas2)
+  light = mix(color, color2, mixed) * (0.85 * body ^ 1.7 + 0.20 * folds * body)
+  light = light + (mix(color2, color, mixed) * 0.5 + 0.30) * hot ^ 2 * 0.9
+  light = light * (1 - 0.72 * dust)
+  dim = 0.8 * dust
+  crowd = body - 0.3
+}
+if scene == "milky_way" {
+  // A band that runs slantwise and closes over the tile edge.
+  across = wrap(u + v - 0.5 + 0.06 * noise("bend", 2, octaves = 3)) * 0.7071
+  band = exp(-(across / 0.120) ^ 2)
+  wide = exp(-(across / 0.22) ^ 2)
+  lane = smooth(0.05, 0.60, folds * 1.1 + 0.5 * gas - 0.30 + 0.45 * exp(-((across + 0.015) / 0.045) ^ 2)) * band
+  knots = smooth(0.35, 0.85, gas2) * band
+  light = color * band * (0.62 + 0.35 * gas) + color2 * wide * (0.38 + 0.25 * gas2)
+  light = light + (hue(color, -35) * 0.8 + rgb(0.2, 0.02, 0.08)) * knots * 0.75
+  light = light * (1 - 0.80 * lane)
+  dim = lane
+  crowd = 1.6 * band - 0.35
+}
+if scene == "northern_lights" {
+  // Curtains: sharp and bright below, fading into rays above.
+  for k in 0..3 {
+    line_ = (k + 0.5) / 3 + 0.10 * noise("way" + k, 2, 1, 3, 0.45, u, k * 0.31) + 0.02 * noise("curl" + k, 7, 1, 2, 0.5, u, k * 0.31)
+    up = wrap(line_ - v - 0.36) + 0.36
+    rays = 0.55 + 0.45 * noise("rays" + k, 34, 1, 4, 0.65, u + 0.03 * haze, k * 0.27)
+    power = smooth(-0.5, 0.5, noise("pow" + k, 3, 1, 2, 0.5, u, k * 0.43)) * per(k, "p", 0.55, 1)
+    long = 0.055 + 0.11 * rays
+    curtain = smooth(-0.016, 0.004, up) * exp(-max(up, 0) / long) * (0.35 + 0.9 * rays) * power
+    tone = mix(color, color2, smooth(0.02, 0.17, up))
+    foot = exp(-(up / 0.010) ^ 2) * power
+    light = light + tone * curtain * 1.15 + (color * 0.5 + 0.4) * foot * 0.55 * rays
+  }
+  light = light + color * 0.035 * (1 + haze)
+}
+if scene == "galaxy" {
+  // One large spiral and some small ones far away.
+  for k in 0..2 {
+    c = cells("gal", 4, jitter = 0.9)
+    is = k == 0 ? 1 : per(c.id, "is") < 0.40
+    turn = k == 0 ? rand("turn") * TAU : per(c.id, "turn", 0, TAU)
+    flat_ = k == 0 ? 0.62 : per(c.id, "flat", 0.35, 0.8)
+    gx = k == 0 ? wrap(u - rand("gx")) : c.x
+    gy = k == 0 ? wrap(v - rand("gy")) : c.y
+    x = gx * cos(turn) + gy * sin(turn)
+    y = (gy * cos(turn) - gx * sin(turn)) / flat_
+    r = hypot(x, y) / (k == 0 ? 1 : per(c.id, "s", 0.4, 0.75))
+    w = atan2(y, x)
+    swirl = w - 5.2 * ln(r + 0.05)
+    rag = 0.8 * gas2 + 0.5 * gas
+    arms = 0.5 + 0.5 * cos(2 * swirl + rag)
+    arms2 = 0.5 + 0.5 * cos(4 * swirl + 1 + 1.6 * rag)
+    dust = smooth(0.70, 1.0, 0.5 + 0.5 * cos(2 * swirl + 1.3 + rag)) * smooth(0.04, 0.12, r)
+    disc = exp(-r / 0.18) * smooth(0.50, 0.30, r)
+    heart = exp(-(r / 0.035) ^ 1.3)
+    knots = smooth(0.35, 0.75, noise("knots", 26, octaves = 3)) * arms * disc
+    g = color * disc * (0.35 + 2.4 * arms ^ 2.0 + 0.7 * arms2 ^ 3) * (1 + 0.35 * fine + 0.3 * gas2)
+    g = g + color2 * (exp(-r / 0.055) * 0.95) + (color2 * 0.4 + 0.6) * heart
+    g = g + rgb(1.0, 0.35, 0.55) * knots * 1.3
+    g = g * (1 - 0.70 * dust * (1 - heart))
+    light = light + g * is * (k == 0 ? 1.05 : 0.6)
+    crowd = max(crowd, 1.4 * disc * (k == 0))
+  }
+  light = light + mix(color, color2, 0.3) * 0.10 * smooth(-0.3, 0.8, gas)
+}
+if scene == "constellations" {
+  // Figures: neighbouring stars joined by thin lines, on a map with a ring and a grid.
+  light = color2 * (0.35 + 0.35 * smooth(-0.4, 0.7, gas))
+}
+out_light = light * mix(0, 1.6, clouds)
+
+// Small stars on several scales, with colours from blue to orange.
+points = 0 * color * u
+for k in 0..4 {
+  m = k == 0 ? 95 : k == 1 ? 60 : k == 2 ? 31 : 15
+  c = cells("star" + k, m, jitter = 1)
+  dist = c.near / m
+  rate = (k == 0 ? 0.55 : k == 1 ? 0.40 : k == 2 ? 0.30 : 0.35) * (0.25 + 1.3 * stars) * (1 + 0.9 * clamp(crowd, -0.6, 1.4))
+  is = per(c.id, "is" + k) < rate
+  bright = per(c.id, "b" + k, 0.25, 1) ^ 1.5
+  size = (k == 0 ? 0.0010 : k == 1 ? 0.0013 : k == 2 ? 0.0019 : 0.0028) * (0.75 + 0.5 * bright)
+  warmth = per(c.id, "w" + k)
+  tone = ramp(warmth, 0, #8fb4ff, 0.45, #f2f4ff, 0.75, #fff0d0, 1, #ffb080)
+  dot = smooth(size * 1.4, size * 0.35, dist) + 0.30 * exp(-dist / (size * 1.5))
+  points = points + tone * dot * bright * is * (1 - 0.85 * dim) * (k == 0 ? 0.75 : 1)
+}
+
+// Large stars with four rays.
+if sparkle {
+  for k in 0..2 {
+    m = k == 0 ? 6 : 3
+    c = cells("large" + k, m, jitter = 0.8)
+    is = per(c.id, "is_" + k) < (k == 0 ? 0.55 : 0.8) * sparkle
+    x = abs(c.x) / m
+    y = abs(c.y) / m
+    s = per(c.id, "ls" + k, 0.6, 1.1) * (k == 0 ? 0.7 : 1.2)
+    dist = c.near / m
+    tone = per(c.id, "lw" + k) < 0.5 ? #a8c8ff : #ffd0a0
+    core = exp(-(dist / (0.0042 * s)) ^ 2)
+    halo = exp(-dist / (0.012 * s))
+    rays = exp(-x / (0.020 * s)) * smooth(0.0022, 0.0002, y) + exp(-y / (0.020 * s)) * smooth(0.0022, 0.0002, x)
+    points = points + ((tone * 0.4 + 0.6) * core + tone * (0.42 * halo + 0.75 * rays)) * is
+  }
+}
+if scene == "constellations" {
+  m = 6
+  i = floor(u * m)
+  j = floor(v * m)
+  near = 9 + 0 * u
+  spot = 9 + 0 * u
+  big_ = 0 * u
+  for q in 0..9 {
+    ci = i + (q % 3) - 1
+    cj = j + floor(q / 3) - 1
+    id = (ci % m) + m * (cj % m)
+    right = ((ci + 1) % m) + m * (cj % m)
+    down = (ci % m) + m * ((cj + 1) % m)
+    x0 = ci + per(id, "sx", 0.12, 0.88)
+    y0 = cj + per(id, "sy", 0.12, 0.88)
+    x1 = ci + 1 + per(right, "sx", 0.12, 0.88)
+    y1 = cj + per(right, "sy", 0.12, 0.88)
+    x2 = ci + per(down, "sx", 0.12, 0.88)
+    y2 = cj + 1 + per(down, "sy", 0.12, 0.88)
+    px = u * m - x0
+    py = v * m - y0
+    t1 = clamp((px * (x1 - x0) + py * (y1 - y0)) / ((x1 - x0) ^ 2 + (y1 - y0) ^ 2))
+    t2 = clamp((px * (x2 - x0) + py * (y2 - y0)) / ((x2 - x0) ^ 2 + (y2 - y0) ^ 2))
+    l1 = per(id, "go1") < 0.48 ? hypot(px - t1 * (x1 - x0), py - t1 * (y1 - y0)) : 9
+    l2 = per(id, "go2") < 0.42 ? hypot(px - t2 * (x2 - x0), py - t2 * (y2 - y0)) : 9
+    near = min(near, l1, l2)
+    r = hypot(px, py)
+    big_ = r < spot ? per(id, "big") : big_
+    spot = min(spot, r)
+  }
+  near = near / m
+  spot = spot / m
+  s = 0.0042 + 0.0055 * big_ ^ 2
+  link = smooth(0.0021, 0.0009, near) * smooth(s * 1.6, s * 2.0, spot)
+  disc = smooth(s, s * 0.7, spot)
+  ring = smooth(0.0016, 0.0006, abs(spot - s * 1.7)) * (big_ > 0.6)
+  // Circles of the sky, as on an old map.
+  cx = wrap(u - 0.5)
+  cy = wrap(v - 0.5)
+  cr = hypot(cx, cy)
+  dash = (atan2(cy, cx) / TAU * 90) % 1 < 0.5
+  map_ = smooth(0.0016, 0.0006, abs(cr - 0.45)) + 0.6 * dash * smooth(0.0018, 0.0008, abs(cr - 0.435)) + 0.5 * smooth(0.0016, 0.0006, abs(cr - 0.25))
+  spokes = smooth(0.0014, 0.0005, abs((atan2(cy, cx) / TAU * 12) % 1 - 0.5) / 12 * TAU * cr) * (cr > 0.25) * (cr < 0.45)
+  points = points + color * (0.75 * link + 0.35 * map_ + 0.18 * spokes) + (color * 0.5 + 0.5) * (disc + 0.6 * ring + 0.35 * exp(-spot / 0.007))
+}
+
+all = out_light + points
+out color = sky + 0.45 * all
+out rough = 0.85 + 0.05 * fine
+out height = 0.0006 * gas
+out glow = (sky * 0.8 + all) * mix(0.30, 1.15, glow)

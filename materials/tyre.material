@@ -1,0 +1,141 @@
+about "Tyre rubber: off-road, road and tractor treads, studded floor mats and cracked old rubber."
+group "Metal"
+color color = #2b2a29 "Rubber."
+color mud_color = #6d5339 "Mud."
+choice pattern = offroad | road | tractor | studs | plain "Shape of the tread."
+count blocks = 6 in 3..12 "Tread blocks along the tile."
+dial wear = 0.25 "Driven down: low blocks, smooth shiny tops."
+dial cuts = 0.35 "Nicks, scratches and stones bitten out."
+dial cracks = 0.15 "Old dry rubber splits."
+dial dust = 0.3 "Pale dust in the hollows."
+dial mud = 0 "Caked mud."
+dial wet = 0 "Wet from rain."
+look "Road tyre": pattern=road, blocks=8, wear=0.35, dust=0.25
+look "Muddy off-road": mud=0.7, dust=0.1, cuts=0.5
+look "Tractor tyre": pattern=tractor, blocks=4, wear=0.3, mud=0.3, dust=0.4
+look "Bald tyre": pattern=road, wear=0.95, cracks=0.45, cuts=0.6, dust=0.5
+look "Floor mat": pattern=studs, blocks=8, wear=0.4, cuts=0.3, dust=0.45
+look "Perished rubber": pattern=plain, cracks=0.95, dust=0.55, cuts=0.4, color=#35312d
+
+fine = noise("fine", 130, octaves = 3, gain = 0.8)
+grit = noise("grit", 260, octaves = 2, gain = 0.8)
+mid = noise("mid", 26, octaves = 4, gain = 0.6)
+broad = noise("broad", 3, octaves = 5)
+// Rubber is never quite flat: the mould leaves it uneven.
+jx, jy = warp("mould", 8, 0.0028, 3)
+
+// lug: 1 on top of a block, 0 at the floor of a groove.  deep: depth of the groove in tile widths.
+lug = 0 * u + 1
+deep = 0.03
+slit = 0 * u
+if pattern == "offroad" {
+  // Four columns of blocks, each row shifted and slanted, with zigzag grooves between the columns.
+  zig = 0.028 * (2 * abs(2 * frac(jy * blocks) - 1) - 1)
+  x = jx + zig
+  col = floor(frac(x + 0.001) * 4)
+  cx = frac(x) * 4 - col - 0.5
+  side = col == 0 || col == 3 ? 1 : 0
+  t = jy * blocks + (col == 1 ? 0.5 : col == 2 ? 0.15 : col == 3 ? 0.68 : 0) + (col < 2 ? 0.42 : -0.42) * cx
+  du = (0.5 - abs(cx)) / 4
+  dv = (0.5 - abs(frac(t) - 0.5)) / blocks
+  d = min(du - 0.012, dv - 0.014 - 0.006 * side)
+  lug = smooth(-0.004, 0.012, d + 0.0012 * mid)
+  sip = abs(frac(t * 2 + 0.11 * sin(cx * 17) + 0.5) - 0.5) / (2 * blocks)
+  slit = smooth(0.0028, 0.0008, sip) * smooth(0.012, 0.028, du) * lug * (1 - 0.6 * side)
+  deep = 0.048
+}
+if pattern == "road" {
+  // Ribs running round the wheel, parted by zigzag grooves, with fine cross cuts.
+  zig = 0.010 * (2 * abs(2 * frac(jy * blocks * 2) - 1) - 1)
+  x = frac(jx + zig + 0.1)
+  g = abs(frac(x * 5) - 0.5) / 5
+  groove = 0.1 - g
+  d = groove - 0.017
+  lug = smooth(-0.003, 0.009, d + 0.0008 * mid)
+  rib = floor(x * 5)
+  t = jy * blocks * 3 + per(rib, "rib") + 1.4 * (frac(x * 5) - 0.5) ^ 2
+  sip = abs(frac(t) - 0.5) / (blocks * 3)
+  slit = smooth(0.0024, 0.0006, sip) * smooth(0.0, 0.018, d) * smooth(0.062, 0.035, d) * lug
+  deep = 0.030
+}
+if pattern == "tractor" {
+  // Fat bars in a V, the two halves stepped against each other.
+  half_ = frac(jx) < 0.5 ? 0 : 1
+  ax = abs(frac(jx) - 0.5)
+  t = jy * blocks + 1.3 * ax + 0.5 * half_
+  d = (0.20 - abs(frac(t) - 0.5)) / blocks * 0.8
+  // The two halves are stepped, so a groove runs down the middle and along both edges.
+  d = min(min(d, ax - 0.012 * (1 - half_) - 0.004), 0.5 - ax - 0.010)
+  lug = smooth(-0.006, 0.020, d + 0.0022 * mid)
+  deep = 0.075
+}
+if pattern == "studs" {
+  c = hexes(blocks * 2, u = jx, v = jy)
+  r = hypot(c.x, c.y)
+  R = 0.30 / blocks / 2 * 1.6
+  lug = smooth(R + 0.004, R - 0.004, r)
+  ring = smooth(0.003, 0.0006, abs(r - R * 1.45))
+  lug = max(lug, 0.25 * ring)
+  deep = 0.012
+}
+level = 1 - 0.78 * wear ^ 1.5
+h = deep * level * lug - 0.007 * slit * level
+// Stone cuts and chipped edges.
+if cuts {
+  nick = strokes("nick", round(160 * cuts) + 6, 0.035, 0.0030, spread = PI)
+  bite = smooth(0.55, 0.8, noise("bite", 38, octaves = 3, gain = 0.7)) * cover(noise("biteat", 5, octaves = 4), 0.45 * cuts, 0.15)
+  edge_ = clamp(1 - abs(2 * lug - 1))
+  h -= 0.0022 * nick * cuts + 0.009 * bite * (0.35 + edge_) * level
+}
+else { nick = 0 * u
+  bite = 0 * u }
+if cracks {
+  c1 = cells("check", 24, 40, jitter = 1, u = jx + 0.006 * mid, v = jy + 0.006 * fine)
+  net = smooth(0.070, 0.008, c1.edge) * smooth(-0.25, 0.35, noise("netat", 5, octaves = 4) + 1.1 * cracks - 0.75)
+  big = cracks("split", 7, 0.0022, 0.55 * cracks)
+  split = clamp(max(net * cracks, big))
+  h -= 0.0038 * split
+}
+else { split = 0 * u }
+h += 0.00050 * fine + 0.00028 * grit + 0.0012 * mid + 0.002 * broad
+
+tone = 1 + 0.10 * broad + 0.10 * mid + 0.16 * fine + 0.14 * grit
+col = color * tone
+top = smooth(0.75, 1.0, lug)
+// Tops are polished by the road, the hollows stay matte and catch dust.
+col = mix(col, col * 1.20 + #080807, top * wear * 0.6)
+rough = 0.80 + 0.07 * grit - 0.05 * mid - 0.30 * wear * top
+col = mix(col, col * 1.55 + #0b0a09, clamp(nick * 0.9))
+col = col * (1 - 0.35 * split) * (1 - 0.20 * slit)
+low = clamp((blur(h, 0.016) - h) / 0.008)
+col = col * (1 - 0.30 * low)
+if dust {
+  film = cover(noise("dust", 9, octaves = 7, gain = 0.72) + 2.0 * low + 0.6 * split - 0.3 * top + 0.5 * grit, 0.7 * dust, 0.45)
+  col = mix(col, #8b7f6d * (0.85 + 0.3 * fine + 0.2 * grit), film * 0.40 * dust + 0.08 * film)
+  rough = mix(rough, 0.93, film * 0.8)
+}
+if mud {
+  where = noise("mud", 5, octaves = 7, gain = 0.62) + 1.0 * (1 - lug) + 0.35 * low - 0.4 * top
+  m = cover(where, 0.8 * mud, 0.07)
+  lumps = noise("lumps", 34, octaves = 5, gain = 0.65)
+  pack = cells("pack", 60, jitter = 1)
+  thick = m * (0.004 + 0.011 * clamp(0.5 + lumps) + 0.003 * per(pack.id, "z") * smooth(0.0, 0.3, pack.edge))
+  h = h + thick * (0.45 + 0.75 * (1 - lug)) + 0.0006 * fine * m
+  h = mix(h, max(h, blur(h, 0.006)), 0.6 * m)
+  mc = mud_color * (0.82 + 0.22 * lumps + 0.20 * grit + 0.06 * per(pack.id, "v", -1, 1))
+  dried = cover(noise("dried", 4, octaves = 5) + 0.8 * lug, 0.5, 0.5)
+  mc = mix(mc * 0.62, mc * 1.18, dried)
+  col = mix(col, mc, m)
+  // A thin smear runs on past the thick mud.
+  smear = cover(where + 0.5 * fine, mud, 0.3) * (1 - m)
+  col = mix(col, mud_color * 0.8, 0.35 * smear)
+  rough = mix(rough, mix(0.55, 0.94, dried), m)
+}
+if wet {
+  damp = cover(noise("damp", 4, octaves = 5) + 0.6 * low, 0.3 + 0.7 * wet, 0.4) * wet
+  col = col * (1 - 0.25 * damp)
+  rough = mix(rough, 0.12 + 0.08 * fine, damp)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

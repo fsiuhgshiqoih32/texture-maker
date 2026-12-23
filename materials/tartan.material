@@ -1,0 +1,82 @@
+about "Woven check cloth: tartan, lumberjack flannel, gingham and suit checks."
+group "Cloth and paper"
+color color = #8f1f24 "Main colour."
+color color2 = #1f3a34 "Broad second stripe."
+color line = #d8b23c "Thin line."
+color line2 = #e4e0d2 "Second thin line."
+choice check = tartan | lumberjack | gingham | window | madras "Kind of check."
+count repeats = 2 in 1..6 "How often the pattern repeats across the tile."
+dial fuzz = 0.4 "Loose fibres, as on wool and flannel."
+dial folds = 0.3 "Soft folds."
+look "Lumberjack shirt": check=lumberjack, color=#a82a24, color2=#1d1c1e, repeats=4, fuzz=0.8
+look "Picnic blanket": check=gingham, color=#c2302c, color2=#e9e4da, repeats=6, fuzz=0.1, folds=0.5
+look "Highland green": color=#22543a, color2=#1f2a52, line=#d8c24a, line2=#c23a34, repeats=4
+look "Grey suit": check=window, color=#5b5e63, color2=#45484d, line=#a8b4c4, line2=#8f6f58, repeats=3, fuzz=0.15, folds=0.15
+look "Summer madras": check=madras, color=#e08a52, color2=#3f8fa0, line=#e8cf5a, line2=#c44a6a, repeats=2, fuzz=0.1
+look "Winter scarf": color=#c7a877, color2=#24211f, line=#a82a28, line2=#ece6d8, repeats=1, fuzz=1, folds=0.7
+
+n = repeats * floor(192 / repeats / 4) * 4      // threads across, a whole number for every repeat
+a, b = warp("sag", 5, 0.005, 3)
+a, b = warp("jit", 40, 0.0011 * (0.5 + fuzz), 2, a, b)
+x = (a % 1) * n
+y = (b % 1) * n
+i = floor(x)
+j = floor(y)
+fx = x - i - 0.5
+fy = y - j - 0.5
+
+// The order of the stripes, mirrored in the middle as in real tartans. t runs 0..1 over one repeat.
+fn band(t, from, to) = (t >= from) * (t < to)
+fn stripes(t) {
+  s = abs(t - 0.5) * 2
+  if check == "lumberjack" { return t < 0.5 ? color : color2 }
+  if check == "gingham" { return t < 0.5 ? color : color2 }
+  if check == "window" {
+    c = mix(color, color2, 0.5 * band(frac(t * 16), 0, 0.5))
+    c = mix(c, line, band(t, 0.47, 0.51))
+    return mix(c, line2, 0.7 * band(t, 0.96, 1))
+  }
+  if check == "madras" {
+    c = t < 0.22 ? color : t < 0.36 ? line : t < 0.60 ? color2 : t < 0.72 ? #ece4d4 : t < 0.90 ? line2 : #ece4d4
+    c = mix(c, #ece4d4, band(t, 0.09, 0.12) + band(t, 0.46, 0.50))
+    return mix(c, color2, band(t, 0.78, 0.81) + band(t, 0.28, 0.30))
+  }
+  w = max(0.042, 2 / (n / repeats / 2))      // a line is at least two threads wide
+  c = s < 0.36 ? color : s < 0.82 ? color2 : color
+  c = mix(c, color2, band(s, 0.24, 0.24 + 1.5 * w) + band(s, 0.92, 1))
+  c = mix(c, line, band(s, 0.10, 0.10 + w))
+  c = mix(c, line2, band(s, 0.57, 0.57 + w))
+  return c
+}
+one = stripes(((i + 0.5) / n * repeats) % 1)
+two = stripes(((j + 0.5) / n * repeats) % 1)
+
+// Twill: every thread goes over two and under two, which draws fine slanting lines.
+here = (i + j) % 4 < 2
+up = here ? 1 - 1.5 * fy ^ 2 : 0.35 * (1 - 2 * fx ^ 2)
+over_x = smooth(0.62, 0.30, abs(fx))
+over_y = smooth(0.62, 0.30, abs(fy))
+top = here ? over_x * (0.8 + 0.2 * cos(PI * fy)) : over_y * (0.8 + 0.2 * cos(PI * fx))
+fibre = here ? noise("f1", 190, 60, 3, 0.8) : noise("f2", 60, 190, 3, 0.8)
+slub = here ? per(i % n, "s1", -1, 1) : per(j % n, "s2", -1, 1)
+broad = noise("broad", 3, octaves = 6)
+wool = noise("wool", 70, octaves = 5, gain = 0.7)
+
+yarn = here ? one : two
+// Fuzz lets the threads below shine through, so the colours blend a little.
+yarn = mix(yarn, 0.5 * (one + two), 0.30 * fuzz)
+col = yarn * (0.62 + 0.42 * top) * (1 + 0.16 * fibre + 0.07 * slub + 0.10 * broad)
+fa, fb = warp("fw", 2, 0.07)
+fold = noise("folds", 2, 3, 4, 0.42, fa, fb)
+crease = ridges("crease", 3, octaves = 3, sharp = 2, u = fa, v = fb)
+nap = cover(wool + 0.4 * broad, 0.55 * fuzz, 0.6)
+col = mix(col, grey(yarn) * 0.35 + yarn * 0.85 + 0.018, 0.55 * nap * (fuzz > 0))
+if fuzz {
+  hair = strokes("hair", floor(260 * fuzz), 0.03, 0.0012, 0, PI, 0.012)
+  col = mix(col, yarn * 1.35 + 0.03, 0.5 * hair)
+  top = top + 0.5 * hair + 0.35 * nap * wool
+}
+col = col * (1 + 0.14 * folds * fold)
+out color = col
+out rough = 0.84 + 0.07 * fibre - 0.06 * top + 0.05 * nap
+out height = 0.0014 * top + 0.0003 * fibre + folds * (0.030 * fold + 0.014 * crease)

@@ -1,0 +1,99 @@
+about "A patch of dirt to break up a clean surface: grime, dust, grease smudges, blown sand or crumbs of soil."
+group "Stickers"
+on "concrete"
+choice kind = grime | dust | grease | sand | soil "What kind of dirt."
+dial size = 0.55 "How wide the patch is."
+dial amount = 0.55 "How dense it is."
+dial ragged = 0.5 "Broken into pieces at the edge."
+dial crumbs = 0.4 "Small bits lying in it."
+color color = #4d4231 "Colour of the dirt."
+look "Grime": kind=grime, amount=0.6
+look "Grey dust": kind=dust, color=#a49c8d, amount=0.55, crumbs=0.3
+look "Hand grease": kind=grease, color=#2e2618, amount=0.5, size=0.45
+look "Blown sand": kind=sand, color=#b39563, amount=0.6, crumbs=0.5
+look "Spilt soil": kind=soil, color=#3d2a18, amount=0.7, crumbs=0.9, size=0.5
+look "Moss green grime": kind=grime, color=#3c4424, amount=0.65, size=0.7
+look "Faint traces": kind=grime, amount=0.2, crumbs=0.1, size=0.8
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y * 1.08)
+free = smooth(0.495, 0.43, max(abs(x), abs(y)))
+a_, b_ = warp("bend", 5, 0.045, octaves = 4)
+big = noise("big", 5, octaves = 6, gain = 0.6)
+mid = noise("mid", 13, octaves = 5, gain = 0.65)
+fine = noise("fine", 42, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+reach = 0.20 + 0.27 * size
+// patch: where the dirt is thickest, fading out in broken pieces.
+q = hypot(a_ - 0.5, (b_ - 0.5) * 1.1)
+patch_ = smooth(reach, reach * 0.30, q + ragged * (0.13 * big + 0.065 * mid))
+
+h = 0 * u
+col = color * 1.0
+alpha = 0 * u
+rough = 0.93 + 0.05 * grit
+if kind == "grime" {
+  body = smooth(-0.15, 0.80, patch_ + 0.55 * big + 0.35 * mid + 0.17 * fine - 0.25)
+  alpha = body * patch_ ^ 0.25 * (0.45 + 0.60 * amount) * (0.85 + 0.3 * grit)
+  col = tint(color, 1 + 0.25 * mid + 0.12 * fine, 0.05 * big)
+  h = 0.0006 * body * clamp(0.5 + fine)
+}
+if kind == "dust" {
+  film = smooth(0.0, 0.8, patch_ + 0.25 * mid + 0.12 * fine - 0.12)
+  // Wiped through in places.
+  wipe = noise("wipe", 3, 14, octaves = 3, gain = 0.6, u = a_, v = b_)
+  alpha = film * (0.38 + 0.55 * amount) * (0.82 + 0.4 * grit + 0.2 * fine) * (1 - 0.45 * smooth(0.25, 0.55, wipe))
+  col = tint(color, 1 + 0.08 * mid + 0.10 * grit)
+  h = 0.0011 * film * amount * clamp(0.6 + fine)
+  rough = 0.98 + 0.02 * grit
+}
+if kind == "grease" {
+  // Smears of many finger pads, each with its own lines.
+  alpha = 0 * u
+  for k in 0..22 {
+    px = rand("px", k, -0.17, 0.17) * (0.5 + 1.1 * size)
+    py = rand("py", k, -0.17, 0.17) * (0.5 + 1.1 * size)
+    turn = rand("turn", k, -0.9, 0.9) - PI / 2
+    dx = a_ - 0.5 - px
+    dy = b_ - 0.5 - py
+    a = dx * cos(turn) + dy * sin(turn)
+    b = dy * cos(turn) - dx * sin(turn)
+    long = rand("long", k, 0.035, 0.11)
+    pad = smooth(1.0, 0.45, hypot(a / long, b / (long * rand("thin", k, 0.30, 0.55))) + 0.25 * mid)
+    ridge = 0.72 + 0.28 * sin(TAU * 150 * b + 9 * noise("flow" + k, 6, octaves = 2))
+    alpha = max(alpha, pad * ridge * (rand("on", k) < 0.45 + 0.55 * amount ? rand("s", k, 0.7, 1.0) : 0))
+  }
+  alpha = max(alpha, patch_ * 0.55 * smooth(-0.1, 0.5, big + 0.25 * mid + 0.3)) * (0.50 + 0.55 * amount)
+  col = tint(color, 1 + 0.2 * mid)
+  rough = 0.22 + 0.25 * clamp(0.5 + fine)
+}
+if kind == "sand" || kind == "soil" {
+  heap = smooth(0.0, 1.0, patch_ + 0.30 * big + 0.15 * mid - 0.12)
+  grain = cells("grain", kind == "sand" ? 150 : 90, jitter = 1)
+  thin_ = cover(noise("scatter", 70, octaves = 3, gain = 0.8) + 1.4 * patch_, 0.05 + 0.30 * amount * size + 0.10 * amount, 0.2)
+  body = max(smooth(0.55, 0.85, heap + 0.45 * amount - 0.3 + 0.25 * fine), thin_ * smooth(0.55, 0.25, grain.near))
+  alpha = body * patch_ ^ 0.15
+  tone = per(grain.id, "tone", -1, 1)
+  col = tint(color, 1 + 0.20 * tone + 0.14 * mid - (kind == "soil" ? 0.18 * clamp(fine) : 0), 0.04 * tone)
+  h = body * ((kind == "sand" ? 0.004 : 0.007) * heap * (0.5 + amount) + 0.0016 * smooth(0.55, 0.1, grain.near))
+}
+if crumbs {
+  // Grit and little stones, more in the middle.
+  for j in 0..2 {
+    f = j == 0 ? 26 : 55
+    c = cells("crumb" + j, f, jitter = 1)
+    on = per(c.id, "on" + j) < crumbs * (j == 0 ? 0.16 : 0.22) * smooth(0.0, 0.5, patch_)
+    s = per(c.id, "s" + j, 0.08, 0.27)
+    bit = on * smooth(s + 0.06, s - 0.04, c.near + 0.24 * noise("chip" + j, f * 2, octaves = 3))
+    shade = kind == "dust" || kind == "grease" ? color * 0.75 : color * per(c.id, "v" + j, 0.8, 1.9)
+    col = mix(col, shade, bit)
+    alpha = max(alpha, bit * 0.96)
+    h += bit * (j == 0 ? 0.006 : 0.003) * smooth(s, 0, c.near)
+  }
+}
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough)

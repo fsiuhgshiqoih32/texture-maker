@@ -1,0 +1,187 @@
+about "A hanging banner: woven cloth with one large sign in the middle of the tile."
+group "Cloth and paper"
+color color = #8e1f2c "First colour of the cloth."
+color color2 = #6d1522 "Second colour of the cloth."
+color sign_color = #dcae48 "Colour of the sign and the border."
+choice division = plain | halves | quarters | stripes | chevron | cross "How the two colours share the cloth."
+choice sign = crown | sun | tree | tower | sword | moon | star | none "The sign in the middle."
+dial border = 0.6 "Width of the woven border."
+dial folds = 0.4 "Soft folds, as if it hung on a pole."
+dial wear = 0.15 "Faded and dusty, with loose threads."
+look "Royal crown": color=#4f2a7a, color2=#3a1c5e, sign_color=#e6c05a, division=quarters, border=0.8
+look "Forest tree": color=#2f6b3a, color2=#24552e, sign_color=#e6dcc0, sign=tree, division=halves
+look "Desert sun": color=#d9822b, color2=#b85a1e, sign_color=#f6e2a0, sign=sun, division=stripes, border=0.4
+look "Sea tower": color=#2a6fa8, color2=#e4e0d4, sign_color=#1f2f4a, sign=tower, division=chevron, border=0.5
+look "Black sword": color=#2a282b, color2=#a02128, sign_color=#d2d3d6, sign=sword, division=halves, border=0.3
+look "Winter star": color=#dfe6ec, color2=#8fb6d4, sign_color=#2c4f86, sign=star, division=quarters, border=0.8
+look "Red cross": color=#e6dfd0, color2=#b3242a, sign_color=#b3242a, sign=none, division=cross, border=0.25
+look "Night moon": color=#2b2a5e, color2=#1e1d44, sign_color=#e8e2c4, sign=moon, division=stripes, border=0.5
+look "Old battle flag": color=#7c3a30, color2=#8a7a58, sign_color=#c2ab7c, sign=sword, division=cross, border=0.4, folds=0.9, wear=1
+
+// Distances to simple shapes: above 0 inside, below 0 outside.
+fn disc(x, y, r) = r - hypot(x, y)
+fn edge(x, y, x1, y1, x2, y2) = ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) / sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+fn tri(x, y, ax, ay, bx, by, cx, cy) = min(edge(x, y, ax, ay, bx, by), edge(x, y, bx, by, cx, cy), edge(x, y, cx, cy, ax, ay))
+fn bar(x, y, x1, y1, x2, y2, w) {
+  t = clamp(((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / ((x2 - x1) ^ 2 + (y2 - y1) ^ 2))
+  return w - hypot(x - x1 - t * (x2 - x1), y - y1 - t * (y2 - y1))
+}
+fn spikes(x, y, n, out_, in_) {
+  a = atan2(x, -y) / TAU * n
+  k = abs(a - round(a)) * TAU / n              // angle to the next point
+  r = hypot(x, y)
+  return edge(r * sin(k), r * cos(k), in_ * sin(PI / n), in_ * cos(PI / n), 0, out_)
+}
+
+wob = 0.0018
+wx = wob * noise("wx", 9, octaves = 3)
+wy = wob * noise("wy", 9, octaves = 3)
+x = u - 0.5 + wx
+y = v - 0.5 + wy
+soft = noise("soft", 4, octaves = 5)
+fuzz = noise("fuzz", 180, octaves = 3, gain = 0.8)
+
+// The two colours of the cloth.
+if division == "plain" { second = 0 * u }
+if division == "halves" { second = smooth(-0.0015, 0.0015, x) }
+if division == "quarters" { second = abs(smooth(-0.0015, 0.0015, x) - smooth(-0.0015, 0.0015, y)) }
+if division == "stripes" { second = smooth(-0.02, 0.02, cos(TAU * (3.5 * x))) }
+if division == "chevron" { second = smooth(-0.0015, 0.0015, 0.105 - abs(y - 0.30 + 0.55 * (0.5 - abs(x)) - 0.10)) }
+if division == "cross" { second = smooth(-0.0015, 0.0015, max(0.095 - abs(x), 0.095 - abs(y))) }
+
+// The sign.
+s = 0 * u - 1
+cut = 0 * u - 1                                   // lines and windows inside the sign
+if sign == "crown" {
+  band = box(x, y - 0.135, 0.205, 0.040, 0.008)
+  s = max(band, tri(x, y, -0.255, -0.115, -0.085, 0.10, -0.205, 0.10), tri(x, y, 0.255, -0.115, 0.205, 0.10, 0.085, 0.10))
+  s = max(s, tri(x, y, 0, -0.185, 0.095, 0.10, -0.095, 0.10), box(x, y - 0.075, 0.20, 0.032, 0))
+  s = max(s, tri(x, y, -0.135, -0.05, -0.05, 0.10, -0.19, 0.10), tri(x, y, 0.135, -0.05, 0.19, 0.10, 0.05, 0.10))
+  s = max(s, disc(x, y + 0.205, 0.032), disc(abs(x) - 0.262, y + 0.128, 0.027), disc(abs(x) - 0.135, y + 0.060, 0.021))
+  gem = abs(wrap((x + 0.0405) / 0.081)) * 0.081
+  cut = max(0.0045 - abs(y - 0.098), 0.017 - gem - abs(y - 0.138))
+}
+if sign == "sun" {
+  s = max(disc(x, y, 0.125), min(spikes(x, y, 8, 0.305, 0.135), 1))
+  a16 = spikes(x * cos(PI / 8) - y * sin(PI / 8), x * sin(PI / 8) + y * cos(PI / 8), 8, 0.235, 0.125)
+  s = max(s, a16)
+  cut = max(0.0055 - abs(hypot(x, y) - 0.098), 0.0055 - abs(hypot(x, y) - 0.137))
+}
+if sign == "tree" {
+  s = max(disc(x, y + 0.150, 0.100), disc(abs(x) - 0.105, y + 0.085, 0.090), disc(abs(x) - 0.170, y + 0.005, 0.068))
+  s = max(s, disc(abs(x) - 0.065, y + 0.010, 0.085))
+  trunk = 0.024 + 0.10 * smooth(0.13, 0.27, y) ^ 2 - abs(x)
+  s = max(s, min(trunk, 0.245 - y, y + 0.05), bar(abs(x), y, 0, 0.10, 0.085, 0.045, 0.011))
+  s = max(s, bar(abs(x), y, 0.05, 0.236, 0.16, 0.262, 0.011))
+  leaf = min(disc(abs(x) - 0.105, y + 0.085, 0.066), 0.0035 - abs(hypot(abs(x) - 0.105, y + 0.085) - 0.058))
+  cut = max(leaf, min(0.0035 - abs(hypot(x, y + 0.150) - 0.070), -(y + 0.115)), min(0.0035 - abs(hypot(abs(x) - 0.170, y + 0.005) - 0.045), abs(x) - 0.15))
+}
+if sign == "tower" {
+  s = max(box(x, y - 0.035, 0.092 + 0.03 * smooth(0.02, 0.24, y), 0.20, 0), box(x, y + 0.170, 0.125, 0.036, 0.004))
+  teeth = min(0.021 - abs(wrap(x / 0.0715) * 0.0715), 0.125 - abs(x), 0.030 - abs(y + 0.222))
+  s = max(s, teeth, box(x, y - 0.245, 0.165, 0.022, 0.006))
+  door = max(disc(x, y - 0.120, 0.042), box(x, y - 0.175, 0.042, 0.055, 0))
+  window = max(box(x, y + 0.045, 0.012, 0.040, 0.012), 0.0035 - abs(y + 0.128) - 9 * (abs(x) > 0.125))
+  cut = max(min(door, 0.218 - y), window)
+  row = abs(wrap(y / 0.055) * 0.055)
+  cut = max(cut, min(0.0026 - row, 0.085 - abs(x), y + 0.10, 0.20 - y, 0.03 - abs(abs(x) - 0.075) * 1.6))
+}
+if sign == "sword" {
+  s = min(0.030 - 0.010 * smooth(-0.28, 0.12, -y) - abs(x), (y + 0.315) * 0.40 - abs(x) * 0.90, 0.125 - y)
+  s = max(s, bar(abs(x), y, 0, 0.125, 0.105, 0.112, 0.0165), disc(abs(x) - 0.115, y - 0.110, 0.024))
+  s = max(s, box(x, y - 0.185, 0.0155, 0.060, 0.004), disc(x, y - 0.265, 0.031))
+  cut = max(min(0.0045 - abs(x), y + 0.215, 0.090 - y), disc(x, y - 0.265, 0.013))
+  cut = max(cut, min(0.0030 - abs(wrap((y + 0.5 * x) / 0.024) * 0.024), 0.0155 - abs(x), y - 0.142, 0.232 - y))
+}
+if sign == "moon" {
+  s = min(disc(x + 0.035, y, 0.215), -disc(x - 0.060, y + 0.035, 0.175))
+  s = max(s, spikes(x - 0.105, y + 0.045, 5, 0.078, 0.032))
+  s = max(s, spikes(x - 0.205, y - 0.115, 4, 0.045, 0.014), spikes(x - 0.180, y + 0.200, 4, 0.040, 0.013))
+  cut = min(0.0040 - abs(hypot(x + 0.035, y) - 0.190), -disc(x - 0.060, y + 0.035, 0.192))
+}
+if sign == "star" {
+  s = max(spikes(x, y, 4, 0.300, 0.085), spikes((x + y) * 0.7071, (x - y) * 0.7071, 4, 0.205, 0.080))
+  s = max(s, disc(abs(x) - 0.19, abs(y) - 0.19, 0.015))
+  cut = max(0.0035 - abs(x) * (abs(y) < 0.24), 0.0035 - abs(y) * (abs(x) < 0.24)) 
+  cut = max(min(cut, spikes(x, y, 4, 0.26, 0.07)), min(0.0045 - abs(hypot(x, y) - 0.048), 1))
+}
+line = 0.0012
+on = smooth(-line, line, s)
+hollow = smooth(-line, line, cut) * on
+contour = smooth(-0.0085 - line, -0.0085 + line, s) * (1 - on)    // a dark cord around the sign
+
+// A woven border with a thin line and small diamonds.
+rim = min(0.5 - abs(u - 0.5), 0.5 - abs(v - 0.5))
+wide = 0.085 * border
+if border {
+  trim_ = smooth(-line, line, wide - rim)
+  along = abs(u - 0.5) > abs(v - 0.5) ? v : u
+  dia = abs(wrap(along * 12 + 0.5)) / 12
+  diamond = smooth(-line, line, 0.26 * wide - dia * 0.8 - abs(rim - 0.52 * wide)) * trim_
+  seam_ = smooth(-line, line, 0.10 * wide - abs(rim - 0.86 * wide)) * trim_
+} else {
+  trim_ = 0 * u
+  diamond = 0 * u
+  seam_ = 0 * u
+}
+
+// Threads: plain weave for the cloth, raised satin stitches for sign and border.
+n = 128
+i = floor((u + 0.3 * wx) * n)
+j = floor((v + 0.3 * wy) * n)
+fx = (u + 0.3 * wx) * n - i - 0.5
+fy = (v + 0.3 * wy) * n - j - 0.5
+over = (i + j) % 2 == 0
+weave_ = over ? (1 - 3.2 * fy * fy) * (0.7 + 0.3 * cos(PI * fx)) : (1 - 3.2 * fx * fx) * (0.7 + 0.3 * cos(PI * fy))
+thread = over ? per(j % n, "ty", -1, 1) : per(i % n, "tx", -1, 1)
+stitch = 0.5 + 0.5 * cos(TAU * (u * 72 + v * 56))
+raised = max(on * (1 - hollow), trim_ * (1 - 0.6 * diamond))
+bead = smooth(0, 0.010, s) * on
+
+// Folds hang from the top and fade in and out.
+fa, fb = warp("fold", 2, 0.05, 2)
+wave = 0.6 * sin(TAU * (3 * u + rand("p1")) + 1.4 * noise("fb", 2, 1, 2)) + 0.4 * sin(TAU * (5 * u + rand("p2")) + 1.6 * noise("fc", 3, 1, 2))
+hang = noise("hang", 4, 2, 3, u = fa, v = fb)
+h = folds * (0.020 * wave + 0.010 * hang) + 0.0009 * weave_ * (1 - 0.6 * raised)
+h += 0.0034 * raised * (0.5 + 0.5 * max(bead, trim_)) + 0.0008 * raised * stitch + 0.0022 * contour
+
+gold = tint(sign_color, 0.90 + 0.14 * stitch + 0.05 * fuzz, 0.02 * soft)
+cloth = mix(color, color2, second)
+dark = mix(cloth, #14100e, 0.62)
+col = cloth * (0.86 + 0.18 * weave_ + 0.05 * thread + 0.05 * fuzz)
+col = mix(col, gold, trim_)
+col = mix(col, mix(color, #14100e, 0.15) * (0.9 + 0.15 * stitch), max(diamond, seam_))
+col = mix(col, dark, contour * (1 - trim_))
+col = mix(col, gold, on)
+col = mix(col, mix(cloth, #14100e, 0.45), hollow)
+rough = 0.86 - 0.16 * raised + 0.05 * fuzz
+
+if wear {
+  fade = cover(noise("fade", 3, octaves = 6, gain = 0.6) + 0.35 * wave * folds, 0.7 * wear, 0.5)
+  pale = mix(col, mix(grey(col) * 1.1 + 0.05, #b7a88c, 0.5), 0.45)
+  col = mix(col, pale, 0.75 * fade * wear)
+  dust = cover(noise("dust", 6, octaves = 7, gain = 0.65), 0.35 * wear, 0.3)
+  col = mix(col, #5c4c3a, 0.45 * dust * wear)
+  thin = cover(noise("thin", 22, octaves = 5, gain = 0.65) + 0.8 * raised, 0.10 * wear, 0.03)
+  col = mix(col, cloth * 0.55 + 0.06, 0.7 * thin * raised * smooth(0.2, 0.8, wear))
+  scatter loose (26, each = 2) {
+    keep = rnd() < 0.6 * (wear - 0.3)
+    shape = "strand"
+    angle = rnd(0, TAU)
+    length = rnd(0.02, 0.06)
+    width = 0.0008
+    bend = gauss(1.4)
+    rise = rnd(0, 0.15)
+    z = at(h)
+    crease = 0.8
+    color = tint(at(col), rnd(1.05, 1.6))
+    rough = 0.9
+  }
+  p = draw(loose)
+  col = mix(col, p.color, p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+  rough = rough + 0.05 * fade
+}
+out color = col
+out height = h
+out rough = rough

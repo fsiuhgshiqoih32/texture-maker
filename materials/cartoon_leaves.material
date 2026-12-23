@@ -1,0 +1,130 @@
+about "Cartoon leaves: a thick bush of big, bold leaves in flat colours."
+group "Cartoon"
+color color = #4f9f3c "Leaves."
+color light_color = #a3da55 "Leaves in the light."
+color dark_color = #1f5a3a "Leaves in the shadow."
+count size = 7 in 4..20 "Leaves across the tile."
+choice kind = leaf | round | needles | petals "Shape of the leaves."
+dial berries = 0 "Berries between the leaves."
+color berry_color = #e23b4a "Colour of the berries."
+look "Autumn tree": color=#e08a2c, light_color=#ffd257, dark_color=#a33a26, size=8
+look "Pine tree": kind=needles, color=#2f7f5c, light_color=#79c98a, dark_color=#164a42, size=9
+look "Cherry blossom": kind=petals, color=#f7a8c6, light_color=#ffe3ec, dark_color=#c9628f, size=9
+look "Jungle": size=4, color=#2f8f4f, light_color=#8fd650, dark_color=#0f4a3c
+look "Berry bush": berries=0.8, kind=round, size=9
+look "Magic forest": color=#3f8fb8, light_color=#8ff0e0, dark_color=#3a3a86, berries=0.75, berry_color=#ffd95a, kind=round, size=6
+look "Four-leaf clover": kind=petals, color=#3f9a48, light_color=#8edc62, dark_color=#1c5c3c, size=6
+
+long = 1.35 / size
+base = mix(dark_color * 0.55, dark_color, 0.5 + 0.5 * noise("base", size, octaves = 2))
+lit = noise("lit", 3, octaves = 2)
+if kind == "leaf" || kind == "round" {
+  scatter things (floor(size * 1.5), each = 4) {
+    layer = i / 4
+    keep = rnd() < 0.92
+    shape = kind == "leaf" ? "leaf" : "petal"
+    angle = PI / 2 + gauss(0.9)
+    length = long * rnd(0.72, 1.05) * (kind == "leaf" ? 1 : 0.72)
+    width = length * (kind == "leaf" ? 0.30 : 0.44)
+    bend = gauss(0.15)
+    rise = rnd(0.02, 0.06)
+    droop = 0.15
+    z = long * (1.8 * layer + rnd(0, 0.45)) // far apart, so leaves lie on each other and never cut through
+    crease = kind == "leaf" ? 0.28 : 0.15
+    tone = layer * 0.75 + 0.35 * rnd() + 0.35 * at(lit)
+    color = tone < 0.32 ? dark_color : tone < 0.72 ? color : mix(color, light_color, 0.8)
+    color = tint(color, rnd(0.93, 1.06), gauss(0.02))
+    tip = 0.35
+    tip_color = mix(tone < 0.32 ? color : light_color, color, tone < 0.32 ? 0.6 : 0.25)
+    rough = 0.75
+  }
+}
+if kind == "needles" {
+  // Fir twigs: needles stand like feathers on both sides of a stem.
+  scatter things (floor(size * 1.15), each = 26, tag = "twig") {
+    keep = same(tag = "is") < 0.95
+    shape = "blade"
+    way = PI / 2 + same_gauss(0.75, tag = "way")
+    s = i < 2 ? 0 : floor(i / 2) / 13
+    side = i % 2 == 0 ? 1 : -1
+    reach = long * 1.15 * same(0.85, 1.1, tag = "len")
+    x += cos(way) * reach * s * 0.85
+    y += sin(way) * reach * s * 0.85
+    angle = way + side * mix(0.95, 0.35, s)
+    length = long * 0.46 * (1 - 0.45 * s) * rnd(0.9, 1.1)
+    width = long * 0.050
+    rise = 0.22
+    droop = 0.35
+    z = same(0, 0.9, tag = "z") * long + 0.10 * long * (1 - s)
+    crease = 0.4
+    tone = same(tag = "z") * 0.9 + 0.25 * at(lit)
+    color = tone < 0.30 ? dark_color : tone < 0.70 ? color : mix(color, light_color, 0.55)
+    tip = 0.45
+    tip_color = mix(color, light_color, tone < 0.30 ? 0.15 : 0.65)
+    rough = 0.75
+  }
+}
+if kind == "petals" {
+  // Five heart-shaped petals (or four clover leaves) around a middle.
+  scatter things (floor(size * 1.6), each = 5, tag = "flower") {
+    keep = same(tag = "is") < 0.95
+    shape = "petal"
+    turn = same(0, TAU, tag = "a")
+    angle = turn + i * TAU / 5
+    length = long * 0.44 * same(0.8, 1.15, tag = "s")
+    width = length * 0.44
+    rise = 0.32
+    droop = 0.7
+    z = same(0, 0.55, tag = "z") * long
+    crease = 0.35
+    tone = same(tag = "z") * 0.95 + 0.2 * at(lit)
+    color = tone < 0.28 ? dark_color : tone < 0.68 ? color : mix(color, light_color, 0.75)
+    tip = 0.4
+    tip_color = mix(color, light_color, tone < 0.28 ? 0.2 : 0.8)
+    rough = 0.75
+  }
+  scatter things (floor(size * 1.6), each = 1, tag = "flower") {
+    keep = same(tag = "is") < 0.95
+    shape = "disc"
+    r = long * 0.055
+    x -= r
+    length = 2 * r
+    width = r
+    z = same(0, 0.55, tag = "z") * long + 0.09 * long
+    color = mix(dark_color, light_color, 0.25)
+    rough = 0.75
+  }
+}
+p = draw(things)
+top = p.height * p.cover * (kind == "leaf" || kind == "round" ? 0.45 : 1)
+col = p.color
+deep = smooth(-0.35, 0.30, (top - blur(top, 0.30 / size)) / (0.45 * long))
+col = mix(base, mix(col * mix(dark_color, #ffffff, 0.35), col, 0.25 + 0.75 * deep), p.cover)
+rough = mix(0.85, p.rough, p.cover)
+h = 0.40 * top
+if berries {
+  // Three berries hang together, each with a dark side and a bright spot.
+  n = max(3, round(size * 0.75))
+  c = cells("berry", n, jitter = 0.75)
+  is_ = per(c.id, "is") < 0.8 * berries
+  turn = per(c.id, "turn", 0, TAU)
+  bed = blur(h, 0.03) + 0.015 / n
+  for q in 0..3 {
+    r = 0.15 * per(c.id, "r" + q, 0.85, 1.1)
+    x = c.x - 0.155 * cos(turn + q * TAU / 3)
+    y = c.y - 0.155 * sin(turn + q * TAU / 3)
+    ball = sqrt(clamp(1 - (x * x + y * y) / (r * r))) * is_
+    here = smooth(0.05, 0.25, ball)
+    shadow_ = is_ * smooth(1.5, 0.9, hypot(x - 0.03, y - 0.05) / r) * (1 - here)
+    lit_ = (-x * 0.7 - y * 0.8) / r
+    tone = mix(berry_color * 0.42, berry_color, smooth(-0.75, -0.05, lit_))
+    tone = mix(tone, mix(berry_color, #ffffff, 0.35), smooth(0.45, 0.7, lit_))
+    tone = mix(tone, #ffffff, smooth(0.34, 0.22, hypot(x + 0.38 * r, y + 0.42 * r) / r))
+    col = mix(col * (1 - 0.5 * shadow_), tone, here)
+    h = mix(h, bed + r * ball / n * (0.9 + 0.1 * q), here)
+    rough = mix(rough, 0.28, here)
+  }
+}
+out color = col
+out rough = rough
+out height = h

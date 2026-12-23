@@ -1,0 +1,88 @@
+about "A patch of snow left on the ground or blown against something: powder, a melting patch, slush or a thin dusting."
+group "Stickers"
+on "dirt"
+choice kind = powder | melting | slush | dusting "What the snow is like."
+dial size = 0.55 "How wide the patch is."
+dial deep = 0.55 "How high it lies."
+dial ragged = 0.5 "Broken, scattered edge."
+dial dirt = 0.15 "Soot, grit and bits in it."
+color color = #eef2f8 "Colour of the snow."
+look "Fresh powder": kind=powder, deep=0.7, dirt=0
+look "Melting patch": kind=melting, deep=0.45, dirt=0.4
+look "Dirty slush": kind=slush, color=#b9bcc0, dirt=0.7, deep=0.35
+look "Light dusting": kind=dusting, size=0.8, deep=0.2
+look "Deep drift": kind=powder, size=0.85, deep=1, ragged=0.2
+look "Last scraps": kind=melting, size=0.8, ragged=1, deep=0.25, dirt=0.55
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.497, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+big = noise("big", 5, octaves = 6, gain = 0.6)
+mid = noise("mid", 13, octaves = 5, gain = 0.62)
+reach = 0.15 + 0.24 * size
+a_, b_ = warp("bend", 5, 0.04, octaves = 4)
+q = hypot(a_ - 0.5, (b_ - 0.5) * 1.1)
+d = reach - q + ragged * (0.10 * big + 0.055 * mid + 0.010 * fine)
+d = min(d, 0.45 - max(abs(x), abs(y)))
+
+body = smooth(-0.004, 0.010, d)
+rise = smooth(0.0, 0.16 + 0.05 * ragged, d + 0.02 * mid)
+grain = cells("grain", 110, jitter = 1)
+sparkle = smooth(0.4, 0.1, grain.near) * (per(grain.id, "s") < 0.10)
+
+h = 0 * u
+col = color * 1.0
+alpha = 0 * u
+rough = 0.5
+if kind == "powder" {
+  lump = noise("lump", 11, octaves = 4, gain = 0.55)
+  h = body * (0.004 + (0.012 + 0.050 * deep) * rise ^ 0.7 * (0.85 + 0.35 * lump) + 0.0025 * fine)
+  crumbs = cells("crumb", 36, jitter = 1)
+  loose = (per(crumbs.id, "on") < 0.45 * ragged) * smooth(-0.07, -0.01, d) * smooth(0.36, 0.14, crumbs.near + 0.2 * fine) * smooth(0.01, 0.14, crumbs.edge + 0.12 * grit - 0.02) * (1 - body)
+  alpha = max(body * (0.80 + 0.20 * rise), loose)
+  h += loose * 0.006
+  col = tint(color, 0.965 + 0.035 * rise + 0.025 * fine)
+  rough = 0.62 - 0.45 * sparkle
+}
+if kind == "melting" {
+  hole = cover(noise("hole", 12, octaves = 5, gain = 0.65) + 0.3 * fine - 2.2 * rise + 0.7, 0.12 + 0.25 * ragged, 0.10)
+  left = body * (1 - hole * (1 - smooth(0.6, 1.0, rise)))
+  crust = cells("crust", 62, jitter = 1)
+  h = left * (0.003 + (0.006 + 0.026 * deep) * rise ^ 0.6 + 0.004 * smooth(0.6, 0.1, crust.near) + 0.0015 * fine)
+  wet_ = smooth(-0.05, 0.0, d + 0.02 * mid) * (1 - left)
+  alpha = max(left * (0.70 + 0.28 * rise), wet_ * 0.42)
+  col = tint(color, 0.90 + 0.08 * rise + 0.07 * per(crust.id, "t", -1, 1))
+  col = left > 0.5 ? col : #2a2622 * (1 + 0.2 * fine)
+  rough = left > 0.5 ? 0.34 + 0.2 * grit - 0.2 * sparkle : 0.08 + 0.1 * clamp(0.5 + fine)
+}
+if kind == "slush" {
+  lumps = cells("lumps", 26, jitter = 1, u = a_, v = b_)
+  chunk = smooth(0.62, 0.15, lumps.near + 0.2 * fine) * per(lumps.id, "size", 0.3, 1.0)
+  pool = smooth(0.0, 0.25, mid - 0.05) * body * (1 - smooth(0.4, 0.9, chunk))
+  h = body * (0.002 + (0.008 + 0.022 * deep) * chunk * (0.4 + 0.6 * rise) + 0.001 * fine)
+  alpha = body * (0.55 + 0.40 * chunk)
+  col = tint(color, 0.80 + 0.22 * chunk + 0.07 * fine)
+  col = mix(col, col * 0.62, pool)
+  rough = mix(0.30 + 0.2 * grit, 0.04, pool)
+}
+if kind == "dusting" {
+  flakes = cover(noise("flakes", 70, octaves = 3, gain = 0.75) + 0.6 * big + 2.6 * d - 0.15, 0.20 + 0.45 * deep, 0.14)
+  alpha = flakes * smooth(-0.09, 0.08, d) * (0.62 + 0.35 * clamp(0.5 + mid))
+  h = alpha * (0.0012 + 0.005 * deep)
+  col = tint(color, 0.95 + 0.05 * fine + 0.03 * grit)
+  rough = 0.6 - 0.4 * sparkle
+}
+
+soot = dirt * cover(noise("soot", 9, octaves = 6, gain = 0.7) + 0.3 * grit - 0.5 * rise, 0.5 * dirt, 0.3)
+col = mix(col, tint(#6b5e4a, 1 + 0.25 * fine), soot * 0.7 * (alpha > 0.05 ? 1 : 0))
+speck = cells("speck", 58, jitter = 1)
+bit = (per(speck.id, "on") < 0.14 * dirt) * smooth(0.22, 0.04, speck.near + 0.45 * grit + 0.25 * fine) * smooth(0.01, 0.14, speck.edge + 0.12 * grit - 0.02) * smooth(0.0, 0.03, d)
+col = mix(col, tint(#4a3c28, 1 + 0.4 * grit), bit)
+alpha = max(alpha, bit * 0.95)
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = (h + bit * 0.002) * free
+out rough = clamp(rough + 0.3 * soot)

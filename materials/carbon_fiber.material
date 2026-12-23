@@ -1,0 +1,42 @@
+about "Carbon fibre weave under clear lacquer."
+group "Sci-fi"
+color color = #2b2d31 "Fibre colour."
+choice weave = twill | plain "Diagonal twill, or a checker weave."
+count threads = 24 in 8..80 step 4 "Bundles across the tile."
+dial gloss = 0.9 "Shine of the lacquer."
+dial wear = 0.1 "Fine scratches and dust."
+look "Racing": gloss=1, wear=0
+look "Raw weave": gloss=0.25, wear=0.1
+look "Red kevlar": color=#7a2320, weave=plain, threads=32
+look "Gold weave": color=#8f7434, gloss=0.95
+
+k = threads
+x = u * k
+y = v * k
+i = floor(x)
+j = floor(y)
+fx = x - i - 0.5
+fy = y - j - 0.5
+up = weave == "plain" ? (i + j) % 2 == 0 : (i + j) % 4 < 2
+side = up ? fx : fy
+along = up ? fy : fx
+round_ = sqrt(clamp(1 - (side / 0.52) ^ 2))
+fibres = up ? noise("f1", k * 16, k, 2, 0.6) : noise("f2", k, k * 16, 2, 0.6)
+bundle = up ? i * 2 : j * 2 + 1
+// Bundles lying one way catch the light differently from those lying the other way.
+sheen = up ? 1.9 : 0.62
+bow = 1 - (2 * along) ^ 2 * 0.25
+col = color * sheen * (0.55 + 0.55 * round_) * (1 + 0.22 * fibres) * per(bundle, "v", 0.92, 1.08) * bow
+wavy = noise("wavy", 5, octaves = 3)
+h = (0.045 * round_ * bow + 0.004 * fibres) / k * (1.15 - gloss) + 0.0002 * wavy
+rough = mix(0.62, 0.07, gloss) + 0.02 * wavy
+if wear {
+  s = strokes("s", floor(300 * wear), 0.12, 0.0005, 0, PI, 0.05)
+  dust = cover(noise("dust", 4, octaves = 7, gain = 0.62), 0.6 * wear, 0.5)
+  rough += 0.25 * s + 0.20 * dust
+  col = mix(col, #8d8f92, 0.10 * dust + 0.15 * s)
+}
+out color = col
+out rough = rough
+out metal = 0.35 * (1 - gloss)
+out height = h

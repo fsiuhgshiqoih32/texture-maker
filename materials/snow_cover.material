@@ -1,0 +1,38 @@
+about "Snow lying in patches, to lay over any block. Everything else is see-through. The tile is 2 x 2 m."
+group "Game"
+color color = #e3e9ef "Colour of the snow, the same as in the material snow."
+dial amount = 0.55 "How much is covered: 0 a few traces, 1 everything."
+count patches = 4 in 2..10 "Patches across the tile."
+dial grains = 0.5 "Loose grains around the patches."
+dial glitter = 0.3 "Sparkling crystals."
+look "First flakes": amount=0.15, patches=7, grains=1
+look "Deep snow": amount=0.92, patches=3
+
+drift = noise("drift", patches, octaves = 3, gain = 0.45)
+lump = noise("lump", 14, octaves = 5, gain = 0.55)
+fine = noise("fine", 170, octaves = 3, gain = 0.8)
+field = drift + 0.22 * lump + 0.05 * fine
+share = amount ^ 1.1
+body = share >= 0.995 ? 0 * u + 1 : cover(field, share, 0.10)
+thick = share >= 0.995 ? 0 * u + 1 : smooth(0, 1, cover(field, share * 0.92, 0.45))
+powder = share >= 0.995 ? 0 * u : cover(field, min(1, share + 0.16), 0.30) * (1 - body)
+crumbs = 0 * u
+if grains {
+  for k in 0..2 {
+    m = k == 0 ? 110 : 58
+    c = cells("grain" + k, m, jitter = 0.9)
+    r = c.near / per(c.id, "gs" + k, 0.20, 0.46)
+    crumbs = max(crumbs, sqrt(clamp(1 - r * r)) * (per(c.id, "on" + k) < grains * (0.04 + 1.1 * at(powder, u - c.x / m, v - c.y / m))) / (k == 0 ? 1.6 : 1))
+  }
+}
+here = clamp(max(smooth(0.15, 0.75, body), smooth(0.0, 0.35, crumbs) * 0.95))
+h = 0.016 * thick * (1 + 0.25 * lump) + 0.0035 * smooth(0, 1, body) + 0.0022 * crumbs + 0.0005 * fine * here
+col = tint(color, 0.985 + 0.045 * lump * thick + 0.035 * fine, -0.01 * lump)
+col = mix(color * rgb(0.80, 0.88, 0.97), col, clamp(0.35 + 0.9 * thick + 0.4 * crumbs))
+star_ = cells("star", 150, jitter = 1)
+spark = smooth(0.24, 0.12, star_.near) * (per(star_.id, "s") < 0.05 * glitter)
+
+out color = mix(col, #f4f8fc, 0.8 * spark)
+out alpha = here
+out height = h
+out rough = mix(0.80 + 0.05 * fine, 0.20, spark)

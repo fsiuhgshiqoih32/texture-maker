@@ -1,0 +1,200 @@
+about "Knotted and woven rugs with ornaments: Persian carpets, kilims and shaggy Berber rugs."
+group "Cloth and paper"
+color color = #7c1f24 "Ground colour."
+color color2 = #1f2f4f "Second colour, in the medallions."
+color color3 = #c08a3e "Third colour."
+color light = #dccba4 "Light wool of the ornaments and outlines."
+choice pattern = medallion | tribal | kilim | berber "Style of the ornaments."
+count size = 2 in 1..4 "Medallions across the tile."
+dial pile = 0.35 "How long the wool is."
+dial wear = 0.25 "Worn down and faded by many feet."
+look "Blue palace": color=#1f3560, color2=#8c2a2c, color3=#5f8a9a, light=#e4d9bc, size=1, wear=0.05
+look "Kilim": pattern=kilim, color=#a63a26, color2=#23404c, color3=#d79a3a, light=#e6d8b8, size=3, pile=0
+look "Nomad tent": pattern=tribal, color=#6d231c, color2=#1d1a1f, color3=#b5642e, light=#d8c39a, size=3
+look "White Berber rug": pattern=berber, color=#ddd5c4, color2=#2b2624, color3=#c9bda6, light=#efe9dc, size=3, pile=1, wear=0
+look "Worn heirloom": color=#6f4a3c, color2=#3f4a50, color3=#a08058, light=#c4b698, wear=1, pile=0.1
+look "Turquoise bazaar": pattern=tribal, color=#1f7a7c, color2=#a8325a, color3=#e0a53c, light=#efe3c6, size=2, wear=0
+
+// Every knot has one colour: read the drawing once per knot.
+knots = pattern == "kilim" ? 120 : pattern == "berber" ? 72 : 176
+n = ceil(knots / (size * 2)) * size * 2
+ku = floor(u * n)
+kv = floor(v * n)
+hand = noise("hand", 6, octaves = 3)
+a = (ku + 0.5) / n
+b = (kv + 0.5) / n
+
+cu = a * size
+cv = b * size
+ci = floor(cu)
+cj = floor(cv)
+x = cu - ci - 0.5                 // place in the field of one medallion, -0.5..0.5
+y = cv - cj - 0.5
+mx = abs(x)
+my = abs(y)
+one = 1 / n * size                // width of a knot
+pick = 0 * u                      // 0 ground, 1 second, 2 third, 3 light
+
+if pattern == "medallion" {
+  // Mirrored in both directions, and along the diagonal inside the corner pieces.
+  r = hypot(mx, my)
+  ang = atan2(my, mx)
+  lobes = 0.5 + 0.5 * cos(8 * ang)
+  star = 0.35 * (0.86 + 0.14 * lobes ^ 0.5 + 0.05 * cos(16 * ang))
+  // Tendrils: thin lines and leaves from two mirrored noises, drawn smooth and then read knot by knot.
+  sx = abs(u * size % 1 - 0.5) * 0.5
+  sy = abs(v * size % 1 - 0.5) * 0.5
+  f = noise("vine", 16, octaves = 2, gain = 0.35, u = sx + 0.11, v = sy + 0.37)
+  g = at(noise("leaf", 21, octaves = 1, u = sx + 0.61, v = sy + 0.17), a, b)
+  sf = slope(f)
+  vine = at(abs(f) / (hypot(sf.x, sf.y) + 1.5), a, b) * size < 0.62 * one
+  bud = g > 0.36
+  core = g > 0.60
+  // Field between the medallions.
+  pick = vine ? 2 : pick
+  pick = bud ? 3 : pick
+  pick = core ? 1 : pick
+  // Corner flowers.
+  qx = 0.5 - mx
+  qy = 0.5 - my
+  qr = hypot(qx, qy)
+  qa = atan2(qy, qx)
+  corner = 0.20 * (0.85 + 0.15 * abs(cos(4 * qa)))
+  pick = qr < corner + 1.6 * one ? 3 : pick
+  pick = qr < corner ? 1 : pick
+  pick = qr < corner * 0.80 && bud ? 2 : pick
+  pick = qr < corner * 0.80 && vine ? 3 : pick
+  pick = qr < corner * 0.42 ? 3 : pick
+  pick = qr < corner * 0.42 - 1.2 * one ? 0 : pick
+  pick = qr < 0.030 ? 2 : pick
+  // The medallion in rings.
+  pick = r < star + 1.6 * one ? 3 : pick
+  pick = r < star ? 1 : pick
+  inside = r < star - 0.02
+  pick = inside && vine ? 2 : pick
+  pick = inside && bud ? 3 : pick
+  pick = inside && core ? 0 : pick
+  star2 = 0.205 * (0.80 + 0.20 * abs(cos(4 * ang)) ^ 0.7)
+  pick = r < star2 + 1.5 * one ? 3 : pick
+  pick = r < star2 ? 0 : pick
+  pick = r < star2 - 0.015 && vine ? 2 : pick
+  pick = r < star2 - 0.015 && core ? 3 : pick
+  star3 = 0.095 * (0.76 + 0.24 * abs(cos(4 * ang + PI / 2)))
+  pick = r < star3 + 1.4 * one ? 3 : pick
+  pick = r < star3 ? 2 : pick
+  pick = r < 0.045 ? 1 : pick
+  pick = r < 0.018 ? 3 : pick
+}
+if pattern == "tribal" {
+  // Rows of eight-sided guls, quartered in two colours, with small crosses between them.
+  oct = max(mx * 0.82, my, (mx * 0.82 + my) * 0.72)
+  hooks = oct + 0.018 * (floor((mx - my) * 14) % 2)
+  pick = hooks < 0.385 ? 3 : pick
+  pick = hooks < 0.385 - 1.5 * one ? 1 : pick
+  half = x * y > 0
+  pick = oct < 0.31 ? 3 : pick
+  pick = oct < 0.31 - 1.4 * one ? (half ? 2 : 0) : pick
+  // Little birds and stars inside the quarters.
+  hx = abs(mx - 0.17)
+  hy = abs(my - 0.125)
+  pick = oct < 0.28 && max(hx, hy) < 0.052 && min(hx, hy) < 0.017 ? 3 : pick
+  pick = oct < 0.28 && hx + hy < 0.022 ? 1 : pick
+  inner = max(mx * 0.82, my) + 0.02 * (floor((mx + my) * 24) % 2)
+  pick = inner < 0.105 ? 3 : pick
+  pick = inner < 0.105 - 1.3 * one ? 1 : pick
+  dia = mx * 0.82 + my
+  pick = dia < 0.075 ? 2 : pick
+  pick = dia < 0.030 ? 3 : pick
+  // Crosses in the corners.
+  qx = 0.5 - mx
+  qy = 0.5 - my
+  arm = max(qx, qy) + 0.55 * min(qx, qy)
+  pick = arm < 0.15 && abs(qx - qy) > 0.035 ? 3 : pick
+  pick = arm < 0.15 - 1.5 * one && abs(qx - qy) > 0.035 + 1.2 * one ? 2 : pick
+  pick = qx + qy < 0.06 ? 1 : pick
+  pick = qx + qy < 0.025 ? 3 : pick
+  // A line of zigzag between the rows.
+  zig = abs(qy - 0.012 - 0.022 * abs((cu * 12) % 1 - 0.5) * 2)
+  pick = zig < 0.6 * one && qx > 0.16 ? 2 : pick
+}
+if pattern == "kilim" {
+  // Broad bands: stepped diamonds, and between them rows of teeth.
+  step_ = 16
+  sx = floor(mx * step_ * 1.001) / step_
+  dia = sx + my * 1.05
+  odd = cj % 2
+  pick = odd ? 1 : 0
+  pick = dia < 0.47 ? 3 : pick
+  pick = dia < 0.42 ? (odd ? 2 : 1) : pick
+  pick = dia < 0.32 ? 3 : pick
+  pick = dia < 0.27 ? (odd ? 0 : 2) : pick
+  pick = dia < 0.16 ? 3 : pick
+  pick = dia < 0.105 ? (odd ? 1 : 0) : pick
+  // Hooks beside the diamonds.
+  hx = 0.5 - mx
+  hy = abs(my - 0.24)
+  pick = sx + my * 1.05 > 0.53 && hx < 0.13 && hy < 0.016 ? 2 : pick
+  pick = sx + my * 1.05 > 0.53 && abs(hx - 0.12) < 0.02 && hy < 0.05 ? 2 : pick
+  // The band of teeth.
+  edge = 0.5 - my
+  tooth = abs((cu * 8) % 1 - 0.5) * 2
+  pick = edge < 0.085 ? 3 : pick
+  pick = edge < 0.085 && edge < 0.070 * tooth + 0.008 ? (odd ? 2 : 0) : pick
+  pick = edge < 0.010 ? 1 : pick
+}
+if pattern == "berber" {
+  // Long uneven diamonds drawn by hand, with crosses inside some of them.
+  wob = at(noise("wob", 4, octaves = 3), a, b)
+  wob2 = at(noise("wob2", 9, octaves = 2), a, b)
+  p = cu + cv + 0.05 * wob + 0.02 * wob2
+  q = cu - cv + 0.05 * at(noise("wob3", 4, octaves = 3), a, b) + 0.02 * wob2
+  dp = abs(p - round(p))
+  dq = abs(q - round(q))
+  line_ = min(dp, dq) * 0.7071
+  pick = line_ < 0.030 ? 1 : pick
+  fp = p - floor(p) - 0.5
+  fq = q - floor(q) - 0.5
+  cell = (floor(p) + floor(q)) % (2 * size) + 2 * size * ((floor(p) - floor(q)) % (2 * size))
+  kind_ = per(cell, "sign")
+  cross_ = min(abs(fp), abs(fq)) < 0.030 && max(abs(fp), abs(fq)) < 0.16
+  dots = abs(abs(fp) + abs(fq) - 0.13) < 0.026
+  pick = kind_ < 0.35 && cross_ ? 1 : pick
+  pick = kind_ > 0.72 && dots ? 1 : pick
+  pick = pick < 0.5 && noise("yarnpatch", 5, 30, 3) > 0.35 ? 2 : pick
+}
+
+// Dyed by hand: every colour changes a little from row to row (abrash).
+id = kv % n * n + ku % n
+row = per(kv % n, "row", -1, 1)
+abrash = noise("abrash", 2, 9, 4, 0.6)
+wool = pick < 0.5 ? color : pick < 1.5 ? color2 : pick < 2.5 ? color3 : light
+wool = tint(wool, 1 + 0.10 * abrash + 0.05 * row + 0.09 * per(id, "knot", -1, 1), 0.02 * per(id, "warm", -1, 1))
+
+// The surface: tufts of wool, or flat weave without pile.
+fx = u * n - ku - 0.5
+fy = v * n - kv - 0.5
+grit = noise("grit", 180, octaves = 3, gain = 0.8)
+tuft = sqrt(clamp(1 - 1.9 * (fx ^ 2 + fy ^ 2)))
+flatweave = sqrt(clamp(1 - 3.6 * fy ^ 2)) * (0.80 + 0.20 * cos(TAU * (fx + 0.5 * (kv % 2))))
+a2, b2 = warp("lie", 9, 0.02, 3)
+strands = noise("strands", 90, 26, 4, 0.7, a2, b2)
+curls = noise("curls", 60, octaves = 4, gain = 0.65, u = a2, v = b2)
+knot = pile > 0 ? mix(tuft, 0.6 + 0.5 * curls + 0.3 * strands, 0.35 + 0.55 * pile) : flatweave
+worn_ = cover(noise("tread", 3, octaves = 7, gain = 0.6) + 0.15 * hand, 0.85 * wear, 0.5) * (wear > 0)
+col = wool * (0.66 + 0.40 * knot) * (1 + 0.10 * grit)
+soft = noise("soft", 5, octaves = 5)
+col = col * (1 + 0.08 * soft)
+if wear {
+  // Where the wool is gone the warp threads of the ground show.
+  ground = #a8987c * (0.6 + 0.5 * flatweave)
+  faded = mix(col, grey(col) * #ffe9cc * 1.15 + 0.02, 0.45) * 1.1
+  col = mix(col, faded, clamp(0.35 * wear + 0.6 * worn_ * wear))
+  bare = cover(noise("bare", 6, octaves = 7, gain = 0.7) + 0.7 * worn_ + 0.25 * grit, 0.22 * max(wear - 0.35, 0), 0.12)
+  col = mix(col, ground, 0.85 * bare)
+  knot = mix(knot, flatweave * 0.5, bare)
+}
+dirt = cover(noise("dirt", 4, octaves = 6) - 0.4 * knot, 0.35 * wear, 0.5)
+col = mix(col, col * #b09a80, 0.5 * dirt)
+out color = col
+out rough = 0.93 + 0.05 * grit - 0.10 * worn_ * wear
+out height = mix(0.0012, 0.008, pile) * knot + (0.0008 + 0.0022 * pile) * (hand * 0.6 + soft) - 0.0012 * (pick == 1) * (1 - pile) * (pattern == "kilim" ? 0 : 1)

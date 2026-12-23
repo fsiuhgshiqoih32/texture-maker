@@ -1,0 +1,102 @@
+about "Rock in clear, flat layers: canyon walls, cliffs and deep caves."
+group "Rock"
+color color = #94795c "Colour of most layers."
+color color2 = #bfa57c "Colour of the second kind of layer."
+color color3 = #665040 "Colour of the thin and rare layers."
+count bands = 7 in 3..16 "Layers from top to bottom."
+dial steps = 0.55 "How far the hard layers stand out."
+dial waves = 0.25 "How much the layers bend. They always stay almost level."
+dial cracks = 0.35 "Upright cracks that cut the hard layers into blocks."
+dial plates = 0.4 "Fine lines and thin plates inside the layers."
+dial glow = 0 "The thin seams shine."
+look "Red canyon": color=#b5552f, color2=#d98a52, color3=#7a3424, steps=0.7
+look "Painted desert": color=#d9b48c, color2=#c4603f, color3=#8c6f86, bands=12, steps=0.2, cracks=0.05, waves=0.6, plates=0.2
+look "Limestone layers": color=#cfc4a8, color2=#b5a585, color3=#8f8468, bands=5, steps=0.85, cracks=0.8, plates=0.15
+look "Slate layers": color=#5f6b75, color2=#77838a, color3=#49535c, bands=9, steps=0.6, cracks=0.5, plates=1, waves=0.1
+look "Salt and clay": color=#a8765a, color2=#e9e3d8, color3=#d9a79a, bands=10, steps=0.35, cracks=0.15, plates=0.3, waves=0.5
+look "Deep dark layers": color=#43464f, color2=#5b5f69, color3=#353740, bands=6, steps=0.9, cracks=0.6, plates=0.5
+look "Purple alien layers": color=#5a3f86, color2=#8a5fb5, color3=#3fe0c8, bands=8, steps=0.6, glow=0.8, cracks=0.2, waves=0.7
+
+n = bands
+fine = noise("fine", 48, octaves = 5, gain = 0.65)
+grit = noise("grit", 160, octaves = 3, gain = 0.8)
+broad = noise("broad", 3, octaves = 5)
+// Height in the rock: level, with a gentle bend and a ragged edge.
+bend = waves * (0.030 * noise("bend", 1, 2, octaves = 2) + 0.012 * noise("bend2", 3, 2, octaves = 2))
+yy = v + bend + 0.0035 * noise("rag", 11, 5, octaves = 6, gain = 0.62)
+// Thick and thin layers.
+line_ = 0 * u + 0.37
+t = n * (yy + 0.62 / n * noise("thick", 1, max(2, round(n * 0.7)), octaves = 1, u = line_, v = yy))
+k = floor(t) % n
+f = frac(t)
+up = (k + n - 1) % n
+down = (k + 1) % n
+
+fn stand(id) { return per(id, "hard") < 0.5 ? per(id, "out", 0, 0.35) : per(id, "out", 0.65, 1) }
+own = stand(k)
+soften = 0.05 + 0.03 * noise("wornedge", 9, octaves = 4)
+near_up = smooth(soften, 0, f)
+near_down = smooth(1 - 1.8 * soften, 1, f)
+level = own + 0.5 * near_up * (stand(up) - own) + 0.5 * near_down * (stand(down) - own)
+// Hard edges crumble, soft layers are hollowed out.
+hollow = (own < 0.5) * (4 * f * (1 - f))
+h = 0.045 * steps * level - 0.010 * steps * hollow
+
+pick = per(k, "pick")
+col = pick < 0.46 ? color : pick < 0.82 ? color2 : color3
+col = tint(col, per(k, "v", 0.88, 1.10), per(k, "w", -0.04, 0.05))
+
+// Fine lines inside the layers, strong in some and hardly there in others.
+much = plates * per(k, "much", 0.35, 1.2)
+lam = noise("lam", 2, 64, octaves = 3, gain = 0.6, v = yy)
+lam2 = noise("lam2", 4, 22, octaves = 2, gain = 0.5, v = yy)
+shelf = t * 5 + 0.7 * lam2
+flat_ = floor(shelf)
+rim_ = frac(shelf)
+own2 = per(flat_ % (5 * n) + 100, "plate")
+col = col * (1 + much * (0.16 * lam + 0.12 * lam2 + 0.22 * (own2 - 0.5)))
+h += much * (0.0028 * lam + 0.0100 * (own2 - 0.5) * smooth(0, 0.18, rim_) * smooth(1, 0.82, rim_))
+col = col * (1 - 0.30 * much * smooth(0.10, 0.0, rim_))
+
+// A thin seam of the third colour runs through some layers.
+seam_y = per(k, "seamy", 0.25, 0.75) + 0.05 * noise("seam", 5, octaves = 4)
+seam_w = per(k, "seamw", 0.025, 0.075) * (1 + 0.5 * noise("seamwide", 6, octaves = 4))
+seam = smooth(seam_w, 0.65 * seam_w, abs(f - seam_y)) * (per(k, "seam") < 0.55)
+col = mix(col, tint(color3, 0.95 + 0.12 * fine), 0.88 * seam)
+h -= 0.0022 * seam
+
+if cracks {
+  // Upright cracks: every hard layer is cut into its own blocks.
+  m = 2 + floor(per(k, "blocks", 0, 3.99))
+  jag = 0.075 * noise("jag", 2, 9, octaves = 3, gain = 0.5) + 0.014 * noise("jag2", 7, 60, octaves = 2)
+  s = u * m + per(k, "shift") + jag + 0.22 * noise("where", 2, octaves = 1)
+  block = floor(s) % m + 20 * k + 400
+  side = min(frac(s), 1 - frac(s)) / m
+  wide = 0.0045 * (0.5 + 0.9 * cracks) * (own > 0.5 ? 1 : 0.45)
+  on = per(k, "cut") < 0.25 + 0.85 * cracks
+  gap = smooth(wide, 0.35 * wide, side) * on
+  col = col * (1 + on * per(block, "bv", -0.09, 0.09))
+  col = mix(col, col * 0.30, 0.85 * gap)
+  h += on * steps * per(block, "bh", -0.006, 0.006) * smooth(0, 0.012, side)
+  h -= (0.008 + 0.012 * steps) * gap + 0.004 * steps * on * smooth(0.018, 0, side)
+}
+// Dark joints between the layers, dust on the ledges, rock grain.
+joint = max(smooth(0.055, 0.008, f), smooth(0.97, 1, f)) * smooth(-0.45, 0.25, noise("jointwhere", 6, 4, octaves = 4) + 0.35)
+h -= (0.003 + 0.008 * steps) * joint
+face = noise("face", 9, 14, octaves = 6, gain = 0.58)
+h += 0.0055 * face + 0.0014 * fine + 0.0004 * grit
+low = worn(h, 0.012)
+col = tint(col, 1 + 0.10 * face + 0.10 * fine + 0.07 * grit + 0.06 * broad + 0.16 * low, 0.04 * broad)
+col = col * (1 - 0.42 * joint)
+// Rain has washed colour down over the layers.
+streak = cover(noise("streak", 26, 2, octaves = 5, gain = 0.6), 0.30, 0.5) * smooth(-0.3, 0.5, noise("streakwhere", 3, octaves = 3))
+col = mix(col, color3 * 0.95, (1 - glow) * 0.16 * streak)
+rough = 0.86 + 0.05 * fine - 0.04 * low
+if glow {
+  shine_ = clamp(seam * (0.75 + 0.35 * fine))
+  out glow = glow * color3 * (shine_ + 0.22 * blur(shine_, 0.012))
+  rough = mix(rough, 0.35, seam)
+}
+out color = col
+out rough = rough
+out height = h

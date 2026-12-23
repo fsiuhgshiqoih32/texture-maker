@@ -1,0 +1,157 @@
+about "A ploughed field: ridges and furrows of crumbly earth, with or without a crop."
+group "Ground"
+color color = #5b4230 "Earth colour."
+count furrows = 5 in 2..12 "Ridges across the tile."
+dial depth = 0.6 "How high the ridges are."
+dial clods = 0.55 "0 = fine and raked, 1 = big fresh clods."
+choice crop = seedlings | none | lettuce | stubble "What stands on the ridges."
+dial growth = 0.5 "Size and number of the plants."
+dial water = 0 "Rain or irrigation water in the furrows."
+look "Ploughed field": crop=none, clods=1, furrows=4, depth=0.8, color=#4a3425
+look "Vegetable patch": crop=lettuce, growth=0.8, furrows=4, clods=0.3, depth=0.45, color=#4d382a
+look "Harvested field": crop=stubble, furrows=8, depth=0.2, clods=0.3, color=#8a6d4c, growth=0.8
+look "Rice paddy": crop=seedlings, growth=1, water=0.75, furrows=6, depth=0.3, clods=0.25, color=#4b3d30
+look "Dry clods": crop=none, clods=1, color=#a98a66, furrows=2, depth=0.3
+look "Raked garden bed": crop=none, clods=0, color=#3a2a21, furrows=12, depth=0.45
+look "Red earth": crop=seedlings, growth=0.75, color=#94472b, furrows=3, depth=0.75, clods=0.7
+
+k = furrows
+a, b = warp("bend", 2, 0.05 / k, 3)
+a, b = warp("ragged", k * 3, 0.10 / k, 3, a, b)
+ridge = 0.5 - 0.5 * cos(TAU * k * a)                       // 1 on the ridges
+ridge = mix(ridge, smooth(0, 1, ridge), 0.5)
+mound = noise("mound", 4, octaves = 4)
+fine = noise("fine", 26, octaves = 7, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+
+// Clods and crumbs of four sizes, the larger ones thrown up by the plough.
+fn crumb(tag, n, share) {
+  a, b = warp(tag + "w", n * 3, 0.12 / n, 3)
+  c = cells(tag, n, jitter = 1, u = a, v = b)
+  size = per(c.id, tag + "s") > 1 - share ? per(c.id, tag + "s2", 0.35, 1) : 0
+  in_ = min(c.edge * 2.6, 1.15 - c.near / per(c.id, tag + "r", 0.40, 0.62))
+  lump = sqrt(clamp(1 - (1 - clamp(in_ * 1.3)) ^ 2))
+  tilt = 1 + 1.1 * (per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y)
+  return lump * tilt * size, c.id
+}
+big, id1 = crumb("big", 12, 0.75 * clods)
+one, id2 = crumb("one", 24, 0.35 + 0.45 * clods)
+two, id3 = crumb("two", 46, 0.8)
+three, id4 = crumb("three", 95, 0.9)
+tall = (0.03 + 0.32 * depth) / k * min(1, k / 4.5)
+// Rake and plough leave grooves along the rows.
+drag = noise("drag", k * 14, 5, 4, 0.55, a, b)
+bed = tall * ridge + 0.004 * mound + (1 - clods) * 0.0022 * drag
+lumps = max(clods * (0.030 * big + 0.004 * two), (0.4 + 0.6 * clods) * 0.019 * one, 0.010 * two * (0.6 + 0.4 * clods)) + 0.0042 * three
+h = bed + lumps + 0.0014 * fine + 0.0005 * grit
+
+low = worn(h, 0.008)
+deep = smooth(-0.008, 0.004, h - blur(h, 0.012))
+value = 0.66 + 0.36 * deep + 0.14 * low + 0.15 * fine + 0.13 * grit + 0.07 * mound + 0.26 * (ridge - 0.5) + 0.10 * per(id2, "v", -1, 1) * clods + 0.12 * per(id3, "v", -1, 1)
+col = tint(color, clamp(value, 0.2, 2), 0.05 * noise("hue", 5, octaves = 3) + 0.03 * per(id1, "w", -1, 1))
+// Dry crusts are paler than the damp earth below.
+dry = cover(0.6 * low + 0.5 * noise("dry", 5, octaves = 6, gain = 0.6) + 0.4 * ridge, 0.30, 0.5)
+col = mix(col, tint(color, 1.45 + 0.2 * grit, -0.03), 0.45 * dry)
+rough = 0.93 + 0.05 * grit
+h, peb, pid = pebbles("stones", 40, 0.09, 0.28, h)
+col = mix(col, tint(#8f8577, per(pid, "sv", 0.6, 1.15) + 0.15 * grit), 0.85 * peb)
+rough = mix(rough, 0.75, peb)
+
+if water {
+  level = lowest(blur(bed, 0.01)) + tall * (0.15 + 0.75 * water)
+  depth_ = level - h
+  damp = smooth(-0.35 * tall - 0.002, 0, depth_)
+  col = col * (1 - 0.55 * damp)
+  rough = mix(rough, 0.35, 0.8 * damp)
+  pool = smooth(0, 0.0012, depth_)
+  murk = 1 - exp(-max(depth_, 0) / 0.006)
+  col = mix(col, mix(color, #6a6a58, 0.45) * (0.42 + 0.06 * mound), pool * (0.45 + 0.5 * murk))
+  rough = mix(rough, 0.05 + 0.02 * fine, pool)
+  h = max(h, level + 0.0002 * noise("ripple", 30, octaves = 2))
+}
+
+if crop != "none" {
+  if crop == "seedlings" {
+    n = max(2, round(k * (1.6 + 1.2 * growth)))
+    scatter crops (n, each = 8, tag = "seedling") {
+      row = floor(x * k)
+      keep = (same(tag = "is") < 0.25 + 0.65 * growth) && i < 4 + 4 * growth
+      x = (row + 0.5) / k + same_gauss(0.05 / k, tag = "off")
+      shape = "leaf"
+      angle = same(0, TAU, tag = "a") + i * 2.4 + gauss(0.15)
+      size = (0.020 + 0.030 * growth) * (1 + 0.8 / k) * same(0.7, 1.15, tag = "s")
+      length = size * (i < 2 ? 1 : rnd(0.6, 1))
+      width = length * 0.27
+      rise = i < 2 ? 0.35 : rnd(0.4, 0.95)
+      droop = rnd(0.5, 1.1)
+      crease = 0.3
+      z = at(bed) + 0.008 + 0.014 * clods
+      color = tint(mix(#5f8a34, #86ad48, rnd()), rnd(0.8, 1.15), gauss(0.04))
+      rough = 0.5
+    }
+  } else if crop == "lettuce" {
+    scatter crops (k, each = 26, tag = "lettuce") {
+      row = floor(x * k)
+      keep = same(tag = "is") < 0.93
+      x = (row + 0.5) / k + same_gauss(0.03 / k, tag = "off")
+      y = (floor(y * k) + 0.5) / k + same_gauss(0.06 / k, tag = "offy")
+      shape = "petal"
+      ring = i / 26
+      angle = i * 2.4 + same(0, TAU, tag = "a") + gauss(0.12)
+      size = (0.16 + 0.32 * growth) / k * same(0.8, 1.1, tag = "s")
+      x += 0.10 * size * cos(angle)
+      y += 0.10 * size * sin(angle)
+      length = size * mix(1.05, 0.35, ring)
+      width = length * mix(0.40, 0.55, ring)
+      rise = mix(0.25, 1.15, ring)
+      droop = mix(0.7, -0.35, ring) + gauss(0.12)
+      crease = -0.35
+      z = at(bed) + 0.010 + 0.05 * size * ring
+      color = tint(mix(mix(#48752c, #7fa945, ring), #b9d07a, ring ^ 3), rnd(0.85, 1.12) * same(0.85, 1.1, tag = "v"), gauss(0.02))
+      tip = 0.22
+      tip_color = tint(#93b558, rnd(0.8, 1.1))
+      rough = 0.45
+    }
+  } else {
+    scatter crops (k * 7, each = 5, tag = "stubble") {
+      row = floor(x * k)
+      keep = same(tag = "is") < 0.25 + 0.7 * growth
+      x = (row + 0.5) / k + same_gauss(0.055 / k, tag = "off") + gauss(0.0025)
+      y += gauss(0.004)
+      shape = "stick"
+      angle = same(0, TAU, tag = "a") + gauss(0.9)
+      length = rnd(0.016, 0.034)
+      width = rnd(0.0013, 0.0020)
+      rise = rnd(0.7, 1.35)
+      droop = 0.1
+      crease = 0.9
+      z = at(h)
+      color = tint(#c2a266, rnd(0.65, 1.15), gauss(0.05))
+      rough = 0.7
+    }
+    scatter crops (40, each = 2, tag = "chaff") {
+      keep = rnd() < 0.55 * growth
+      shape = "stick"
+      angle = rnd(0, TAU)
+      length = rnd(0.015, 0.05)
+      width = rnd(0.0009, 0.0015)
+      rise = 0.05
+      droop = 0.1
+      bend = gauss(0.2)
+      crease = 0.8
+      z = at(h) + 0.002
+      color = tint(#b99b62, rnd(0.55, 1.1), gauss(0.05))
+      rough = 0.75
+    }
+  }
+  p = draw(crops)
+  // Plants throw a soft shadow on the earth around them.
+  col = col * (1 - 0.45 * blur(p.cover, 0.008) * (1 - p.cover))
+  col = mix(col, p.color, p.cover)
+  rough = mix(rough, p.rough, p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+  out normal = mix(normals(h), p.normal, 0.8 * p.cover)
+}
+out color = col
+out rough = rough
+out height = h

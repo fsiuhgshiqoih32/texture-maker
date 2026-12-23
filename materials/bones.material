@@ -1,0 +1,206 @@
+about "Old bones: a loose pile from a grave or a dragon's lair, or stacked neatly like in the catacombs."
+group "Creature"
+color color = #c8b896 "Bone."
+color ground = #4a3a2a "Earth, ash or mortar between them."
+choice pile = loose | stacked "Thrown in a heap, or laid in rows with the ends to the front."
+count size = 5 in 3..10 "Large bones across the tile. Higher is smaller bones."
+dial broken = 0.35 "Splinters, cracks and broken ends."
+dial dirt = 0.3 "Earth stuck to them."
+dial moss = 0 "Moss."
+dial burnt = 0 "Charred by fire."
+look "Catacombs": pile=stacked, color=#b8a581, ground=#3a2e22, size=6, dirt=0.6, broken=0.2
+look "Desert skeleton": color=#e2dac8, ground=#c49a66, size=4, dirt=0.15, broken=0.25
+look "Dragon lair": color=#a8977c, ground=#2a2625, size=4, burnt=0.8, broken=0.7, dirt=0.1
+look "Forgotten grave": color=#a08f6c, ground=#3c3420, size=6, moss=0.95, dirt=0.4
+look "Bone chips": size=10, broken=1, color=#d2c4a4, ground=#5a4632, dirt=0.3
+look "Swamp temple": pile=stacked, color=#8f8a66, ground=#28301f, size=5, moss=0.85, dirt=0.6
+
+fine = noise("fine", 45, octaves = 6, gain = 0.65)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+broad = noise("broad", 3, octaves = 5)
+soil = noise("soil", 14, octaves = 6, gain = 0.6)
+h = (0.03 * soil + 0.06 * broad) / size
+col = tint(ground, 1 + 0.35 * soil + 0.18 * grit, 0.03 * broad)
+rough = 0.94 + 0 * u
+bone = 0 * u              // where bone lies on top
+marrow = 0 * u
+
+if pile == "loose" {
+  // Many thin layers. Each is a turned square grid with one bone in every field, so that the place
+  // along and across the bone is known. The upper layers cover the lower ones.
+  for n in 0..8 {
+    tag = "b" + n
+    // Whole numbers p and q turn the grid and still let it tile.
+    want = size * (n < 2 ? 1.95 : n < 5 ? 1.55 : 1.2)
+    lay = (0.9 * n + 0.3) % (PI / 2)
+    p = max(1, round(want * cos(lay)))
+    q = round(want * sin(lay))
+    N = p * p + q * q
+    s = 1 / sqrt(N)                      // width of a field in tile widths
+    a = u * p + v * q + rand(tag + "a")
+    b = v * p - u * q + rand(tag + "b")
+    i = floor(a)
+    j = floor(b)
+    x0 = a - i - 0.5
+    y0 = b - j - 0.5
+    id = ((p * i - q * j) % N) + N * ((q * i + p * j) % N)
+    turn = per(id, tag + "t", 0, PI)
+    kind_ = per(id, tag + "k")
+    x = x0 * cos(turn) + y0 * sin(turn)
+    y = y0 * cos(turn) - x0 * sin(turn)
+    rib = kind_ < 0.30
+    knuckle = kind_ > 0.84
+    chip = !rib && !knuckle && per(id, tag + "ch") < 0.85 * broken
+    // The middle line of the bone is slightly bent, a rib strongly.
+    bow = rib ? per(id, tag + "bow", 0.45, 0.85) : per(id, tag + "bow", -0.10, 0.10)
+    yy = y + bow * (x * x - 0.06)
+    long = rib ? 0.43 : per(id, tag + "l", 0.33, 0.42)
+    t = clamp(x / long, -1, 1)
+    way = hypot(1, 2 * bow * x)
+    off = yy / way
+    over = max(abs(x) - long, 0)
+    thick = rib ? 0.036 * (1.15 - 0.45 * t) : per(id, tag + "w", 0.046, 0.066)
+    d = thick * (1 - 0.18 * cos(PI * t)) - hypot(over, off)
+    round_ = sqrt(clamp(1 - (hypot(over, off) / (thick * (1 - 0.18 * cos(PI * t)))) ^ 2))
+    top = thick * round_ * (rib ? 0.62 : 1)
+    // Two knobs at each end of a long bone.
+    r1 = per(id, tag + "r1", 0.062, 0.080)
+    ex = abs(x) - long + 0.020
+    ey = abs(yy) - 0.050
+    knob = sqrt(clamp(1 - (hypot(ex, ey) / r1) ^ 2)) * r1
+    flat_ = per(id, tag + "f") < 0.5 && x > 0
+    ball = sqrt(clamp(1 - (hypot(ex + 0.01, yy - 0.035) / (r1 * 1.25)) ^ 2)) * r1 * 1.25
+    ends = flat_ ? ball : knob
+    joined = soft_max(top, ends, 0.007) * (max(top, ends) > 0)
+    top = !rib && !knuckle && !(chip && x > -0.05) ? joined : top
+    if n % 2 == 0 {
+      // Vertebrae: a drum with wings.
+      r = hypot(x, y)
+      ang = atan2(y, x)
+      wing = 0.105 + 0.075 * clamp(cos(3 * ang)) ^ 3
+      disc = sqrt(clamp(1 - (r / wing) ^ 4))
+      drum = 0.070 * disc + 0.045 * smooth(0.10, 0.075, r) - 0.10 * smooth(0.042, 0.030, r)
+      top = knuckle ? drum * (r < wing) : top
+    } else { top = knuckle ? sqrt(clamp(1 - (hypot(x, y * 1.6) / 0.10) ^ 2)) * 0.09 : top }
+    if broken {
+      // A jagged break with the hollow inside showing.
+      cut_ = 0.04 + 0.06 * fine - x
+      top = chip ? top * smooth(0, 0.03, cut_) : top
+      hollow = chip * smooth(0.055, 0.02, cut_) * smooth(thick * 0.75, thick * 0.4, abs(off)) * (cut_ > 0)
+      top = top - 0.5 * thick * hollow
+    } else { hollow = 0 * u }
+    here = top > 0.008
+    lie = per(id, tag + "tilt", -0.10, 0.10) * x + per(id, tag + "z", -0.03, 0.05)
+    z = (0.022 * n + 0.75 * top + lie) * s
+    // Bones of a lower layer still stick out where they are higher.
+    m = here * smooth(0, 0.0012, z - h)
+    tone = tint(color, per(id, tag + "v", 0.72, 1.12) * (1 + 0.10 * fine), per(id, tag + "h", -0.03, 0.05))
+    lines = noise(tag + "gr", 3, 60, 2, 0.6, x * 0.6 + per(id, tag + "o"), off * 1.6 + per(id, tag + "o2"))
+    tone = tone * (1 + 0.14 * lines) * (0.48 + 0.60 * smooth(0, 0.7, top / 0.055))
+    tone = mix(tone, color * rgb(0.72, 0.50, 0.33), 0.5 * smooth(0.55, 1, abs(t)) * smooth(-0.3, 0.5, fine + 0.3))
+    tone = mix(tone, color * rgb(0.30, 0.20, 0.13), hollow)
+    shade_ = smooth(-0.045, 0.0, top - 0.02)
+    col = mix(col, tone, m)
+    rough = mix(rough, 0.58 + 0.08 * fine + 0.05 * lines, m)
+    bone = max(bone * (1 - m), m)
+    marrow = marrow * (1 - m) + m * hollow
+    h = here ? max(h, z) : h
+  }
+} else {
+  // Rows of bone ends, shifted like bricks, with a course of long bones now and then.
+  wa, wb = warp("w", size * 2, 0.07 / size, 2)
+  rows = size * 2
+  t = bricks(size * 2, rows, 0.5, wa, wb)
+  row = floor(t.id / (size * 2))
+  unit_ = 0.5 / size
+  course = per(row, "course") < 0.22
+  for n in 0..2 {
+    // Behind the front ends others show in the gaps.
+    x = (t.x / unit_ + (n == 0 ? 0.5 : 0)) 
+    x = x - round(x) * (n == 0)
+    y = t.y / unit_ + (n == 0 ? 0.42 : 0)
+    y = y - round(y) * (n == 0)
+    id = n == 0 ? t.id + 5000 + 700 * (t.x > 0) + 1400 * (t.y > 0) : t.id
+    turn = per(id, "turn", -0.9, 0.9)
+    ex = x * cos(turn) + y * sin(turn) + per(id, "ox", -0.05, 0.05)
+    ey = y * cos(turn) - x * sin(turn) + per(id, "oy", -0.05, 0.05)
+    big = per(id, "big", 0.88, 1.08)
+    sort = per(id, "sort")
+    // Knee ends have two knobs with a groove, hip ends one ball, the rest is broken off.
+    r1 = 0.33 * big
+    two = max(sqrt(clamp(1 - (hypot(ex - 0.20, ey * 0.92) / r1) ^ 2)), sqrt(clamp(1 - (hypot(ex + 0.20, ey * 0.92) / (r1 * 0.95)) ^ 2)))
+    ball = sqrt(clamp(1 - (hypot(ex, ey) / (0.44 * big)) ^ 2)) * 1.15
+    dent = smooth(0.12, 0.05, hypot(ex + 0.04, ey - 0.05))
+    stump = hypot(ex, ey) / (0.40 * big)
+    ring = smooth(1.0, 0.9, stump) * (0.62 + 0.10 * fine)
+    hole = smooth(0.62, 0.45, stump + 0.05 * fine)
+    snapped = per(id, "snap") < 0.65 * broken
+    e = snapped ? ring - 0.75 * hole : sort < 0.62 ? two : ball - 0.14 * dent
+    here = snapped ? stump < 1 : e > 0.04
+    z = (n * 0.20 + 0.34 * e + per(id, "z", -0.08, 0.11)) * unit_
+    tone = tint(color, per(id, "v", 0.68, 1.12) * (1 + 0.12 * fine + 0.06 * soil), per(id, "h", -0.02, 0.06))
+    pores = noise("pores", 120, octaves = 3, gain = 0.8)
+    tone = tone * (0.36 + 0.70 * smooth(0, 0.75, e + 0.12 * snapped)) * (1 - 0.18 * clamp(pores))
+    tone = mix(tone, color * rgb(0.24, 0.15, 0.09), snapped * hole)
+    tone = tone * (n == 0 ? 0.6 : 1)
+    m = here * smooth(0, 0.0015, z - h)
+    col = mix(col, tone, m)
+    rough = mix(rough, 0.62 + 0.10 * fine + 0.1 * clamp(pores), m)
+    bone = max(bone * (1 - m), m)
+    marrow = marrow * (1 - m) + m * snapped * hole
+    h = here ? max(h, z) : h
+  }
+  // Long bones laid across.
+  lx = (wa * size + per(row, "slide")) 
+  li = floor(lx)
+  ly = t.y / unit_
+  lid = row * size + li % size + 9000
+  gx = (lx - li - 0.5) * 2
+  shaft = (0.135 + 0.115 * smooth(0.62, 0.84, abs(gx)) + 0.012 * fine) * sqrt(clamp((0.97 - abs(gx)) / 0.10))
+  for k in 0..2 {
+    oy = ly + (k == 0 ? -0.24 : 0.24) + 0.05 * per(lid, "bend" + k, -1, 1) * cos(PI * gx)
+    e = sqrt(clamp(1 - (oy / max(shaft, 0.01)) ^ 2)) * (shaft > 0.02)
+    z = (0.42 + 0.26 * e + 0.05 * k + per(lid, "lz" + k, -0.04, 0.10)) * unit_
+    m = course * (e > 0.05) * smooth(0, 0.0015, z - h)
+    grain = noise("lg" + k, 4, 70, 3)
+    tone = tint(color, per(lid, "lv" + k, 0.78, 1.12) * (1 + 0.12 * grain + 0.08 * fine), per(lid, "lh" + k, -0.02, 0.05)) * (0.40 + 0.66 * smooth(0, 0.8, e))
+    col = mix(col, tone, m)
+    rough = mix(rough, 0.60 + 0.08 * fine, m)
+    marrow = marrow * (1 - m)
+    bone = max(bone * (1 - m), m)
+    h = course * (e > 0.05) ? max(h, z) : h
+  }
+}
+
+h += bone * (0.0010 * fine + 0.0003 * grit)
+if broken {
+  crack = cracks("crack", 9, 0.0024, 0.75 * broken) * bone
+  col = mix(col, color * 0.16, 0.75 * crack)
+  h -= 0.0018 * crack
+}
+deep = clamp((blur(h, 0.10 / size) - h) / (0.05 / size), -1, 1.5)
+if dirt {
+  low = cover(deep + 0.55 * soil + 0.15 * grit, 0.75 * dirt, 0.45)
+  earth = tint(ground, 1.05 + 0.4 * soil + 0.2 * grit)
+  col = mix(col, earth, 0.82 * low * (0.35 + 0.65 * smooth(-0.6, 0.8, deep)))
+  stain = cover(noise("stain", 7, octaves = 7, gain = 0.62), 1.0 * dirt, 0.6) * bone
+  col = mix(col, col * mix(#c89a68, ground * 1.8, 0.4), 0.75 * stain)
+  rough = mix(rough, 0.95, 0.7 * low)
+}
+if burnt {
+  soot = cover(noise("soot", 4, octaves = 7, gain = 0.6) + 0.25 * deep, 0.85 * burnt, 0.35)
+  col = mix(col, #1d1a19 * (1 + 0.5 * fine), 0.90 * soot)
+  ash = cover(noise("ash", 6, octaves = 6, gain = 0.65) + 0.5 * deep, 0.35 * burnt, 0.3)
+  col = mix(col, #8a8580 * (0.9 + 0.3 * grit), 0.65 * ash)
+  rough = mix(rough, 0.88, soot)
+}
+if moss {
+  tufts = noise("tufts", 90, octaves = 4, gain = 0.75)
+  green = cover(noise("moss", 4, octaves = 6, gain = 0.55) + 0.35 * deep + 0.12 * tufts, 0.62 * moss, 0.12)
+  col = mix(col, tint(mix(#4a5a22, #7d8a35, 0.5 + 0.5 * tufts), 0.75 + 0.5 * smooth(0.6, -0.5, deep)), 0.92 * green)
+  rough = mix(rough, 0.97, green)
+  h += green * (0.0022 + 0.0022 * tufts)
+}
+out color = col * (1 - 0.35 * clamp(deep) * (1 - 0.5 * marrow))
+out rough = rough
+out height = h

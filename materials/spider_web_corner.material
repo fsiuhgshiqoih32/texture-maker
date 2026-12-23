@@ -1,0 +1,164 @@
+about "A spider's web: in a corner, a full round one, or an old tangle of dusty cobweb."
+group "Stickers"
+on "brick"
+choice form = corner | round_web | tangle "What kind of web."
+choice corner_ = top_left | top_right | bottom_left | bottom_right "Which corner it hangs in."
+dial size = 0.75 "How large the web is."
+dial dense = 0.55 "How closely it is spun."
+dial torn = 0.2 "Broken and missing threads."
+dial dust = 0.3 "Old, grey and fuzzy."
+dial dew = 0.0 "Drops of water on the threads."
+color color = #e4e4e0 "Colour of the silk."
+look "Corner web": form=corner
+look "Top right": form=corner, corner_=top_right, dense=0.75, size=0.6
+look "Round web": form=round_web, torn=0.05
+look "Morning dew": form=round_web, dew=0.9, dust=0, torn=0.1
+look "Old cobweb": form=tangle, dust=0.85, torn=0.5, color=#b9b4a8
+look "Torn and dusty": form=corner, torn=0.75, dust=0.7, color=#c4bfb2
+
+x = u - 0.5
+y = v - 0.5
+fine = noise("fine", 44, octaves = 4, gain = 0.65)
+grit = noise("grit", 110, octaves = 2, gain = 0.75)
+// The threads are never quite straight.
+a_, b_ = warp("sway", 9, 0.006, octaves = 3)
+wx = a_ - 0.5
+wy = b_ - 0.5
+width = 0.00085 + 0.0008 * dust
+
+fn hash(n) {
+  return frac(sin(n * 12.9898 + 4.1414) * 4375.8545)
+}
+
+fn line_(d, wide) {
+  return smooth(wide + pixel * 0.75, max(wide - pixel * 0.75, 0.0), d)
+}
+
+silk = 0 * u
+drops = 0 * u
+fuzz = 0 * u
+
+if form != "tangle" {
+  full = form == "round_web"
+  fx = corner_ == "top_right" || corner_ == "bottom_right" ? -1 : 1
+  fy = corner_ == "bottom_left" || corner_ == "bottom_right" ? -1 : 1
+  hx = full ? wx + 0.01 : wx * fx + 0.43
+  hy = full ? wy + 0.02 : wy * fy + 0.43
+  r = hypot(hx, hy)
+  theta = atan2(hy, hx)
+  theta = full ? (theta < 0 ? theta + TAU : theta) : theta
+  span = full ? TAU : PI / 2
+  reach = full ? 0.17 + 0.23 * size : 0.34 + 0.50 * size
+  n = full ? round(13 + 12 * dense) : round(6 + 7 * dense)
+  count_ = full ? n : n - 1
+  sector = 0 * u - 1
+  t = 0 * u
+  lo = 0 * u
+  for k in 0..25 {
+    if k < n {
+      ja = k == 0 || (!full && k == n - 1) ? 0 : rand("angle", k, -0.28, 0.28)
+      a0 = span * (k + ja) / count_
+      nk = k + 1
+      jb = !full && nk == n - 1 ? 0 : full && nk == n ? rand("angle", 0, -0.28, 0.28) : rand("angle", nk, -0.28, 0.28)
+      a1 = span * (nk + jb) / count_
+      // The spoke itself, running from the hub out to where it is tied.
+      long = reach * (full ? rand("long", k, 1.05, 1.28) : rand("long", k, 1.0, 1.15))
+      off = abs(sin(theta - a0)) * r
+      ahead = cos(theta - a0) > 0
+      silk = max(silk, line_(off, width * 1.15) * (ahead && r < long ? 1 : 0) * (rand("cut", k) < torn * 0.22 ? smooth(long * 0.45, long * 0.40, r) : 1))
+      if k < count_ {
+        inside = theta >= a0 && theta < a1
+        inside = full && k == n - 1 ? inside || theta < a1 - TAU : inside
+        sector = inside ? k : sector
+        t = inside ? frac((theta - a0 + TAU) / TAU) * TAU / max(a1 - a0, 0.001) : t
+        lo = inside ? a1 - a0 : lo
+      }
+    }
+  }
+  // The cross threads sag from one spoke to the next.
+  step_ = (0.050 - 0.026 * dense) * (full ? 0.72 : 1.25)
+  sag = (0.55 - 0.2 * dense) * lo * 0.30 * sin(PI * clamp(t))
+  flat_ = r / max(1 - sag, 0.3)
+  first = full ? 0.035 : 0.07
+  for side in 0..3 {
+    j = floor((flat_ - first) / step_) + side - 1
+    wobble = (hash(j * 7 + sector * 31 + rand("seed", 0, 0, 90)) - 0.5) * step_ * 0.55
+    ring = (first + j * step_ + wobble) * (1 - sag)
+    there = j >= 0 && first + j * step_ < reach && sector >= 0 && hash(j * 13 + sector * 57 + rand("gone", 0, 0, 90)) > torn * 0.85
+    d = abs(r - ring)
+    silk = max(silk, line_(d, width) * (there ? 0.92 : 0))
+    along = theta * ring / 0.017 + hash(j * 3 + sector * 11) * 9
+    drop_r = (0.0022 + 0.0030 * hash(floor(along) * 5 + j * 17 + sector)) * dew
+    q = hypot((frac(along) - 0.5) * 0.017, d)
+    drops = max(drops, there && dew > 0.01 ? smooth(drop_r, drop_r * 0.55, q) : 0 * u)
+    fuzz = max(fuzz, there ? smooth(0.011, 0.0, d) : 0 * u)
+  }
+  if full {
+    // Guy threads hold the frame.
+    for k in 0..6 {
+      a = TAU * (k + rand("guy", k, -0.25, 0.25)) / 6
+      px = cos(a) * reach * 1.04
+      py = sin(a) * reach * 1.04
+      qx = cos(a + rand("swing", k, -0.35, 0.35)) * 0.45
+      qy = sin(a + rand("swing", k, -0.35, 0.35)) * 0.45
+      s = clamp(((hx - px) * (qx - px) + (hy - py) * (qy - py)) / ((qx - px) ^ 2 + (qy - py) ^ 2))
+      silk = max(silk, line_(hypot(hx - px - (qx - px) * s, hy - py - (qy - py) * s), width * 1.2))
+    }
+  }
+  fuzz = max(fuzz, silk * 0.5) * (full ? smooth(reach * 1.25, reach, r) : smooth(reach * 1.15, reach * 0.8, r))
+}
+if form == "tangle" {
+  many = round(26 + 22 * dense)
+  wide_ = 0.20 + 0.20 * size
+  for k in 0..48 {
+    if k < many {
+      // Threads run between a dozen places where the web is tied, so they meet.
+      i_ = k % 11
+      j_ = (i_ + 1 + (floor(k / 11) * 3 + k * 2) % 9) % 11
+      j_ = j_ == i_ ? (i_ + 4) % 11 : j_
+      ax = rand("ax", i_, -1.0, 1.0) * wide_
+      ay = rand("ay", i_, -0.9, 0.9) * wide_
+      bx = rand("ax", j_, -1.0, 1.0) * wide_
+      by = rand("ay", j_, -0.9, 0.9) * wide_
+      // Some have let go at one end and hang.
+      if rand("loose", k) < 0.22 {
+        bx = ax + rand("swing", k, -0.25, 0.25) * wide_
+        by = ay + rand("fall", k, 0.3, 1.0) * wide_
+      }
+      // Along the thread and across it; the sag is measured across, so any slant works.
+      len_ = max(hypot(bx - ax, by - ay), 0.001)
+      tx = (bx - ax) / len_
+      ty = (by - ay) / len_
+      down = tx >= 0 ? 1 : -1
+      along = (wx - ax) * tx + (wy - ay) * ty
+      off = ((wy - ay) * tx - (wx - ax) * ty) * down
+      s = clamp(along / len_)
+      droop = rand("droop", k, 0.01, 0.09) * 4 * s * (1 - s) * min(len_ * 3, 1) * abs(tx)
+      d = hypot(along - s * len_, off - droop)
+      broke = rand("cut", k) < torn * 0.6 ? smooth(0.55, 0.45, s) : 1
+      silk = max(silk, line_(d, width * rand("w", k, 1.2, 2.0)) * broke * rand("strong", k, 0.75, 1.0))
+      fuzz = max(fuzz, smooth(0.034, 0.0, d) * broke)
+    }
+  }
+  c = cells("clot", 30, jitter = 1)
+  drops = dew > 0.01 ? smooth(0.22 * dew, 0.1 * dew, c.near) * smooth(0.4, 0.9, silk) : 0 * u
+}
+
+gauze = fuzz * dust * clamp(0.35 + 0.9 * noise("gauze", 26, octaves = 5, gain = 0.7) + 0.25 * grit)
+if form == "tangle" {
+  // Filmy sheets where the strands have matted together.
+  veil = smooth(0.30 + 0.20 * size, 0.06, hypot(x, y * 1.1) + 0.09 * noise("lump", 6, octaves = 4))
+  folds = noise("folds", 5, 16, octaves = 5, gain = 0.7, u = a_ + 0.4 * b_, v = b_)
+  gauze = max(gauze, veil * clamp(0.22 + 1.1 * folds + 0.3 * grit) * (0.45 + 0.55 * dust))
+}
+motes = cells("mote", 70, jitter = 1)
+mote = (per(motes.id, "on") < 0.20 * dust) * smooth(0.26, 0.12, motes.near + 0.1 * fine) * smooth(0.0, 0.4, fuzz)
+alpha = max(silk * 0.90, gauze * (form == "tangle" ? 0.62 : 0.42), mote * 0.8, drops * 0.85)
+col = tint(color, 1 + 0.08 * fine + 0.06 * grit)
+col = mix(col, #6c665a, mote)
+col = mix(col, #eef4f8, drops)
+
+out color = col
+out alpha = clamp(alpha) * smooth(0.497, 0.47, max(abs(x), abs(y)))
+out height = silk * 0.0015 + gauze * 0.0008 + drops * 0.004 + mote * 0.0015
+out rough = clamp(mix(0.55 + 0.35 * dust, 0.04, drops))

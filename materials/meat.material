@@ -1,0 +1,229 @@
+about "A cut of meat: muscle bundles, fat marbling and sinew, raw and wet, cooked, grilled, charred or dried."
+group "Food and toys"
+color color = #7c2a27 "Raw muscle."
+color fat_color = #d6c6aa "Fat."
+choice state = raw | cooked | grilled | charred | dried "What was done with it."
+dial marbling = 0.45 "Fat running through the muscle."
+dial sinew = 0.35 "Silvery skin and sinews on top."
+dial thick = 0.5 "How thick the muscle bundles are."
+dial wet = 0.75 "Juice and grease on the surface."
+dial seasoning = 0 "Coarse salt and crushed herbs."
+count bars = 6 in 3..10 "Grill bars across (grilled only)."
+look "Venison": color=#66191c, marbling=0.08, sinew=0.45, thick=0.35
+look "Marbled beef": color=#86302c, marbling=0.95, sinew=0.15, thick=0.6
+look "Hare": color=#9a4a40, marbling=0.15, sinew=0.5, thick=0.15, wet=0.65
+look "Cooked": state=cooked, wet=0.45, marbling=0.4
+look "Grilled": state=grilled, wet=0.5, seasoning=0.25
+look "Burnt": state=charred, wet=0.25, marbling=0.35
+look "Dried": state=dried, wet=0.1, marbling=0.3, sinew=0.25, color=#6e2a1e
+look "Salted dried": state=dried, wet=0, seasoning=0.8, thick=0.7, color=#66281c
+
+raw = state == "raw"
+cooked = state == "cooked" || state == "grilled" || state == "charred"
+grilled = state == "grilled"
+burnt = state == "charred"
+dried = state == "dried"
+
+// The grain runs from left to right and swings gently.
+a, b = warp("flow", 2, 0.026, 3)
+a2, b2 = warp("small", 13, 0.0022 + (dried ? 0.003 : 0), 3, a, b)
+a3, b3 = warp("fray", 60, 0.0011, 2, a2, b2)
+broad = noise("broad", 3, octaves = 5, gain = 0.55)
+mid = noise("mid", 11, 16, octaves = 5, gain = 0.6)
+grit = noise("grit", 230, octaves = 3, gain = 0.85)
+fibre = noise("fibre", 14, 230, octaves = 4, gain = 0.62, u = a3, v = b3)
+strand = noise("strand", 7, 110, octaves = 3, gain = 0.6, u = a2, v = b2)
+
+// Bundles: long lumps side by side, with thin seams of pale tissue between them.
+ny = round(mix(44, 20, thick))
+nb = noise("bundle", round(ny / 7), ny, octaves = 4, gain = 0.55, u = a2, v = b2)
+way = slope(nb)
+far = abs(nb) / max(hypot(way.x, way.y), 6)
+nf = noise("finebundle", round(ny / 3), round(ny * 2.7), octaves = 3, gain = 0.55, u = a3, v = b3)
+way2 = slope(nf)
+far2 = abs(nf) / max(hypot(way2.x, way2.y), 12)
+seam = smooth(0.0021, 0.0002, far) * clamp(0.45 + 1.7 * noise("seamon", 7, 19, octaves = 5, gain = 0.6, u = a, v = b))
+seam2 = smooth(0.0010, 0.0001, far2) * clamp(0.20 + 2.0 * noise("seamon2", 12, 30, octaves = 4, u = a, v = b))
+body = smooth(0, 0.0070, far)
+body2 = smooth(0, 0.0024, far2)
+mottle = noise("mottle", 38, 70, octaves = 4, gain = 0.7, u = a2, v = b2)
+micro = noise("micro", 260, 400, octaves = 2, gain = 0.8)
+
+h = 0.008 * broad + 0.0030 * mid + 0.0032 * body + 0.0009 * body2 + 0.0006 * fibre + 0.0007 * strand + 0.0006 * mottle + 0.00018 * grit
+
+// Fat: ragged streaks that fray out into the fibres, thin veins and tiny flecks.
+fa, fb = warp("fatw", 9, 0.020, 5, a, b)
+streak = noise("streak", 4, 17, octaves = 6, gain = 0.62, u = fa, v = fb)
+frayed = streak + 0.45 * strand + 0.30 * fibre + 0.22 * noise("fatbreak", 34, 60, octaves = 4, gain = 0.7, u = a2, v = b2)
+fat = cover(frayed, 0.085 * marbling ^ 1.3, 0.16) * (marbling > 0)
+vein = ridges("vein", 7, 18, octaves = 4, sharp = 7, u = fa, v = fb)
+vein = smooth(0.34, 0.85, vein + 0.3 * strand) * cover(noise("veinwhere", 4, 7, octaves = 4, u = a, v = b) + 0.35 * streak, 0.10 + 0.55 * marbling, 0.3) * marbling
+fleck = cover(noise("fleck", 40, 150, octaves = 5, gain = 0.8, u = a3, v = b3) + 0.6 * streak, 0.045 * marbling, 0.14) * (marbling > 0)
+fat = clamp(max(0.95 * fat, max(0.80 * vein, 0.65 * fleck)))
+lumps = cells("lump", 70, 90, jitter = 1, u = a3, v = b3)
+h += fat * (0.0010 + 0.0007 * smooth(0, 0.4, lumps.edge) + 0.0005 * noise("fatgrain", 40, octaves = 4))
+
+// Silver skin: torn pieces of pearly membrane with a clear edge and fine slanted threads.
+sa, sb = warp("silw", 16, 0.009, 4, a, b)
+patch = noise("silver", 6, 16, octaves = 6, gain = 0.56, u = sa, v = sb + 0.09 * sin(TAU * sa))
+silver = cover(patch + 0.34 * fibre + 0.22 * strand, 0.19 * sinew, 0.07) * (sinew > 0)
+rim = silver * (1 - cover(patch + 0.34 * fibre + 0.22 * strand, 0.10 * sinew, 0.20))
+threads = noise("thread", 9, 150, octaves = 4, gain = 0.66, u = sa, v = sb + 0.12 * sin(TAU * sa * 2))
+thin = clamp(0.62 + 0.75 * noise("silthin", 26, 22, octaves = 4, gain = 0.7, u = sa, v = sb) + 0.45 * threads + 0.20 * fibre)
+tendon = smooth(0.55, 0.95, ridges("tendon", 3, 22, octaves = 3, sharp = 5, u = sa, v = sb) + 0.20 * threads + 0.12 * mottle) * cover(noise("tenwhere", 4, 6, octaves = 3), 0.30 * sinew, 0.3) * (sinew > 0)
+film = clamp(silver * thin * (0.75 + 0.9 * clamp(threads + 0.3)))
+h += 0.0007 * silver + 0.0015 * tendon + 0.0004 * film * threads
+
+// Muscle colour: every bundle has its own depth of red.
+tone = 1 + 0.55 * clamp(nb, -0.45, 0.45) + 0.26 * clamp(nf, -0.5, 0.5) + 0.20 * fibre + 0.14 * strand + 0.20 * broad + 0.10 * mid + 0.20 * mottle + 0.14 * micro + 0.07 * grit
+warmth = 0.06 * noise("warm", 6, 9, octaves = 5) + 0.03 * mottle
+meat = tint(color, tone, warmth)
+purple = cover(noise("purple", 4, 7, octaves = 6, gain = 0.6, u = a, v = b), 0.3, 0.45)
+meat = mix(meat, hue(meat, -7) * 0.72, 0.55 * purple)
+pink = smooth(0.02, 0.55, fibre + 0.45 * strand + 0.5 * mottle)
+meat = mix(meat, mix(color, #d98478, 0.55), 0.20 * pink)
+tissue = mix(fat_color, #c5877f, 0.6)
+col = mix(meat, tissue, clamp(0.55 * seam * (0.45 + 0.55 * marbling + 0.3 * sinew) + 0.22 * seam2) * clamp(0.75 + 0.9 * mottle + 0.4 * grit))
+col = col * (1 - 0.16 * (1 - body) * (1 - seam))
+fatc = tint(fat_color, 0.94 + 0.14 * noise("fattone", 30, 50, octaves = 4) + 0.05 * grit + 0.06 * micro, 0.03 * mid)
+fatc = mix(fatc, mix(fat_color, color, 0.45), 0.45 * smooth(0.14, 0.0, lumps.edge) + 0.30 * clamp(fibre * 2 + mottle))
+col = mix(col, fatc, fat * (0.86 + 0.1 * grit))
+milky = tint(#b9a8a3, 0.96 + 0.16 * threads + 0.08 * grit + 0.10 * mottle, 0.02 * mid)
+col = mix(col, mix(col * 1.2, milky, 0.56), 0.66 * film)
+col = mix(col, milky, 0.30 * rim)
+col = mix(col, tint(#d3c6b8, 0.95 + 0.18 * threads + 0.1 * grit + 0.1 * mottle), 0.72 * tendon)
+
+gloss = noise("gloss", 9, 13, octaves = 5, gain = 0.65)
+rough = mix(0.62, 0.21, wet) + 0.10 * gloss + 0.07 * fibre + 0.05 * grit + 0.05 * mottle
+rough = rough + 0.08 * fat - 0.06 * film
+crust = 0 * u
+ash = 0 * u
+
+if cooked {
+  // Heat tightens the bundles, softens the grain and makes a grainy brown crust.
+  h = mix(h, blur(h, 0.0028), 0.72)
+  ka, kb = warp("crustw", 24, 0.008, 3)
+  nub = noise("nub", 56, 56, octaves = 5, gain = 0.62, u = ka, v = kb)
+  clump = noise("clump", 18, 22, octaves = 4, gain = 0.55, u = ka, v = kb)
+  part = smooth(0.0016, 0.0002, far) * cover(noise("partw", 6, 14, octaves = 4, u = a, v = b), 0.45, 0.3)
+  across_ = ridges("cross", 26, 7, octaves = 3, sharp = 7, u = ka, v = kb)
+  nick = smooth(0.55, 0.95, across_) * cover(noise("nickw", 9, 9, octaves = 4), 0.22, 0.3)
+  fry = cells("fry", 120, jitter = 1, u = ka, v = kb)
+  speck = smooth(0.45, 0.10, fry.near) * cover(noise("fryw", 16, octaves = 4) + 0.4 * nub, 0.3, 0.2)
+  h += 0.0014 * clump + 0.0011 * nub + 0.0006 * body - 0.0010 * part - 0.0009 * nick - 0.0006 * film + 0.00045 * speck
+  lifted = clamp((h - blur(h, 0.008)) / 0.0022, -1, 1)
+  sear = clamp(0.50 + 0.24 * noise("sear", 6, 6, octaves = 7, gain = 0.66) + 0.14 * clump + 0.24 * lifted + 0.10 * nub + 0.08 * micro)
+  flesh = ramp(sear, 0, #8f7260, 0.28, #7d573f, 0.52, #643a22, 0.76, #482412, 1, #28140b)
+  flesh = tint(flesh, 1 + 0.16 * clamp(nb, -0.5, 0.5) + 0.12 * fibre + 0.08 * strand + 0.10 * mottle + 0.14 * micro + 0.10 * grit, 0.03 * mid)
+  cfat = tint(mix(fat_color, #a8742a, 0.60), 1.0 - 0.45 * sear + 0.14 * mottle + 0.10 * grit)
+  col = mix(flesh, flesh * 1.35 + #0c0604, 0.35 * seam + 0.18 * seam2)
+  col = col * (1 - 0.14 * part - 0.14 * nick)
+  col = mix(col, col * 0.45, speck * (per(fry.id, "dk") < 0.6))
+  col = mix(col, col * 1.6 + #0e0904, 0.7 * speck * (per(fry.id, "dk") > 0.8))
+  col = mix(col, cfat, 0.78 * fat)
+  col = mix(col, tint(#97734c, 0.9 + 0.2 * threads) * (1 - 0.4 * sear), 0.34 * film)
+  col = mix(col, tint(#ab8555, 1 - 0.3 * sear), 0.6 * tendon)
+  // Beads of rendered fat.
+  bead = cells("bead", 80, jitter = 1, u = a2, v = b2)
+  drop_ = smooth(per(bead.id, "r", 0.16, 0.40), 0.05, bead.near) * (per(bead.id, "on") < 0.10) * wet
+  h += 0.0008 * drop_
+  col = col * (1 + 0.16 * drop_)
+  rough = mix(0.66, 0.22, wet) + 0.20 * gloss + 0.08 * sear + 0.10 * nub + 0.05 * grit - 0.08 * fat - 0.10 * speck
+  rough = mix(rough, 0.12, drop_)
+}
+if grilled {
+  // Bars leave dark stripes where the meat touched them: uneven, only on what stands out.
+  phase = bars * (u + v) + 0.11 * noise("barbend", 4, octaves = 3) + 0.03 * noise("barfray", 30, octaves = 4)
+  off = abs(frac(phase) - 0.5)
+  touch = clamp(0.85 + 0.9 * noise("touch", 6, 6, octaves = 5, gain = 0.65) + 30 * (h - blur(h, 0.02)))
+  edge_ = off + 0.035 * noise("markedge", 30, octaves = 6, gain = 0.8) + 0.02 * mottle
+  mark = smooth(0.175, 0.095, edge_) * touch
+  halo = smooth(0.36, 0.11, edge_) * clamp(touch + 0.2)
+  col = mix(col, col * #7a5238, 0.8 * halo)
+  scorch = noise("scorch", 90, octaves = 4, gain = 0.75)
+  col = mix(col, tint(#170d08, 0.85 + 0.45 * clamp(fibre + 0.2) + 0.55 * clamp(scorch, -0.4, 0.8) + 0.2 * grit), 0.93 * mark)
+  rough = mix(rough, 0.40 + 0.28 * gloss + 0.16 * scorch, mark)
+  h += 0.0005 * scorch * mark
+  h -= 0.0028 * blur(mark, 0.004)
+}
+if burnt {
+  crust = cover(noise("char", 9, 10, octaves = 7, gain = 0.64) + 34 * (h - blur(h, 0.015)), 0.87, 0.30)
+  col = col * 0.50
+  ba, bb = warp("burstw", 14, 0.012, 4)
+  crisp = cells("crisp", 22, 30, jitter = 1, u = ba, v = bb)
+  wc = slope(crisp.edge)
+  cfar = crisp.edge / max(hypot(wc.x, wc.y), 14)
+  split = smooth(0.0022, 0.0003, cfar) * crust * clamp(0.25 + 2.2 * noise("splitwhere", 11, octaves = 4))
+  blister = smooth(0.42, 0.10, cells("blister", 60, jitter = 1, u = ba, v = bb).near) * cover(noise("blw", 8, octaves = 4), 0.35, 0.2) * crust
+  h += 0.0015 * crust - 0.0045 * split + 0.0015 * blister
+  black = tint(#1b1310, 0.75 + 0.6 * clamp(fibre + 0.25) + 0.45 * grit + 0.5 * blister + 0.5 * clamp(noise("crumbs", 60, octaves = 4, gain = 0.7), -0.5, 1), 0.02 * mid)
+  h += 0.0007 * noise("crumbs", 60, octaves = 4, gain = 0.7) * crust
+  col = mix(col, black, 0.96 * crust)
+  col = mix(col, tint(#6a2a12, 0.8 + 0.5 * fibre), 0.80 * split * clamp(0.5 + 1.5 * noise("hot", 14, octaves = 3)))
+  ash = cover(noise("ash", 17, octaves = 6, gain = 0.62) + 40 * (h - blur(h, 0.01)), 0.07, 0.35) * crust * (1 - split)
+  // Charred crumbs and bubbles that catch the light.
+  bub = cells("bubbles", 70, jitter = 1, u = ba, v = bb)
+  dome = (1 - clamp(bub.near / 0.55) ^ 2) * smooth(0.0, 0.12, bub.edge) * cover(noise("bubw", 10, octaves = 4), 0.55, 0.3) * crust * (1 - split)
+  h = mix(h, blur(h, 0.002), 0.6 * crust) + 0.0034 * dome * per(bub.id, "tall", 0.3, 1)
+  col = col * (1 + 1.3 * dome * (per(bub.id, "c", -0.3, 0.7)))
+  top_ = clamp((h - blur(h, 0.0035)) / 0.0011)
+  col = mix(col, col * 2.0 + #100c0a, 0.55 * top_ * crust * (1 - split))
+  col = mix(col, tint(#6a625c, 0.9 + 0.3 * grit), 0.30 * ash * clamp(0.4 + grit * 1.2 + mottle))
+  rough = mix(rough, 0.48 + 0.30 * gloss + 0.12 * grit + 0.25 * ash - 0.24 * dome, crust)
+}
+if dried {
+  // Drying shrinks and twists it: leathery puckers, splits across the grain, torn pale fibres.
+  da, db = warp("dryw", 9, 0.014, 4, a2, b2)
+  wrink = noise("wrink", 11, 38, octaves = 5, gain = 0.6, u = da, v = db)
+  pucker = noise("pucker", 20, 17, octaves = 6, gain = 0.62, u = da, v = db)
+  h += 0.0042 * body + 0.0030 * wrink + 0.0042 * pucker + 0.0012 * fibre - 0.0018 * seam
+  tuft = noise("tuft", 15, 180, octaves = 4, gain = 0.7, u = da, v = db)
+  torn = cover(noise("torn", 6, 13, octaves = 6, gain = 0.66, u = da, v = db) + 0.3 * pucker, 0.20, 0.22) * smooth(-0.1, 0.55, tuft)
+  h += 0.0018 * torn
+  split = smooth(0.55, 0.95, ridges("dsplit", 24, 6, octaves = 3, sharp = 6, u = da, v = db)) * cover(noise("dsw", 7, 9, octaves = 4), 0.28, 0.3)
+  h -= 0.0036 * split
+  deepred = tint(color * 0.50, 0.95 + 0.30 * clamp(nb, -0.5, 0.5) + 0.35 * fibre + 0.22 * strand + 0.30 * broad + 0.45 * pucker + 0.14 * micro + 0.1 * grit, 0.04 * mid)
+  col = mix(deepred, deepred * 0.36, cover(noise("black", 8, 10, octaves = 6, gain = 0.62, u = da, v = db), 0.32, 0.3))
+  lift = clamp((h - blur(h, 0.006)) / 0.0025)
+  col = mix(col, col * 1.9 + #100a06, 0.42 * lift * clamp(0.6 + fibre))
+  col = mix(col, tint(#a2714c, 0.85 + 0.45 * tuft + 0.15 * grit), 0.62 * torn)
+  col = mix(col, tint(#9a7450, 0.9 + 0.3 * fibre + 0.1 * grit), 0.70 * fat)
+  col = mix(col, tint(#8d6248, 0.9 + 0.3 * threads), 0.40 * film + 0.45 * tendon)
+  col = col * (1 - 0.45 * split)
+  rough = mix(0.76, 0.38, wet) + 0.20 * gloss + 0.08 * grit - 0.06 * fat + 0.10 * torn + 0.06 * split
+}
+
+// Dark juice stands in the hollows of wet meat; dry meat is just darker there.
+deep = clamp((blur(h, 0.008) - h) / 0.0035)
+col = col * (1 - 0.26 * deep)
+pool = deep * wet * (dried ? 0.3 : 1)
+rough = mix(rough, 0.10, 0.6 * pool * (1 - crust))
+
+if seasoning {
+  // Cracked pepper, crumbled herbs and coarse salt, all with ragged edges.
+  wa, wb = warp("spicew", 110, 0.0042, 3)
+  jag = noise("jag", 200, octaves = 3, gain = 0.8)
+  pc = cells("pepper", 74, jitter = 1, u = wa, v = wb)
+  pr = per(pc.id, "r", 0.14, 0.40)
+  pep = smooth(pr, pr * 0.7, pc.near + 0.09 * jag) * smooth(0.0, 0.05, pc.edge) * (per(pc.id, "on") < 0.17 * seasoning)
+  hc = cells("herb", 56, 66, jitter = 1, u = wb + 0.37, v = wa + 0.19)
+  hr = per(hc.id, "r", 0.18, 0.46)
+  herb = smooth(hr, hr * 0.75, hc.near + 0.16 * jag) * smooth(0.0, 0.05, hc.edge) * (per(hc.id, "on") < 0.13 * seasoning)
+  sc = cells("salt", 140, jitter = 1, u = wa + 0.61, v = wb + 0.13)
+  sr = per(sc.id, "r", 0.20, 0.46)
+  grain = smooth(sr, sr * 0.6, sc.near + 0.10 * jag) * smooth(0.01, 0.07, sc.edge) * (per(sc.id, "on") < 0.16 * seasoning)
+  col = mix(col, tint(#211710, per(pc.id, "v", 0.6, 1.7) + 0.5 * jag), 0.95 * pep)
+  col = mix(col, tint(#3c3f20, per(hc.id, "v", 0.5, 1.5) + 0.55 * jag + 0.3 * grit, 0.05 * mid + per(hc.id, "w", -0.02, 0.08)), 0.90 * herb)
+  h += 0.0022 * pep * (0.6 + 0.6 * per(pc.id, "tall") + 0.4 * jag) + 0.0009 * herb * (0.7 + jag)
+  rough = mix(rough, 0.72, max(pep, herb))
+  // A crystal of salt is half clear: the meat shows through it.
+  salt_col = tint(#c3b8aa, 0.9 + 0.16 * jag + 0.1 * per(sc.id, "v"))
+  col = mix(col, mix(col, salt_col, per(sc.id, "w", 0.28, 0.66)), grain)
+  facet = per(sc.id, "tx", -1, 1) * sc.x + per(sc.id, "ty", -1, 1) * sc.y
+  h += grain * (0.0010 + 0.0013 * facet + 0.0004 * jag)
+  rough = mix(rough, 0.24 + 0.2 * jag, grain)
+}
+
+out color = col
+out rough = clamp(rough, 0.07, 1)
+out height = h

@@ -1,0 +1,110 @@
+about "Chocolate bar broken into squares, with nuts, swirls or melting."
+group "Food and toys"
+color color = #5f3620 "Chocolate."
+color swirl_color = #ead6ae "Second chocolate for swirls and drizzle."
+count pieces = 4 in 2..10 "Pieces across the tile."
+choice top = framed | ridges | plain | cushion "What the pieces look like on top."
+dial nuts = 0 "Chopped nuts."
+dial swirl = 0 "Swirls of the second chocolate."
+dial drizzle = 0 "Thin lines of the second chocolate poured over."
+dial melted = 0 "0 = hard bar, 1 = liquid."
+look "Dark chocolate": color=#33201a, top=ridges, pieces=5
+look "White chocolate": color=#ead9b2, top=cushion, pieces=3
+look "Hazelnut": color=#6b3f25, nuts=0.75, top=plain, pieces=3
+look "Marble swirl": color=#4d2c1c, swirl=0.85, top=plain, pieces=2
+look "Drizzled": color=#442719, drizzle=0.8, swirl_color=#f0e0c0, top=plain, pieces=5
+look "Melted": color=#54301d, melted=1
+look "Strawberry": color=#e09aa4, swirl_color=#fbeee6, top=cushion, pieces=5, drizzle=0.5
+
+k = pieces
+soft_ = noise("soft", 3, octaves = 5)
+fine = noise("fine", 50, octaves = 5, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+
+// The bar: a slab with bevelled pieces.
+t = tiles(k)
+e = t.d * k                                  // 0 at the groove, 0.5 in the middle
+slope_ = smooth(0.025, 0.17, e)
+b = 0.16 * slope_
+rim = smooth(0.19, 0.205, e) * smooth(0.245, 0.23, e)
+if top == "framed" {
+  b = b - 0.022 * rim
+  // A little star is stamped into every piece.
+  ang = atan2(t.y, t.x)
+  r = hypot(t.x, t.y) * k
+  star = smooth(0.012, -0.012, r - 0.105 * (1 + 0.38 * cos(5 * ang + PI / 2)))
+  b += 0.020 * star
+}
+if top == "ridges" { b += 0.030 * slope_ * (0.5 + 0.5 * cos(TAU * 7 * t.x * k)) * smooth(0.17, 0.21, e) - 0.020 * rim }
+if top == "cushion" { b = 0.30 * sqrt(clamp(1 - (1 - clamp(e * 2.4 - 0.05)) ^ 2)) }
+b += 0.010 * per(t.id, "z", -1, 1) * slope_ + 0.004 * soft_
+h = b / k
+shade = 0.80 + 0.20 * slope_
+
+// Liquid: broad folds that lie over each other like ribbons.
+if melted {
+  a, c = warp("flow", 2, 0.16, 3)
+  a, c = warp("flow2", 5, 0.05, 2, a, c)
+  bed = noise("ribbon", 2, 3, 2, u = a, v = c)
+  fold = abs((bed * 2.6) % 1 - 0.5) * 2
+  liquid = 0.050 * smooth(-0.2, 1.1, fold) + 0.020 * bed
+  h = mix(h, liquid, smooth(0, 0.75, melted))
+  shade = mix(shade, 0.86 + 0.22 * fold, melted)
+}
+col = tint(color, shade * (1 + 0.05 * soft_ + 0.03 * fine) * per(t.id, "v", 0.96, 1.04), 0.02 * soft_)
+rough = 0.34 + 0.05 * soft_ + 0.05 * fine
+// A faint bloom and the crumbs of breaking on the edges.
+edge = clamp(worn(h, 0.02 / k * 2))
+col = mix(col, tint(color, 1.35), 0.22 * edge)
+
+if swirl {
+  a, c = warp("sw", 2, 0.22, 3)
+  a, c = warp("sw2", 6, 0.05, 3, a, c)
+  bands = 0.5 + 0.5 * sin(TAU * (2.2 * noise("band", 2, octaves = 2, u = a, v = c) + 3 * v))
+  m = smooth(1 - 0.75 * swirl, 1.12 - 0.75 * swirl, bands + 0.10 * noise("swe", 9, octaves = 3))
+  thin = smooth(0.30, 0.0, abs(bands - 0.35)) * 0.35 * swirl
+  col = mix(col, swirl_color * (0.82 + 0.2 * shade), max(m, thin))
+}
+if nuts {
+  // Pieces of nut, half sunk into the chocolate, some covered by it.
+  a, c = warp("nw", k * 5, 0.05 / k, 2)
+  n = cells("nut", k * 5, jitter = 0.85, u = a, v = c)
+  is_ = per(n.id, "is") < 0.75 * nuts
+  size = per(n.id, "size", 0.26, 0.5)
+  turn = per(n.id, "turn", 0, TAU)
+  nx = n.x * cos(turn) + n.y * sin(turn)
+  ny = (n.y * cos(turn) - n.x * sin(turn)) * per(n.id, "long", 1, 1.6)
+  body = clamp(1 - hypot(nx, ny) / size)
+  cutf = min(body * 3.2, 0.62 + per(n.id, "cx", -1.2, 1.2) * nx + per(n.id, "cy", -1.2, 1.2) * ny)
+  up = 0.036 / k * per(n.id, "up", 0.7, 1.4)
+  bump = is_ * smooth(0, 0.5, body)
+  h = h + up * 1.6 * is_ * clamp(cutf)
+  bare = is_ * smooth(0.30, 0.42, cutf) * (per(n.id, "bare") < 0.8)
+  skin = smooth(-0.1, 0.45, noise("skin", k * 9, octaves = 4) + per(n.id, "sk", -0.6, 0.5))
+  nut = mix(tint(#dcb67e, per(n.id, "nv", 0.82, 1.12) + 0.10 * fine), #8f552c * (1 + 0.2 * fine), skin * 0.85)
+  col = mix(col, nut, bare)
+  rough = mix(rough, 0.62 + 0.08 * fine, bare)
+  col *= 1 - 0.25 * is_ * smooth(0, 0.12, body) * smooth(0.3, 0.12, body)
+}
+if drizzle {
+  // Two lines wind over the bar; dividing by the slope keeps them equally wide.
+  line_ = 0
+  for q in 0..3 {
+    y = v * 3 + q / 3 + 0.34 * sin(TAU * (3 * u + rand("ph", q))) + 0.30 * noise("dz" + q, 2, octaves = 2)
+    f = abs(y - floor(y) - 0.5)
+    w = slope(y)
+    far = f / max(hypot(w.x, w.y), 0.5)
+    on = q == 0 ? 1 : smooth(0.33 * q - 0.2, 0.33 * q, drizzle)
+    line_ = max(line_, sqrt(clamp(1 - (far / 0.0135) ^ 2)) * on * smooth(0, 0.15, drizzle))
+  }
+  over_ = smooth(0.05, 0.3, line_)
+  h = mix(h, blur(h, 0.008) + 0.007 * line_, over_)
+  col = mix(col, swirl_color * (0.88 + 0.14 * line_), over_)
+  rough = mix(rough, 0.24, over_)
+}
+crumb = smooth(0.20, 0.08, cells("crumb", 90).near) * (per(cells("crumb", 90).id, "c") < 0.05 * (1 - melted))
+h += 0.0012 * crumb + 0.0001 * grit * (1 - melted)
+col = mix(col, tint(color, 1.25), 0.6 * crumb)
+out color = col
+out rough = mix(rough, 0.09 + 0.03 * soft_, smooth(0.2, 1, melted))
+out height = h

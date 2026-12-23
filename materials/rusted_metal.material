@@ -1,0 +1,55 @@
+about "Painted steel that is chipping and rusting."
+group "Metal"
+color color = #3f6f78 "Paint colour."
+dial rust = 0.4 "Share of the surface that has rusted."
+dial chips = 0.3 "Paint flaked off around the rust, down to primer and steel."
+dial streaks = 0.5 "Rust washing down from the damage."
+dial scratches = 0.3 "Scratches through the paint."
+dial gloss = 0.4 "Shine of the remaining paint."
+look "Yellow barrel": color=#b8a13a, rust=0.3, chips=0.5
+look "Fresh red paint": color=#a02c24, rust=0.05, chips=0.2, gloss=0.85, streaks=0.3
+look "Shipwreck": rust=0.92, chips=0.1
+
+a, b = warp("w", 6, 0.03, 4)
+fine = noise("fine", 46, octaves = 5, gain = 0.65)
+grit = noise("grit", 150, octaves = 3, gain = 0.8)
+field = noise("rust", 4, octaves = 8, gain = 0.6, u = a, v = b) + 0.16 * fine
+
+scratch = strokes("scr", floor(130 * scratches), 0.22, 0.0011, 0.5, 1.2, 0.02)
+rusty = cover(field, rust, 0.035)
+// Some paint always survives.
+open_to = rust + (1 - rust) * 0.45 * chips * (0.35 + 0.65 * min(1, 2 * rust))
+bare = max(cover(field, open_to, 0.012), smooth(0.35, 0.6, scratch))
+primer = max(cover(field, open_to + (1 - open_to) * 0.07 * chips, 0.012), bare)
+
+fade = noise("fade", 4, octaves = 5)
+col = tint(color, 1 + 0.16 * fade + 0.05 * grit, 0.02 * fade)
+grime = smooth(-0.1, 0.9, noise("grime", 3, octaves = 7, gain = 0.65))
+col = mix(col, col * rgb(0.5, 0.45, 0.38), 0.45 * grime)
+rough = mix(0.72, 0.16, gloss) + 0.10 * fade + 0.22 * grime
+
+if streaks && rust + chips > 0 {
+  source = max(rusty, 0.4 * bare)
+  run = drip(source, 0.10) * (0.55 + 0.9 * noise("run", 52, 2, 4)) + 0.5 * blur(source, 0.006)
+  run = clamp(run * 1.9) * streaks
+  col = mix(col, ramp(run, 0, #8f5c38, 1, #5f3820), 0.85 * run)
+  rough += 0.35 * run
+}
+
+steel = rgb(0.40, 0.385, 0.37) * (0.85 + 0.35 * fine)
+col = mix(col, #a89a86 * (0.9 + 0.2 * grit), primer)
+col = mix(col, steel, bare)
+rough = mix(rough, 0.8, primer)
+rough = mix(rough, 0.42 + 0.12 * fine, bare)
+
+deep = cover(field, 0.45 * rust, 0.25)
+tone = 0.56 + 0.20 * fine + 0.34 * noise("tone", 7, octaves = 6, gain = 0.6) + 0.17 * grit - 0.20 * deep
+oxide = ramp(tone, 0, #2a1a15, 0.3, #4a2c1f, 0.55, #70432b, 0.8, #94603d, 1, #b98a5e)
+out color = mix(col, oxide, rusty)
+out rough = mix(rough, 0.92 + 0.06 * grit, rusty)
+out metal = 0.95 * bare * (1 - rusty)
+
+bubble = blur(rusty, 0.007) * (1 - primer)
+h = 0.0011 * (1 - primer) + 0.0004 * (1 - bare) + 0.0016 * bubble * (0.6 + 0.6 * fine)
+h += rusty * (0.0006 + 0.0013 * fine + 0.0005 * grit - 0.0016 * deep)
+out height = h + 0.0004 * fade - 0.0005 * scratch + 0.00003 * grit

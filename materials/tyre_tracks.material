@@ -1,0 +1,122 @@
+about "Tyre tracks to lay along a road or field. They run off the top and the bottom, so pieces join end to end."
+group "Stickers"
+on "dirt"
+choice tread = car | truck | bike | offroad | chain "What drove here."
+choice made = pressed | mud | skid | snow "Ruts in soil, muddy marks, burnt rubber or packed snow."
+dial width = 0.5 "How wide the tyres are."
+dial apart = 0.55 "How far apart the two tracks are."
+dial deep = 0.55 "How deep or heavy."
+dial wobble = 0.25 "How much the driver wandered."
+color color = #3d2e1d "Colour of the soil, mud or rubber."
+look "Car in mud": tread=car, made=mud
+look "Truck ruts": tread=truck, made=pressed, width=0.7, deep=0.85
+look "Off road": tread=offroad, made=pressed, color=#4a3a26
+look "Bicycle": tread=bike, made=mud, apart=0.25, wobble=0.7, width=0.45
+look "Braking marks": tread=car, made=skid, color=#121212, deep=0.8, wobble=0.15
+look "Snow tracks": tread=offroad, made=snow, color=#b9c6d4
+look "Tank links": tread=chain, made=pressed, width=0.85, apart=0.7, deep=0.75
+
+x = u - 0.5
+free = smooth(0.495, 0.455, abs(x))
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 110, octaves = 2, gain = 0.7)
+blot = noise("blot", 7, octaves = 5, gain = 0.6)
+
+// Both wheels wander the same way; the wave repeats with the tile.
+sway = wobble * (0.045 * sin(TAU * v + rand("ph", 0, 0, TAU)) + 0.018 * sin(TAU * 2 * v + rand("ph", 1, 0, TAU)))
+half = 0.035 + 0.065 * width
+if tread == "bike" {
+  half = 0.012 + 0.022 * width
+}
+gap = 0.06 + 0.23 * apart
+single = tread == "bike" && apart < 0.3
+
+rubber = 0 * u
+body = 0 * u
+bank = 0 * u
+for k in 0..2 {
+  if !(single && k == 1) {
+    mid = (single ? 0 : (k == 0 ? -gap : gap)) + sway * (tread == "bike" && k == 1 ? -0.7 : 1)
+    s = (x - mid) / half
+    edge = abs(x - mid) - half
+    on = smooth(0.004, -0.004, edge + 0.003 * blot)
+    w = k * 0.37
+    pat = 1
+    if tread == "car" {
+      ribs = smooth(0.06, 0.13, abs(abs(s) - 0.33)) * smooth(0.05, 0.11, abs(s))
+      slant = smooth(0.16, 0.34, abs(frac((v + w) * 34 + abs(s) * 0.9) - 0.5) * 2)
+      pat = ribs * mix(1, slant, smooth(0.34, 0.44, abs(s)))
+    }
+    if tread == "truck" {
+      ribs = smooth(0.07, 0.14, abs(abs(s) - 0.45)) * smooth(0.06, 0.13, abs(s))
+      blocks_ = smooth(0.20, 0.36, abs(frac((v + w) * 19 + (abs(s) > 0.45 ? 0.5 : 0) + s * 0.25) - 0.5) * 2)
+      pat = ribs * blocks_
+    }
+    if tread == "bike" {
+      zig = abs(frac((v + w) * 46) - 0.5) * 2
+      pat = smooth(0.10, 0.22, abs(s - (zig - 0.5) * 0.75)) * 0.8 + 0.2 * smooth(0.75, 0.55, abs(s))
+    }
+    if tread == "offroad" {
+      chev = frac((v + w) * 13 - abs(s) * 0.75)
+      lug = smooth(0.0, 0.06, chev) * smooth(0.60, 0.52, chev)
+      centre = smooth(0.08, 0.16, abs(s))
+      pat = lug * centre + (1 - centre) * smooth(0.55, 0.75, abs(frac((v + w) * 26) - 0.5) * 2)
+    }
+    if tread == "chain" {
+      link_ = frac((v + w) * 15)
+      plate = smooth(0.06, 0.13, link_) * smooth(0.86, 0.79, link_)
+      pin = smooth(0.14, 0.09, hypot((abs(s) - 0.62) * half * 15 / 1.0, link_ - 0.46))
+      pat = plate * (1 - 0.8 * pin) * (0.55 + 0.45 * smooth(0.10, 0.20, abs(abs(s) - 0.30)))
+    }
+    rubber = max(rubber, on * pat)
+    body = max(body, on)
+    bank = max(bank, smooth(half * 0.75, 0.0, edge) * (1 - on) * smooth(-0.004, 0.004, edge))
+  }
+}
+
+// Broken up where the ground was harder. The patches repeat with the tile.
+miss = smooth(0.0, 0.3, noise("miss", 5, octaves = 5, gain = 0.65) + 0.25 * fine - 0.15 + 0.9 * deep)
+h = 0 * u
+col = color * 1.0
+alpha = 0 * u
+rough = 0.92 + 0.07 * grit
+crumbs = cells("crumbs", 52, jitter = 1)
+lump = smooth(0.55, 0.08, crumbs.near) * per(crumbs.id, "big", 0.2, 1)
+if made == "pressed" {
+  depth = 0.008 + 0.026 * deep
+  h = -depth * body * (0.45 + 0.55 * rubber) + depth * 0.55 * bank * (0.7 + 0.5 * blot) + bank * 0.010 * lump + body * 0.0022 * fine
+  col = tint(color, 1 + 0.16 * fine + 0.12 * grit)
+  col = mix(col * 1.25, col * 0.62, rubber)
+  col = mix(col, color * 1.15, bank * 0.7)
+  alpha = max(body * (0.35 + 0.55 * rubber), bank * (0.30 + 0.55 * lump)) * (0.6 + 0.4 * miss)
+}
+if made == "mud" {
+  alpha = max(rubber * miss * clamp(0.80 + 0.40 * deep + 0.30 * blot + 0.2 * fine), body * miss * 0.28)
+  col = tint(color, 1 + 0.2 * fine + 0.14 * grit + 0.12 * blot)
+  h = alpha * (0.0012 + 0.006 * deep * clamp(0.5 + blot + fine * 0.5)) + alpha * 0.003 * lump
+  clods = bank * smooth(0.45, 0.15, crumbs.near) * (per(crumbs.id, "on") < 0.25 * deep)
+  alpha = max(alpha, clods)
+  h += clods * 0.006
+  rough = mix(0.45, 0.9, clamp(0.5 + blot - 0.3 * deep)) + 0.06 * grit
+}
+if made == "skid" {
+  lanes = noise("lanes", 64, 2, octaves = 3, gain = 0.6, u = u - sway)
+  load = smooth(-0.5, 0.45, noise("load", 3, 3, octaves = 4) + 1.1 * deep - 0.5)
+  alpha = body * clamp((0.85 + 0.75 * lanes) * (0.55 + 0.45 * rubber)) * load * (0.65 + 0.35 * deep) * (0.85 + 0.3 * grit)
+  col = tint(color, 1 + 0.12 * fine + 0.10 * grit)
+  h = alpha * 0.0006
+  rough = 0.62 + 0.15 * grit
+}
+if made == "snow" {
+  depth = 0.010 + 0.024 * deep
+  h = -depth * body * (0.55 + 0.45 * rubber) + depth * 0.45 * bank * (0.8 + 0.4 * blot) + bank * 0.008 * lump + body * 0.0012 * fine
+  col = mix(color * 1.20, color * 0.82, rubber)
+  col = tint(col, 1 + 0.07 * fine + 0.05 * grit)
+  alpha = max(body * (0.45 + 0.45 * rubber), bank * (0.25 + 0.6 * lump))
+  rough = 0.55 + 0.3 * grit
+}
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough)

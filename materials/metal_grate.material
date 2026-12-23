@@ -1,0 +1,79 @@
+about "Metal grating or mesh with real see-through holes."
+group "Metal"
+color color = #7d8185 "Metal colour."
+choice pattern = bars | expanded | round_holes | chain_link "Kind of grating."
+count across = 8 in 2..32 step 2 "Openings across the tile."
+dial thickness = 0.4 "How thick the metal is."
+dial rust = 0.2 "Rust."
+dial backing = 0 "0 = holes are see-through, 1 = dark behind them."
+look "Walkway": pattern=bars, across=6
+look "Speaker grille": pattern=round_holes, across=16, color=#3a3c3f, rust=0
+look "Chain-link fence": pattern=chain_link, across=6, thickness=0.15, rust=0.1
+look "Rusty mesh": pattern=expanded, rust=0.8
+
+k = across
+bar = mix(0.05, 0.22, thickness)
+if pattern == "bars" {
+  // Tall flat bars, with twisted rods across them.
+  fx = abs(u * k * 1 % 1 - 0.5)
+  fy = abs(v * k / 2 % 1 - 0.5) * 2
+  one = bar * 0.8 - fx
+  two = bar * 0.55 - fy
+  d = max(one, two) / k
+  twist = 0.5 + 0.5 * sin(TAU * (u * k * 4 + v * k))
+  h = one > two ? 0.10 : 0.085 + 0.012 * twist * smooth(0, bar * 0.4, two)
+  h = h * smooth(0, 0.05, max(one, two)) / k * 2
+}
+if pattern == "expanded" {
+  // Diamonds with strands that lean.
+  x = u * k
+  y = v * k / 2
+  p = abs((x + y) % 1 - 0.5)
+  q = abs((x - y) % 1 - 0.5)
+  one = bar * 0.75 - p
+  two = bar * 0.75 - q
+  d = max(one, two) / k
+  slope_ = one > two ? (x + y) % 1 - 0.5 : 0.5 - (x - y) % 1
+  h = (0.09 + 0.28 * slope_) * smooth(0, 0.06, max(one, two)) / k * 2
+}
+if pattern == "round_holes" {
+  t = hexes(k)
+  hole = mix(0.44, 0.24, thickness) / k
+  d = hypot(t.x, t.y) - hole
+  h = 0.05 / k * smooth(0, 0.05 / k, d)
+}
+if pattern == "chain_link" {
+  // Wires in zigzag that hook into each other.
+  x = u * k
+  y = v * k
+  p = (x + y) % 1 - 0.5
+  q = (x - y) % 1 - 0.5
+  one = bar * 0.5 - abs(p)
+  two = bar * 0.5 - abs(q)
+  over = (floor(x + y) + floor(x - y)) % 2 < 1 ? 1 : -1
+  zone = smooth(0.35, 0.05, max(abs(p), abs(q)))
+  ha = sqrt(clamp(1 - (p / (bar * 0.5)) ^ 2)) * (one > 0) * (1 + 0.8 * over * zone)
+  hb = sqrt(clamp(1 - (q / (bar * 0.5)) ^ 2)) * (two > 0) * (1 - 0.8 * over * zone)
+  d = max(one, two) / k
+  h = 0.5 * bar * max(ha, hb) / k
+}
+solid = smooth(-0.6 * pixel, 0.6 * pixel, d)
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+cloud = noise("cloud", 5, octaves = 5)
+col = tint(color, 0.95 + 0.10 * cloud + 0.06 * fine)
+rough = 0.36 + 0.10 * cloud + 0.06 * fine
+metal = 1
+if rust {
+  field = noise("rust", 6, octaves = 7, gain = 0.62) - 0.6 * smooth(0, 0.03 / k * 4, d)
+  rusty = cover(field, rust, 0.08)
+  tone = 0.55 + 0.3 * fine + 0.3 * cloud
+  col = mix(col, ramp(tone, 0, #2e1b14, 0.4, #5a3422, 0.7, #85512f, 1, #b07a4c), rusty)
+  rough = mix(rough, 0.92, rusty)
+  metal = 1 - rusty
+  h += 0.0004 * rusty * fine
+}
+out color = mix(#0b0b0c, col, solid)
+out rough = mix(1, rough, solid)
+out metal = metal * solid
+out height = h * solid
+out alpha = max(solid, backing > 0.5)

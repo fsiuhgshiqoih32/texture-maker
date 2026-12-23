@@ -1,0 +1,188 @@
+about "Half-timbered house wall: plaster or brick between wooden beams. The outer beams lie on the border of the tile, so tiles join."
+group "Walls"
+color color = #e2d6b8 "Colour of the plaster or the bricks."
+color beam_color = #4f3524 "Colour of the beams."
+choice pattern = double | cross | brace | plain | studs | diamond | curved "How the beams run inside a panel."
+choice filling = plaster | brick "What is between the beams."
+count panels = 1 in 1..4 "Panels side by side and on top of each other."
+dial beam_width = 0.5 "How thick the beams are."
+dial crooked = 0.2 "Bent beams and bulging plaster."
+dial age = 0.25 "Cracks, stains, grey wood and fallen plaster."
+dial pegs = 0.6 "Wooden pegs that hold the beams together."
+look "Village house": pattern=cross, color=#e9dfc4, beam_color=#4a2f1d
+look "Red town house": pattern=studs, color=#a8452f, beam_color=#e4dac6, crooked=0.05, age=0.1, beam_width=0.35
+look "White farmhouse": pattern=plain, panels=2, color=#e6e3da, beam_color=#2b2523, beam_width=0.55, crooked=0.1, age=0.1
+look "Yellow inn": pattern=diamond, color=#d9a441, beam_color=#6d3a22, beam_width=0.6, age=0.15
+look "Old crooked house": pattern=brace, color=#c9bb9c, beam_color=#7b736a, crooked=1, age=0.9, beam_width=0.65
+look "Blue baker's house": pattern=curved, color=#6f9dbb, beam_color=#5a3a26, age=0.1, crooked=0.1
+look "Brick filling": pattern=double, filling=brick, color=#a5553c, beam_color=#3a2a20, beam_width=0.5, age=0.3
+
+n = panels
+P = 1 / n
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 6)
+rag = noise("rag", 14, octaves = 4)
+
+// Place inside a panel, -0.5 to 0.5. The middle of the outer beams is the border.
+pu = u * n
+pv = v * n
+cell = floor(pv) % n * n + floor(pu) % n
+x = pu - floor(pu) - 0.5
+y = pv - floor(pv) - 0.5
+// Every beam is a little bent, but not where beams of the next tile must meet it.
+hold = sin(PI * (x + 0.5)) * sin(PI * (y + 0.5))
+bent = crooked * 0.045 * hold
+xb = x + bent * noise("bx", 2 * n, octaves = 2)
+yb = y + bent * noise("by", 2 * n, octaves = 2)
+B = 0.050 + 0.055 * beam_width            // half the width of the outer beams, in panels
+T = 0.72 * B                              // the same for the inner ones
+
+// Each beam: s across it, a along it, w half its width, z how far it stands out, k its number.
+// Rails run through, posts stand between them, braces lie behind both.
+row = floor(pv + 0.5) % n
+side = floor(pu + 0.5) % n
+rail_s = pv - floor(pv + 0.5) + 0.050 * crooked * noise("rb2", 2 * n, 1, 2) * sin(PI * (x + 0.5)) ^ 2
+post_s = pu - floor(pu + 0.5) + 0.060 * crooked * noise("pb2", 1, 2 * n, 2) * sin(PI * (y + 0.5)) ^ 2
+wob = 0.13 * crooked + 0.012
+rail_w = B * (1 + wob * noise("rw", 5 * n, 1, 3))
+post_w = B * (1 + wob * noise("pw", 1, 5 * n, 3))
+rail_d = rail_w - abs(rail_s)
+post_d = post_w - abs(post_s)
+
+in_s = 9
+in_a = 0
+in_k = 0
+in_w = T
+if pattern == "cross" {
+  s1 = (xb - yb) / sqrt(2)
+  s2 = (xb + yb) / sqrt(2)
+  first = abs(s1) < T
+  in_s = first ? s1 : s2
+  in_a = first ? s2 : s1
+  in_k = first ? 1 : 2
+}
+if pattern == "brace" {
+  flip = per(cell, "flip") < 0.5 && n > 1 ? -1 : 1
+  in_s = (xb * flip - yb) / sqrt(2)
+  in_a = (xb * flip + yb) / sqrt(2)
+  in_k = 1
+}
+if pattern == "double" {
+  in_s = (abs(xb) + (yb - 0.5) * 0.5) / 1.118
+  in_a = (abs(xb) * 0.5 - (yb - 0.5)) / 1.118
+  in_k = xb > 0 ? 1 : 2
+}
+if pattern == "studs" {
+  in_s = abs(xb) - 1 / 6
+  in_a = y
+  in_k = xb > 0 ? 1 : 2
+}
+if pattern == "diamond" {
+  in_s = (abs(xb) + abs(yb) - 0.5) / sqrt(2)
+  in_a = (abs(xb) - abs(yb)) / sqrt(2)
+  in_k = (xb > 0) + 2 * (yb > 0) + 1
+}
+if pattern == "curved" {
+  // Two bows that turn their backs to each other, with a post between them.
+  bow = hypot(abs(xb) - 0.60, yb) - 0.44
+  mid = abs(xb) < 0.62 * T
+  in_s = mid ? xb * 1.4 : bow
+  in_a = mid ? y : 0.44 * atan2(yb, 0.60 - abs(xb))
+  in_k = mid ? 3 : xb > 0 ? 1 : 2
+}
+in_w = T * (1 + wob * rag)
+in_d = in_w - abs(in_s)
+if pattern == "plain" { in_d = 0 * in_d - 1 }
+
+on_rail = rail_d > 0
+on_post = !on_rail && post_d > 0
+on_in = !on_rail && !on_post && in_d > 0
+d = on_rail ? rail_d : on_post ? post_d : in_d
+s = on_rail ? rail_s : on_post ? post_s : in_s
+a = on_rail ? pu : on_post ? pv : in_a
+k = on_rail ? 1000 + row : on_post ? 2000 + side * 16 + floor(pv) % n : cell * 8 + in_k
+wood = max(on_rail, on_post, on_in)
+// The narrow gap where one beam meets the next.
+gap = on_rail ? 1 : on_post ? smooth(0, 0.010, -rail_d) : smooth(0, 0.010, min(-rail_d, -post_d))
+if pattern == "cross" { gap = min(gap, on_in && in_k == 2 ? smooth(0, 0.010, abs((xb - yb) / sqrt(2)) - T) : 1) }
+if pattern == "double" || pattern == "diamond" { gap = min(gap, on_in ? smooth(0, 0.008, min(abs(xb), pattern == "diamond" ? abs(yb) : 1)) : 1) }
+
+// Hewn wood: fibres along the beam, long splits, flat cuts of the axe.
+gu = a * P
+gv = s * P + per(k, "gv")
+fibre = noise("fibre", 3, 110, 5, 0.6, gu, gv)
+rings = noise("rings", 1, 26, 4, 0.5, gu, gv + 0.004 * noise("rb", 4, octaves = 3))
+hew = noise("hew", 7, 9, 2, 0.5, gu, gv)
+sa = gu + 0.010 * fibre
+split = noise("split", 2, 34, 3, 0.5, sa, gv)
+split = smooth(0.030 + 0.030 * age, 0.004, abs(split)) * smooth(0.05, 0.5, noise("splits", 3, 14, 3, 0.5, gu, gv) + 0.45 * age) * wood
+out_ = on_rail ? 0.030 : on_post ? 0.028 : 0.022
+round_ = 1 - (1 - smooth(0, 0.022, d)) ^ 2
+beam_h = P * (0.006 + out_ * round_ * mix(0.5, 1, gap) + 0.0035 * hew) + 0.0007 * fibre - 0.004 * P * split
+beam_h -= P * 0.010 * (1 - gap)
+weather = age * smooth(-0.4, 0.5, noise("weather", 5, octaves = 5) + 0.5 * age)
+wc = tint(beam_color, 1 + per(k, "v", -0.14, 0.14) + 0.20 * fibre + 0.17 * rings + 0.05 * hew + 0.05 * grit, per(k, "t", -0.03, 0.04))
+wc = mix(wc, tint(#8f8a80, 0.9 + 0.35 * fibre + 0.2 * rings), 0.55 * weather)
+wc = wc * (1 - 0.62 * split) * mix(0.42, 1, gap) * mix(0.72, 1, smooth(0, 0.012, d))
+wr = 0.74 + 0.08 * fibre + 0.08 * weather
+
+// Filling.
+near = min(-rail_d, -post_d, pattern == "plain" ? 1 : -in_d)     // distance to the next beam
+fc = color * 1.0
+fr = 0.88 + 0.05 * grit
+fh = 0 * u
+bt = bricks(4 * n, 12 * n)
+bd = bt.d * n - 0.0065 - 0.0025 * noise("bn", 50, octaves = 3)
+brick_on = smooth(0, 0.004, bd)
+bv = tint(filling == "brick" ? color : #a05a40, 1 + per(bt.id, "bv", -0.28, 0.22) + 0.14 * fine + 0.08 * grit, per(bt.id, "bw", -0.05, 0.07))
+brick_c = mix(#b5aa96 * (0.9 + 0.2 * grit), bv, brick_on)
+brick_h = P * 0.010 * (1 - (1 - smooth(0, 0.012, bd)) ^ 2) + 0.0010 * fine
+crack = 0
+if filling == "brick" {
+  fc = brick_c
+  fh = brick_h
+} else {
+  // Plaster put on by hand: swells a little toward the middle, with strokes of the trowel.
+  strokes_ = noise("trowel", 9, 26, 4, 0.55, u + 0.03 * noise("ta", 4), v + 0.03 * noise("tb", 4))
+  swell = 1 - exp(-max(near, 0) / 0.07)
+  crack = cracks("crack", 3, 0.0028, max(0, age - 0.28) * 0.7)
+  fh = P * (0.006 * swell + (0.0045 + 0.010 * crooked) * cloud * swell) + 0.0016 * strokes_ + 0.0006 * fine - 0.0025 * crack
+  fc = tint(color, 1 + 0.05 * cloud + 0.05 * strokes_ + 0.035 * fine + 0.04 * grit, 0.015 * cloud)
+  fc = fc * (1 - 0.5 * crack)
+  if age > 0.4 {
+    // Fallen plaster shows the bricks below.
+    lost = noise("lost", 3, octaves = 7, gain = 0.55) + 0.25 * smooth(0.06, 0, near)
+    line = 1.15 - 0.95 * (age - 0.4)
+    bare = smooth(line - 0.01, line + 0.01, lost)
+    rim = smooth(line - 0.10, line, lost) * (1 - bare)
+    fc = mix(fc * (1 - 0.14 * rim), brick_c * 0.85, bare)
+    fh = mix(fh + 0.010 * P, brick_h - 0.004 * P, bare)
+  }
+}
+// Dust and rain: darker just below the rails and beside the beams.
+dirt = cover(noise("dirt", 5, octaves = 6, gain = 0.58) + 0.4 * noise("runs", 26, 2, 4) + 0.9 * smooth(0.10, 0, near), 0.10 + 0.45 * age, 0.6)
+fc = fc * (1 - (0.14 + 0.34 * age) * dirt)
+
+mask = wood * smooth(0, 0.0035, d)
+h = mix(min(fh, beam_h), beam_h, mask)
+h = mix(fh, h, wood)
+col = mix(fc, wc, mask)
+rough = mix(fr, wr, mask)
+
+if pegs {
+  // Two pegs in every post end and one where braces cross.
+  r1 = hypot(post_s, abs(rail_s) - B - 0.045)
+  r2 = pattern == "cross" ? hypot(xb, yb) : pattern == "double" ? hypot(abs(xb) - 0.040, yb - 0.5 + B + 0.085) : pattern == "diamond" ? min(hypot(abs(xb) - 0.5 + B + 0.045, yb), hypot(xb, abs(yb) - 0.5 + B + 0.045)) : pattern == "studs" ? hypot(abs(xb) - 1 / 6, abs(yb) - 0.5 + B + 0.045) : pattern == "curved" ? hypot(xb, abs(yb) - 0.5 + B + 0.045) : pattern == "brace" ? hypot(in_s, abs(in_a) - 0.707 + 1.5 * B + 0.09) : 9
+  r = min(r1, r2) + 0.0015 * rag
+  size = 0.011 + 0.007 * pegs
+  peg = smooth(size, size - 0.003, r) * wood
+  hole = smooth(size + 0.006, size + 0.001, r) * (1 - peg) * wood
+  col = mix(col * (1 - 0.6 * hole), tint(mix(beam_color, #b08a5a, 0.35), 1.05 + 0.2 * noise("pg", 90, octaves = 2)), peg)
+  h += P * (0.013 * pegs * peg * (1 - 0.35 * (r / size) ^ 2) - 0.003 * hole)
+}
+rub = worn(h, 0.006)
+col = mix(col, col * 1.28 + 0.012, 0.35 * clamp(rub) * mask)
+out color = col
+out rough = rough
+out height = h

@@ -1,0 +1,148 @@
+about "Living coral reef from above: brain, star and staghorn coral with sponges on algae-covered rock."
+group "Nature"
+color brain_color = #a08a4a "Brain coral."
+color star_color = #a8683a "Star coral."
+color horn_color = #7f79a6 "Branching coral."
+color sponge_color = #93583f "Sponges."
+color rock_color = #7a6a5f "Dead rock between the colonies."
+count colonies = 4 in 3..8 "Colonies across."
+dial algae = 0.5 "Pink crust and green turf on the rock."
+dial variety = 0.5 "How much the colours differ from colony to colony."
+dial bleached = 0 "Dying coral that has lost its colour."
+look "Pacific garden": brain_color=#7f9a55, star_color=#b5784a, horn_color=#5f7fb0, sponge_color=#c79a35, variety=0.9
+look "Caribbean": brain_color=#a3873f, star_color=#8f7a3a, horn_color=#a87b45, sponge_color=#8a4a7a, variety=0.4
+look "Bleached": bleached=0.85, algae=0.7
+
+k = colonies
+swell = noise("swell", 3, octaves = 5)
+fine = noise("fine", 70, octaves = 5, gain = 0.6)
+grit = noise("grit", 180, octaves = 3, gain = 0.8)
+a, b = warp("w1", k, 0.18 / k, 4)
+
+// Where each kind of coral grows.
+c = cells("colony", k, jitter = 1, u = a, v = b)
+sort = per(c.id, "kind")
+round_ = per(c.id, "reach", 0.42, 0.62) - c.near
+d = min(c.edge - 0.03, round_) - 0.045 * noise("ragged", k * 4, octaves = 4)
+live = smooth(0, 0.018, d)
+dome = sqrt(clamp(1 - (1 - clamp(d / 0.40)) ^ 2)) * live
+brain = (sort < 0.32) * live
+star = (sort >= 0.32 && sort < 0.60) * live
+horn = (sort >= 0.60 && sort < 0.82) * live
+sponge = (sort >= 0.82) * live
+tall = per(c.id, "tall", 0.6, 1)
+
+// Bare rock.
+pit = ridges("pit", 14, octaves = 4, sharp = 3)
+lumps = cells("lumps", 26, jitter = 1, u = a, v = b)
+lump = sqrt(clamp(1 - (lumps.near / per(lumps.id, "ls", 0.32, 0.72)) ^ 2))
+rock = 0.012 * swell + (1 - live) * (0.017 * lump * per(lumps.id, "lh", 0.5, 1) + lump * (0.004 * fine - 0.004 * pit) + 0.0008 * grit)
+
+// Brain coral: winding ridges.
+m = maze("meander", 44)
+ridge = smooth(-0.85, 0.45, m)
+groove = smooth(0.52, 0.85, m)
+// Fine ribs run across the ridges, square to their direction.
+way = slope(m)
+steep = hypot(way.x, way.y) + 0.0001
+g = cells("ribs", 48, jitter = 0.6)
+ribs = 0.5 + 0.5 * sin(TAU * 2.2 * (g.y * way.x - g.x * way.y) / steep)
+flank = smooth(-0.75, -0.25, m) * (1 - groove)
+brain_h = 0.0075 * ridge - 0.0022 * groove + 0.0020 * ribs * flank
+
+// Star coral: a cup for every polyp, with a rim and thin walls like a star.
+p = cells("polyp", 50, jitter = 0.55)
+size = per(p.id, "size", 0.27, 0.38)
+ring = exp(-((p.near - size) / 0.09) ^ 2)
+cup = smooth(size, size * 0.5, p.near)
+spokes = 0.5 + 0.5 * cos(12 * atan2(p.y, p.x) + per(p.id, "turn", 0, TAU))
+star_h = 0.0066 * ring * (0.75 + 0.25 * spokes) - 0.0035 * cup * (1 - 0.35 * spokes) + 0.0003 * grit
+
+// Sponges: clustered tubes with a dark mouth.
+q = cells("tube", 17, jitter = 0.8)
+pore = cells("pore", 110)
+pores = smooth(0.42, 0.15, pore.near)
+mouth = per(q.id, "mouth", 0.13, 0.24)
+tube = sqrt(clamp(1 - (q.near / 0.62) ^ 2)) * (0.45 + 0.55 * smooth(0, 0.22, q.edge))
+hole = smooth(mouth * 1.1, mouth * 0.7, q.near)
+sponge_h = tube * per(q.id, "th", 0.010, 0.024) - 0.022 * hole + 0.0010 * fine - 0.0016 * pores
+
+h = rock + 0.24 / k * dome * tall * (1 - 0.6 * horn) + brain * brain_h + star * star_h + sponge * sponge_h
+
+// Colours.
+fn shade(col, tag) = hue(tint(col, per(c.id, tag, 1 - 0.3 * variety, 1 + 0.35 * variety)), per(c.id, tag + "h", -40, 40) * variety)
+blotch = (0.62 + 0.42 * dome) * (1 + 0.12 * swell + 0.05 * fine + 0.03 * grit)
+c_brain = shade(brain_color, "b") * blotch
+c_brain = mix(hue(c_brain, 25) * 0.45, c_brain * 1.15, ridge)
+c_brain = mix(c_brain, c_brain * 0.72, groove) * (1 + 0.75 * (ribs - 0.5) * flank)
+c_star = shade(star_color, "s") * blotch
+c_star = mix(c_star * 0.62, c_star * 1.3, ring * (0.75 + 0.35 * spokes))
+c_star = mix(c_star, mix(#4f6a38, c_star, 0.35) * (0.45 + 0.6 * spokes), cup)
+c_horn = shade(horn_color, "n")
+c_sponge = shade(sponge_color, "g") * blotch * (0.6 + 0.6 * tube)
+c_sponge = mix(c_sponge * (1 - 0.35 * pores), c_sponge * 0.12, hole)
+
+crust = cover(noise("crust", 6, octaves = 6, gain = 0.6) + 0.3 * pit, 0.75 * algae, 0.2)
+turf = cover(noise("turf", 7, octaves = 6, gain = 0.6) - 0.3 * pit, 0.55 * algae, 0.25)
+c_rock = tint(rock_color, (1 + 0.3 * fine + 0.15 * grit) * (1 - 0.35 * pit), 0.05 * swell)
+c_rock = mix(c_rock, mix(#a2607a, #c795a2, 0.5 + 0.5 * fine) * (1 - 0.3 * pit), 0.85 * crust)
+c_rock = mix(c_rock, #4f5a30 * (1 + 0.4 * fine), 0.7 * turf)
+
+c_rock *= per(lumps.id, "lv", 0.75, 1.35) * (0.35 + 0.75 * lump)
+// Pale coral sand has settled between the stones.
+sand = smooth(0.45, 0.05, lump) * smooth(-0.5, 0.2, noise("sandy", 5, octaves = 4) + 0.25)
+c_rock = mix(c_rock, #b5a78c * (0.85 + 0.35 * grit + 0.1 * fine) * (0.65 + 0.35 * smooth(0, 0.15, -d)), 0.9 * sand)
+col = c_rock
+col = mix(col, c_brain, brain)
+col = mix(col, c_star, star)
+col = mix(col, c_sponge, sponge)
+col = mix(col, c_horn * (0.22 + 0.25 * smooth(0.4, 0.1, cells("nub", 60).near)), horn)
+
+// Staghorn: branches that grow outward from the middle of the colony.
+scatter things (54, each = 3) {
+  keep = at(horn) > 0.5
+  shape = "stick"
+  out_ = clamp(at(c.near) * 1.6)
+  angle = atan2(at(c.y), at(c.x)) + gauss(0.45)
+  length = rnd(0.028, 0.060) * mix(0.8, 1.15, out_)
+  width = rnd(0.0036, 0.0056)
+  rise = mix(1.35, 0.35, out_) + gauss(0.15)
+  droop = rnd(-0.5, 0.1)
+  bend = gauss(0.25)
+  z = at(h)
+  crease = 1
+  color = at(c_horn) * rnd(0.75, 1.15)
+  tip = 0.22
+  tip_color = mix(at(c_horn), #ece6f0, 0.75)
+  rough = 0.55
+}
+// Tufts of green weed on the rock.
+if algae {
+  scatter things (70, each = 3) {
+    keep = rnd() < at(turf) * (1 - at(live)) * algae
+    shape = "strand"
+    angle = rnd(0, TAU)
+    length = rnd(0.008, 0.018)
+    width = 0.0009
+    rise = rnd(0.4, 1.2)
+    droop = rnd(0.3, 1.2)
+    bend = gauss(0.6)
+    z = at(h)
+    color = tint(#5d6b32, rnd(0.6, 1.4), gauss(0.08))
+    rough = 0.7
+  }
+}
+s = draw(things)
+knobs = cells("knobs", 130)
+bump = smooth(0.5, 0.1, knobs.near)
+col = mix(col, s.color * (0.85 + 0.3 * bump), s.cover)
+top = mix(h, max(h, s.height + 0.0010 * bump * horn), s.cover)
+
+pale = bleached * live * smooth(-0.6, 0.6, noise("pale", 5, octaves = 4) + 2 * bleached - 1)
+col = mix(col, #e4ddcc * (0.55 + 0.6 * clamp(grey(col) * 3)), 0.92 * pale)
+
+deep = smooth(-0.010, 0.006, top - blur(top, 0.012))
+out color = col * (0.55 + 0.5 * deep)
+out height = top
+out rough = mix(0.86 + 0.06 * fine, 0.50 + 0.10 * fine, live) + 0.15 * (1 - deep)
+out normal = mix(normals(top), s.normal, 0.7 * s.cover)

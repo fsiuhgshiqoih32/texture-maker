@@ -1,0 +1,56 @@
+about "Painted plaster wall: smooth, trowelled or crumbling down to the brick."
+group "Walls"
+color color = #d9c8a8 "Paint colour."
+dial texture = 0.45 "0 = smooth, 1 = coarse stucco."
+dial stains = 0.3 "Water marks and dirt."
+dial cracks = 0.25 "Hairline cracks."
+dial crumbling = 0 "Plaster fallen off, with bricks showing."
+count bricks = 14 in 6..28 step 2 "Rows of brick under the plaster."
+look "White stucco": color=#e6e2d8, texture=1, stains=0.1, cracks=0.05
+look "Old Italian house": color=#cf8f5a, crumbling=0.35, stains=0.6, cracks=0.6
+look "Abandoned room": color=#9fb0a4, crumbling=0.5, stains=0.9, cracks=0.8, texture=0.2
+look "Clean room": color=#e3e1dc, texture=0.12, stains=0, cracks=0
+
+cloud = noise("cloud", 3, octaves = 6)
+sa, sb = warp("sw", 4, 0.10, 3)
+sweep = noise("sweep", 5, 15, 5, 0.55, sa, sb)
+blob = smooth(-0.05, 0.4, noise("blob", 34, octaves = 4, gain = 0.5))
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+h = 0.0045 + 0.0008 * cloud + texture * (0.0018 * sweep + 0.0021 * blob) + 0.00022 * (0.3 + texture) * grit
+
+fade = noise("fade", 4, octaves = 7, gain = 0.58)
+col = tint(color, 0.98 + 0.05 * fade + 0.04 * grit + 0.06 * texture * worn(h, 0.006), 0.02 * fade)
+rough = 0.86 + 0.05 * fade + 0.04 * grit
+crack = max(cracks("crack", 3, 0.0016, cracks), cracks("fine", 8, 0.0009, 0.7 * cracks))
+col = mix(col, color * 0.25, 0.75 * crack)
+h -= 0.0022 * crack
+if stains {
+  a, b = warp("stw", 4, 0.06, 5)
+  field = noise("stain", 3, 2, 5, 0.5, a, b)
+  spot = cover(field, 0.45 * stains, 0.05)
+  rim = spot * (1 - cover(field, 0.38 * stains, 0.12))
+  runs = smooth(0.15, 0.9, noise("runs", 38, 2, 4) + 0.4 * cloud)
+  col = mix(col, col * rgb(0.66, 0.57, 0.42), clamp(0.35 * spot + 0.6 * rim))
+  col = mix(col, col * rgb(0.60, 0.57, 0.50), 0.55 * stains * runs)
+}
+if crumbling {
+  field = noise("gone", 3, octaves = 8, gain = 0.52) + 0.4 * crack
+  gone = cover(field, 0.8 * crumbling, 0.004)
+  under = cover(field, min(1, 0.8 * crumbling + 0.07), 0.02) * (1 - gone)
+  a, b = warp("bw", 60, 0.0012, 3)
+  k = bricks(max(1, round(bricks / 3)), bricks, u = a, v = b)
+  bump = noise("bump", 30, octaves = 5, gain = 0.6)
+  d = k.d - 0.055 / bricks - 0.02 / bricks * bump
+  face = smooth(0, 0.04 / bricks, d)
+  clay = tint(#94523c, per(k.id, "v", 0.62, 1.15) * (1 + 0.25 * bump + 0.12 * grit), per(k.id, "w", -0.08, 0.1))
+  wall = mix(#a59b8c * (0.85 + 0.3 * grit), clay, face)
+  wall = mix(wall, #c9beab, 0.5 * smooth(0.2, 0.7, noise("rest", 9, octaves = 6, gain = 0.6)))
+  shadow = smooth(0, 0.6, blur(1 - gone, 0.008))
+  col = mix(col, #b5a992 * (0.95 + 0.15 * grit), 0.85 * under)
+  col = mix(col, wall * (1 - 0.45 * shadow), gone)
+  h = mix(h - 0.0012 * under, face * 0.0024 + 0.0004 * bump - 0.004, gone)
+  rough = mix(rough, 0.92, gone)
+}
+out color = col
+out rough = rough
+out height = h

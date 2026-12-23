@@ -1,0 +1,29 @@
+about "Your own picture turned into a seamless material. Best with a flat surface shot straight on."
+group "Yours"
+picture image "Full path of the picture."
+dial zoom = 0 "Use a smaller part from the middle of the picture."
+dial even_light = 0.7 "Remove shadows and bright corners from the photo."
+dial depth = 0.5 "How deep the bumps are."
+dial detail = 0.5 "0 = large shapes, 1 = fine grain."
+choice high_parts = bright | dark "Which parts stick out. Bright suits stone and brick with dark joints."
+dial roughness = 0.75 "0 = mirror, 1 = matte."
+dial rough_contrast = 0.4 "How much shine varies across the surface."
+dial metal = 0 "0 for almost everything, 1 for bare metal."
+
+col = photo(image, zoom, even_light)
+light = clamp(grey(col))
+tone = light <= 0.0031308 ? light * 12.92 : 1.055 * light ^ (1 / 2.4) - 0.055
+if high_parts == "dark" { tone = 1 - tone }
+
+// Shape from brightness, at four sizes.
+s1 = blur(tone, 0.0022)
+s2 = blur(tone, 0.009)
+s3 = blur(tone, 0.035)
+s4 = blur(tone, 0.12)
+grain = tone - s1
+shape = (0.10 + 0.7 * detail) * grain + (0.45 + 0.9 * detail) * (s1 - s2) + 1.1 * (s2 - s3) + (1.5 - 0.8 * detail) * (s3 - s4)
+shape = tanh(shape / (2.2 * deviation(shape) + 0.000001))
+out color = col
+out height = 0.030 * depth ^ 1.3 * shape
+out rough = roughness + rough_contrast * 0.35 * (-shape * 0.7 - grain / (3 * deviation(grain) + 0.000001) * 0.3)
+out metal = metal

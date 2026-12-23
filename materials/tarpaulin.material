@@ -1,0 +1,192 @@
+about "Woven plastic tarpaulin: flat tapes under a glossy skin, fold creases, scuffs, mud, tears and metal eyelets."
+group "Cloth and paper"
+color color = #24589c "Tarp colour."
+color tapes = #b9c3cc "Bare woven tapes where the skin is torn off."
+color mud = #6d6455 "Mud and dust."
+dial creases = 0.6 "Fold lines and crumpled facets."
+dial wear = 0.35 "Scuffed and faded skin."
+dial dirt = 0.35 "Mud splashes and grime."
+dial tears = 0 "Torn places with loose tapes."
+dial wet = 0 "Wet after rain."
+choice hem = none | eyelets "A welded hem with metal eyelets across the tile."
+look "Olive army": color=#4c5438, creases=0.55, dirt=0.55, wear=0.4
+look "Silver": color=#989da1, creases=0.85, wear=0.25, dirt=0.25
+look "Torn and weathered": color=#2b5a94, tears=0.85, wear=0.75, dirt=0.55
+look "Green with eyelets": color=#2e5c45, hem=eyelets, wear=0.3, dirt=0.35
+look "Brown and muddy": color=#5e4630, dirt=0.95, wear=0.45, wet=0.25
+look "New orange": color=#b9581c, wear=0.05, dirt=0.05, creases=0.95
+
+// Woven flat tapes, about 3.6 mm wide on a tile of 0.8 m.
+n = 224
+a, b = warp("bend", 3, 0.005, 3)
+a, b = warp("wobble", 60, 0.0009, 2, a, b)
+x = a * n
+y = b * n
+i = floor(x) % n
+j = floor(y) % n
+fx = frac(x)
+fy = frac(y)
+up = (i + j) % 2
+px = 2 * fx - 1
+py = 2 * fy - 1
+weave = up ? (1 - 0.8 * px ^ 4) * (1 - 0.35 * py * py) : (1 - 0.8 * py ^ 4) * (1 - 0.35 * px * px)
+weave = weave * (0.75 + 0.5 * clamp(0.5 + noise("thick", 34, octaves = 3)))
+streak = noise("streakx", 5, n, octaves = 2) * (1 - up) + noise("streaky", n, 5, octaves = 2) * up
+tone = up ? per(i, "ti", -1, 1) : per(j, "tj", -1, 1)
+
+// Crumpled facets and the straight lines where it lay folded.
+wa, wb = warp("crumple", 3, 0.045, 3)
+c1 = cells("facet", 4, jitter = 1, u = wa, v = wb)
+c2 = cells("facet2", 9, jitter = 1, u = wa, v = wb)
+c3 = cells("facet3", 23, jitter = 1, u = wa, v = wb)
+crump = c1.edge * per(c1.id, "s", -1, 1) / 4 + 0.75 * c2.edge * per(c2.id, "s", -1, 1) / 9 + 0.4 * c3.edge * per(c3.id, "s", -1, 1) / 23
+sag = noise("sag", 2, octaves = 3)
+soft = noise("soft", 7, octaves = 4)
+some = clamp(0.45 + 1.4 * noise("somewhere", 4, octaves = 4))
+h = 0.012 * sag + 0.0022 * soft + creases * (0.27 * crump)
+line = creases * some * max(smooth(0.035, 0.0, c1.edge) * abs(per(c1.id, "s", -1, 1)), 0.6 * smooth(0.04, 0.0, c2.edge) * abs(per(c2.id, "s", -1, 1)))
+for k in 0..5 {
+  upright = k < 3
+  pos = upright ? (k + 0.25 + 0.5 * rand("fold", k)) / 3 : (k - 3 + 0.25 + 0.5 * rand("fold", k)) / 2
+  d = wrap((upright ? u : v) - pos - 0.010 * noise("foldbend" + k, 2, octaves = 3))
+  fade = clamp(0.65 + 1.3 * noise("foldfade" + k, 3, octaves = 3))
+  side = k % 2 == 0 ? 1 : -1
+  h += creases * side * fade * (0.0070 * exp(-abs(d) / 0.014) + 0.0013 * exp(-abs(d) / 0.0028))
+  line = max(line, creases * fade * exp(-abs(d) / 0.0016))
+}
+
+broad = noise("broad", 3, octaves = 5)
+fine = noise("fine", 90, octaves = 3, gain = 0.75)
+grit = noise("grit", 240, octaves = 2, gain = 0.85)
+skin = 0.00034 * weave + 0.00006 * grit + 0.00016 * streak
+h += skin
+
+col = tint(color, 0.99 + 0.045 * tone + 0.06 * streak + 0.07 * broad + 0.03 * fine, 0.01 * soft)
+col = col * (0.945 + 0.078 * weave)
+rough = 0.33 + 0.07 * fine + 0.06 * soft + 0.05 * streak - 0.04 * weave
+
+// Scuffs: the sun bleaches and the skin turns chalky on every raised thread and fold.
+scuffed = 0 * u
+if wear {
+  patches = cover(noise("scuff", 4, octaves = 7, gain = 0.68) + 0.5 * line, 0.55 * wear, 0.5)
+  scuffed = clamp(patches * smooth(0.15, 1.1, weave + 0.45 * grit + 0.3 * streak) + 0.8 * line * wear)
+  pale = saturate(col, 0.55) * 1.35 + rgb(0.035, 0.038, 0.042)
+  col = mix(col, pale, 0.75 * scuffed)
+  nick = max(strokes("nick", floor(420 * wear), 0.022, 0.0009, 0, PI, 0.004), 0.7 * strokes("nick2", floor(60 * wear), 0.14, 0.0011, 0.3, 1.2, 0.02))
+  nick = nick * smooth(-0.1, 0.5, grit + weave - 0.3)
+  col = mix(col, pale * 1.2, 0.7 * nick)
+  h -= 0.00025 * nick
+  rough += 0.30 * scuffed + 0.2 * nick
+}
+col = mix(col, saturate(col, 0.6) * 1.3 + 0.03, 0.35 * line)
+rough += 0.12 * line
+
+if dirt {
+  low = clamp((blur(h, 0.012) - h) / 0.0018)
+  film = cover(noise("film", 3, octaves = 8, gain = 0.66) + 0.55 * low + 0.2 * line, 0.75 * dirt, 0.55)
+  col = mix(col, tint(mud, 0.9 + 0.2 * fine + 0.2 * grit), 0.55 * film * (0.55 + 0.45 * (1 - weave)))
+  rough = mix(rough, 0.82, 0.7 * film)
+  wt, wu = warp("splatw", 30, 0.006, 3)
+  splat = 0.8 * cover(noise("splat", 22, octaves = 7, gain = 0.72, u = wt, v = wu) + 0.35 * noise("splatwhere", 5, octaves = 4), 0.07 * dirt, 0.22)
+  // Thrown drops: ragged and drawn out, never round, lying flat on the skin.
+  sa, sb = warp("smear", 55, 0.011, 4)
+  dots = cells("dots", 46, 70, jitter = 1, u = sa, v = sb)
+  ragged = 1 + 1.3 * noise("specky", 150, octaves = 3, gain = 0.8)
+  speck = 0.8 * smooth(1.15, 0.75, dots.near * ragged / per(dots.id, "r", 0.05, 0.30)) * (per(dots.id, "on") < 0.30 * dirt)
+  cake = max(splat, speck * clamp(0.6 + 1.2 * noise("thinspot", 60, octaves = 3)))
+  col = mix(col, tint(mud, 0.78 + 0.3 * fine + 0.3 * grit), cake * (0.72 + 0.2 * grit))
+  h += cake * (0.00022 + 0.00025 * fine + 0.0002 * grit)
+  rough = mix(rough, 0.90, cake)
+}
+
+// Tears follow the weave; some tapes still hang across.
+alpha = 1 + 0 * u
+if tears {
+  gap = 0 * u - 1
+  for k in 0..8 {
+    if k < 2 + floor(6 * tears) {
+      flat_ = rand("way", k) < 0.55
+      ang = (flat_ ? 0 : PI / 2) + rand("lean", k, -0.4, 0.4)
+      len = (k == 0 ? 0.078 : k == 1 ? 0.052 : rand("long", k, 0.012, 0.042)) * (0.6 + 0.6 * tears)
+      dx = wrap(a - rand("tx", k))
+      dy = wrap(b - rand("ty", k))
+      lx = dx * cos(ang) + dy * sin(ang)
+      ly = dy * cos(ang) - dx * sin(ang)
+      // A kink where the rip changed direction, and one end wider than the other.
+      ly += rand("kink", k, -0.55, 0.55) * max(lx - len * rand("from", k, -0.4, 0.4), 0)
+      env = clamp(1 - (lx / len) ^ 2) * (1 + rand("skew", k, -0.7, 0.7) * clamp(lx / len, -1, 1))
+      gape = clamp(0.8 + 1.1 * noise("gape" + k, 14, octaves = 3))
+      open = len * rand("open", k, 0.10, 0.38) * env * gape - abs(ly + 0.014 * noise("jag" + k, 18, octaves = 5)) - 0.005 * (1 - env) - 3 * max(abs(lx) - len, 0)
+      gap = max(gap, open)
+    }
+  }
+  jag = 0.0035 * (per(i, "bi", -1, 1) + per(j, "bj", -1, 1))
+  gap += jag
+  hole = smooth(-0.0004, 0.0004, gap)
+  bare = smooth(-0.009, -0.002, gap + 0.008 * fine + 0.006 * noise("peel", 26, octaves = 4) - 0.002)
+  tapeh = up ? clamp(1 - px * px) : clamp(1 - py * py)
+  seen = tint(tapes, 0.78 + 0.22 * tapeh + 0.10 * tone + 0.10 * grit)
+  seen = mix(seen, color, 0.25)
+  seen = mix(seen * 0.35, seen, smooth(0.05, 0.45, tapeh))
+  col = mix(col, seen, bare)
+  h += bare * (0.0004 * tapeh - 0.0004) + 0.004 * smooth(-0.022, -0.001, gap) * (0.6 + 0.8 * noise("curl", 9, octaves = 3))
+  rough = mix(rough, 0.55 + 0.1 * grit, bare)
+  strings = max((per(i, "br") < 0.13) * smooth(0.40, 0.24, abs(fx - 0.5 + 0.22 * noise("sx", 40, octaves = 2))),
+                (per(j, "br2") < 0.10) * smooth(0.40, 0.24, abs(fy - 0.5 + 0.22 * noise("sy", 40, octaves = 2))))
+  strings = strings * smooth(0.014, 0.006, gap)
+  alpha = max(1 - hole, strings)
+  col = mix(col, seen * (0.85 + 0.2 * grit), hole * strings)
+  h -= 0.002 * hole
+}
+
+metal = 0 * u
+if hem == "eyelets" {
+  dv = wrap(v - 0.5 - 0.0025 * noise("hemline", 3, octaves = 3))
+  band = smooth(0.0475, 0.0455, abs(dv))
+  weld = exp(-((abs(dv) - 0.033) / 0.0028) ^ 2) + 0.7 * exp(-((abs(dv) - 0.0415) / 0.0016) ^ 2)
+  pucker = noise("pucker", 60, 6, octaves = 3)
+  h = mix(h, blur(h, 0.02) + 0.0022 + 0.0005 * pucker + skin, band) - 0.0009 * weld
+  col = col * (1 - 0.10 * weld) * (1 - 0.22 * smooth(0.0035, 0.0, abs(abs(dv) - 0.0485)))
+  col = mix(col, saturate(col, 0.6) * 1.3 + 0.02, band * wear * smooth(0.3, 1, weave) * smooth(0.035, 0.047, abs(dv)))
+  for e in 0..2 {
+    du = wrap(u - 0.25 - 0.5 * e)
+    r = hypot(du, dv)
+    q = (r - 0.0136) / 0.0058
+    ring = smooth(1.04, 0.96, abs(q))
+    dome = sqrt(clamp(1 - q * q * 0.85))
+    crimp = 0.5 + 0.5 * cos(atan2(dv, du) * 22)
+    shine = mix(#c2bfb4, #8d8a80, 0.5 + 0.7 * noise("tarnish", 26, octaves = 4))
+    oxide = cover(noise("oxide", 18, octaves = 6, gain = 0.7) - 0.3 * dome, 0.25 * dirt + 0.12 * wear, 0.12)
+    shine = mix(shine, #6f4a30 * (0.9 + 0.3 * grit), oxide)
+    stress = exp(-((r - 0.024) / 0.004) ^ 2)
+    col = col * (1 - 0.35 * stress * (0.4 + dirt))
+    col = mix(col, shine * (1 - 0.3 * smooth(0.55, 1, abs(q)) - 0.12 * crimp * smooth(0.5, 0.0, q + 0.4)), ring)
+    h = mix(h, h + 0.0012 + 0.0034 * dome - 0.0005 * crimp * (q < -0.2), ring) + 0.0006 * stress * sin(atan2(dv, du) * 9 + 5 * soft)
+    metal = max(metal, ring * (1 - oxide))
+    rough = mix(rough, 0.34 + 0.2 * fine + 0.4 * oxide, ring)
+    through = smooth(0.0083, 0.0075, r)
+    alpha = alpha * (1 - through)
+    h -= 0.004 * through
+    col = mix(col, #2a2723, through)
+    rust = clamp(drip(ring * (dv > 0), 0.09) * 1.5) * (1 - ring) * dirt * clamp(0.5 + noise("rustrun", 40, 8, octaves = 3))
+    col = mix(col, #6a4a30, 0.55 * rust)
+  }
+}
+
+if wet {
+  drops = cells("drop", 60, jitter = 1)
+  d = drops.near / per(drops.id, "r", 0.08, 0.34)
+  on = per(drops.id, "on") < 0.5 * wet
+  bead = sqrt(clamp(1 - d * d)) * on
+  dm = smooth(1.05, 0.85, d) * on
+  pool = cover(noise("pool", 3, octaves = 4) + 220 * (blur(h, 0.03) - blur(h, 0.005)), 0.35 * wet, 0.08)
+  col = col * (1 - 0.12 * wet - 0.10 * pool)
+  rough = mix(mix(rough, 0.16, 0.7 * wet), 0.04, max(pool, dm))
+  h += 0.0016 * bead * (1 - pool)
+}
+
+out color = col
+out height = h
+out rough = clamp(rough, 0.04, 1)
+out metal = metal
+out alpha = alpha

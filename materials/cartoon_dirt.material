@@ -1,0 +1,118 @@
+about "Cartoon earth: clods and stones with bright edges, with roots, bones or gems inside."
+group "Cartoon"
+color color = #9a6540 "Earth."
+color light_color = #c98f5a "Bright clods."
+color dark_color = #643c2e "Dark clods."
+color stone_color = #a9a3a0 "Stones."
+count clods = 6 in 3..14 "Clods across the tile."
+dial stones = 0.5 "How many stones."
+choice inside = none | roots | bones | gems "What lies in the earth."
+color gem_color = #4fd6e8 "Colour of the gems."
+look "Garden soil": color=#6b4632, light_color=#8f6244, dark_color=#432a22, stones=0.2, inside=roots, clods=8
+look "Red clay": color=#c0583a, light_color=#ea8a5c, dark_color=#86352c, stones=0.15, clods=4
+look "Dinosaur bones": inside=bones, color=#b08a5c, light_color=#d9b682, dark_color=#7a5a3f, stones=0.25
+look "Gem mine": inside=gems, color=#5f5468, light_color=#84778f, dark_color=#3a3244, stone_color=#8a8496, stones=0.4
+look "Rocky ground": stones=1, clods=9
+look "Swamp soil": color=#5d6240, light_color=#868a55, dark_color=#363c2c, stone_color=#7f8a78, inside=roots, stones=0.35, clods=5
+look "Gold mine": inside=gems, gem_color=#ffc62e, color=#7a5238, light_color=#a5754c, dark_color=#4d3127, stones=0.3, clods=7
+
+k = clods
+// Clods in three flat shades, with soft lit edges.
+a, b = warp("w", k * 1.0, 0.16 / k, 2)
+c = cells("clod", k, jitter = 0.95, u = a, v = b)
+c2 = cells("clod2", k * 2, jitter = 1, u = a, v = b)
+tone = per(c.id, "tone")
+soft_ = noise("soft", 3, octaves = 2)
+e = c.edge
+gap = smooth(0.085, 0.055, e)
+col = tint(color, 1 + per(c.id, "v", -0.10, 0.10))
+col = mix(col, mix(color, light_color, 0.7), tone > 0.68)
+col = mix(col, mix(color, dark_color, 0.45), tone < 0.30)
+rim = smooth(0.20, 0.14, e) * (1 - gap)
+lit = c.x + c.y
+col = mix(col, light_color, 0.75 * rim * smooth(0.02, -0.08, lit))
+col = mix(col, dark_color, 0.45 * rim * smooth(-0.02, 0.08, lit))
+col = mix(col, dark_color, 0.85 * gap)
+h = (0.16 * smooth(0.05, 0.30, e) + 0.05 * per(c.id, "z")) / k
+// Crumbs.
+r2 = per(c2.id, "cr", 0.10, 0.22)
+crumb = smooth(r2 + 0.03, r2 - 0.03, hypot(c2.x, c2.y)) * (per(c2.id, "cp") < 0.32)
+crumb_s = smooth(r2 + 0.03, r2 - 0.03, hypot(c2.x - 0.05, c2.y - 0.07)) * (per(c2.id, "cp") < 0.32) * (1 - crumb)
+col = mix(col, dark_color, 0.7 * crumb_s)
+col = mix(col, per(c2.id, "cl") < 0.55 ? light_color : mix(color, dark_color, 0.5), 0.9 * crumb)
+h += 0.05 / k * crumb
+
+// A lump of stone or gem with cut faces; gives mask, colour and height.
+fn lump(tag, n, share, size, base, bright, dark, seed_u) {
+  wa, wb = warp(tag + "w", n * 2, 0.05 / n, 1)
+  q = cells(tag, n, jitter = 0.75, u = wa + seed_u, v = wb)
+  rr = per(q.id, tag + "r", 0.62, 1.0) * size
+  turn = per(q.id, tag + "t", 0, TAU)
+  ang = atan2(q.y, q.x) + turn
+  sides = 6
+  part = ((ang / TAU * sides) % 1 - 0.5) * TAU / sides
+  poly = q.near * cos(part) / (0.90 + 0.13 * per(floor(ang / TAU * sides) % sides + 7 * q.id, tag + "s", -1, 1))
+  is_ = per(q.id, tag + "p") < share
+  ins = (1 - poly / rr) * is_
+  on = smooth(0, 0.07, ins)
+  under = smooth(-0.22, 0, ins) * is_ * (1 - on)
+  flat = smooth(0.30, 0.34, ins)
+  light_ = cos(ang - turn + PI * 0.75)
+  face = mix(mix(dark, bright, smooth(-0.35, 0.35, light_)), base, flat)
+  return on, under, face, min(ins, 0.42) * rr / n * is_
+}
+if stones {
+  for q in 0..2 {
+    n = q == 0 ? round(k * 0.9) : round(k * 1.7)
+    on, under, face, up = lump("st" + q, n, (q == 0 ? 0.55 : 0.40) * stones, 0.40, stone_color, mix(stone_color, #ffffff, 0.42), mix(stone_color, dark_color, 0.55), 0.13 * q)
+    col = mix(col, dark_color * 0.85, 0.8 * under)
+    col = mix(col, face, on)
+    h = mix(h, h + 0.6 * up, on)
+  }
+}
+shine = 0
+if inside == "gems" {
+  on, under, face, up = lump("gem", round(k * 0.8), 0.45, 0.32, gem_color, mix(gem_color, #ffffff, 0.65), gem_color * rgb(0.45, 0.42, 0.60), 0.37)
+  col = mix(col, dark_color * 0.8, 0.85 * under)
+  col = mix(col, face, on)
+  h = mix(h, h + 0.8 * up, on)
+  shine = on
+}
+if inside == "roots" {
+  // The zero line of soft noise, divided by its slope, is a tube of even width.
+  for q in 0..2 {
+    n = noise("root" + q, 2, 3, 2, 0.4)
+    w = slope(n)
+    far = abs(n) / max(hypot(w.x, w.y), 1.5)
+    thick = (q == 0 ? 0.013 : 0.007) * (1 + 0.35 * noise("rt" + q, 4, octaves = 1)) * smooth(-0.35, 0.0, noise("rm" + q, 3, octaves = 1) + 0.25)
+    on = smooth(thick + 0.0015, thick - 0.0015, far) * (thick > 0.002)
+    out_ = smooth(thick + 0.008, thick + 0.004, far) * (1 - on) * (thick > 0.002)
+    lit = n * (w.x + w.y) < 0
+    bright = smooth(thick * 0.15, thick * 0.45, far) * lit
+    col = mix(col, dark_color * 0.8, 0.8 * out_)
+    root = mix(#8a6a48, light_color, 0.35)
+    col = mix(col, mix(mix(root * 0.72, root, lit), mix(root, #fff0d0, 0.45), bright), on)
+    h += on * sqrt(clamp(1 - (far / max(thick, 0.0001)) ^ 2)) * thick * 0.8
+  }
+}
+if inside == "bones" {
+  c3 = cells("bone", max(2, round(k * 0.62)), jitter = 0.6)
+  n3 = max(2, round(k * 0.62))
+  turn = per(c3.id, "bt", 0, PI)
+  x = c3.x * cos(turn) + c3.y * sin(turn)
+  y = c3.y * cos(turn) - c3.x * sin(turn) + 0.4 * x ^ 2 * per(c3.id, "bb", -1, 1)
+  long = per(c3.id, "bl", 0.20, 0.30)
+  shaft = 0.045 + 0.05 * (x / long) ^ 2 - abs(y)
+  shaft = min(shaft, long - abs(x))
+  ball = 0.075 - hypot(abs(x) - long, abs(y) - 0.052)
+  ins = max(shaft, ball) * (per(c3.id, "bp") < 0.8) - (per(c3.id, "bp") >= 0.8)
+  on = smooth(0, 0.012, ins)
+  under = smooth(-0.05, -0.01, ins) * (1 - on)
+  col = mix(col, dark_color * 0.9, 0.8 * under)
+  bone = mix(#f4e8cc, #cbb58e, smooth(-0.01, 0.035, y * (cos(turn) >= 0 ? 1 : -1)))
+  col = mix(col, bone, on)
+  h += on * 0.9 * sqrt(clamp(ins / 0.07)) * 0.07 / n3
+}
+out color = col
+out rough = mix(0.85, 0.22, shine)
+out height = h

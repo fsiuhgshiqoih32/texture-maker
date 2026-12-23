@@ -1,0 +1,146 @@
+about "Paint on a wall or floor: a thrown splat, drips, a spray-can cloud or a rough brush stroke."
+group "Stickers"
+on "concrete"
+choice form = splat | drips | spray | brush "How it was put there."
+dial amount = 0.55 "How much paint."
+dial spatter = 0.5 "Small drops around it."
+dial age = 0.15 "Worn, faded and flaking."
+dial thick = 0.45 "How thick it lies."
+color color = #1f5fa8 "Colour of the paint."
+look "Blue splat": form=splat
+look "White drips": form=drips, color=#d9d6cc, amount=0.6
+look "Red spray": form=spray, color=#a3201c, amount=0.6, spatter=0.6
+look "Yellow brush": form=brush, color=#d8a514, amount=0.6, thick=0.7, spatter=0.2
+look "Old flaking green": form=brush, color=#4d6b4a, age=0.85, amount=0.8
+look "Black tag cloud": form=spray, color=#141416, amount=0.85, spatter=0.3
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y)
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+ripple = noise("ripple", 9, octaves = 4, gain = 0.55)
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 120, octaves = 2, gain = 0.7)
+cover_ = 0 * u
+deep = 0 * u
+h = 0 * u
+
+if form == "splat" {
+  core = 0.07 + 0.10 * amount
+  d = core * (1 + 0.55 * noise("lumpy", 5, octaves = 3, gain = 0.6) + 0.10 * ripple) - r
+  // Long fingers with a blob at the end.
+  for k in 0..18 {
+    turn = rand("arm", k, 0, TAU)
+    t = x * cos(turn) + y * sin(turn)
+    s = abs(y * cos(turn) - x * sin(turn) + 0.010 * noise("bend", 4, octaves = 3))
+    long = core * (1.0 + rand("reach", k, 0.1, 1.3) ^ 1.5)
+    f = clamp(t / long)
+    w = rand("wide", k, 0.006, 0.022) * (1 - 0.55 * f)
+    if rand("use", k) < 0.3 + 0.7 * amount {
+      finger = (t > 0) * (t < long) * (w - s) - (t <= 0 || t >= long)
+      tip = w * 1.35 - hypot(x - cos(turn) * long, y - sin(turn) * long)
+      d = soft_max(d, max(finger, tip), 0.012)
+    }
+  }
+  cover_ = smooth(-0.0012, 0.0012, d)
+  deep = smooth(0.0, 0.045, d)
+}
+if form == "drips" {
+  top = -0.22
+  d = 0.04 + 0.055 * amount + 0.045 * noise("head", 6, octaves = 4) - hypot(x * 0.55, (y - top) * 1.15)
+  cover_ = smooth(-0.0012, 0.0012, d)
+  deep = smooth(0, 0.045, d)
+  many = round(4 + 9 * amount)
+  for k in 0..14 {
+    if k < many {
+      px = -0.24 + 0.48 * (k + rand("px", k, 0.15, 0.85)) / many
+      w = rand("w", k, 0.005, 0.014)
+      start = top + rand("from", k, -0.02, 0.03)
+      finish = min(start + 0.05 + rand("end", k) ^ 1.6 * (0.25 + 0.30 * amount), 0.40)
+      dx = x - px - 0.003 * noise("sway" + k, 1, 6, octaves = 2)
+      f = clamp((y - start) / (finish - start))
+      line_ = (y > start) * (y < finish) * (w * (1 - 0.3 * f) - abs(dx)) - (y <= start || y >= finish)
+      bead = w * 1.25 - hypot(dx, (y - finish) / 1.3)
+      both = max(line_, bead)
+      cover_ = max(cover_, smooth(-0.0010, 0.0010, both))
+      deep = max(deep, 0.6 * smooth(0, w, line_) + 0.9 * smooth(0, w * 1.2, bead))
+    }
+  }
+}
+if form == "spray" {
+  // A cloud from a can: soft, made of countless tiny dots, held a moment too long in the middle.
+  wx = x + 0.02 * noise("wx", 3, octaves = 3)
+  wy = y + 0.02 * noise("wy", 3, octaves = 3)
+  d = hypot(wx, wy * 1.1)
+  for k in 0..3 {
+    px = rand("cx", k, -0.14, 0.14) * amount
+    py = rand("cy", k, -0.09, 0.09) * amount
+    d = soft_min(d, hypot(wx - px, (wy - py) * 1.1), 0.05)
+  }
+  reach = 0.10 + 0.17 * amount
+  mist = smooth(reach * 1.35, reach * 0.25, d + 0.012 * ripple)
+  dots = noise("dots", 180, octaves = 2, gain = 0.8)
+  cover_ = smooth(-0.15, 0.25, dots * 0.55 + mist * 1.5 - 0.72) * smooth(0.0, 0.08, mist)
+  cover_ = max(cover_, smooth(0.62, 0.95, mist))
+  deep = smooth(0.6, 1.0, mist)
+  // Where too much stayed, it ran.
+  for k in 0..4 {
+    if rand("run", k) < amount - 0.3 {
+      px = rand("rx", k, -0.07, 0.07)
+      w = rand("rw", k, 0.0035, 0.006)
+      finish = 0.10 + rand("re", k, 0.02, 0.2)
+      line_ = (y > 0) * (y < finish) * (w - abs(x - px)) - (y <= 0 || y >= finish)
+      both = max(line_, w * 1.5 - hypot(x - px, y - finish))
+      cover_ = max(cover_, smooth(-0.0010, 0.0010, both))
+      deep = max(deep, smooth(0, 0.004, both))
+    }
+  }
+}
+if form == "brush" {
+  // One broad stroke: full where the brush went down, running dry toward the end.
+  along = clamp((x + 0.36) / 0.72)
+  bow = rand("bow", 0, -0.09, 0.09) * sin(PI * along)
+  y0 = y - bow - 0.008 * noise("sway", 2, octaves = 3)
+  half = (0.075 + 0.06 * amount) * (1 - 0.12 * along) + 0.008 * ripple
+  inside = smooth(-0.006, 0.006, half - abs(y0))
+  begin = smooth(-0.01, 0.01, x + 0.36 + 0.03 * noise("start", 2, 26, octaves = 3))
+  ends = smooth(-0.02, 0.03, 0.36 - x + 0.09 * noise("end", 2, 34, octaves = 3))
+  bristle = noise("bristle", 2, 90, octaves = 4, gain = 0.65, v = v - bow)
+  clumps = noise("clumps", 3, 22, octaves = 3, v = v - bow)
+  load = 0.55 + 1.2 * amount - 1.5 * along ^ 1.5 + 0.9 * bristle + 0.55 * clumps
+  cover_ = smooth(-0.05, 0.12, load) * inside * begin * ends
+  deep = smooth(0.0, 1.2, load) * cover_
+  h = cover_ * (0.0008 + 0.0028 * thick) * bristle
+}
+if spatter {
+  for j in 0..3 {
+    f = j == 0 ? 13 : j == 1 ? 27 : 52
+    c = cells("spat" + j, f, jitter = 1)
+    near_ = smooth(0.46, 0.14, r)
+    on = per(c.id, "on" + j) < spatter * (j == 0 ? 0.18 : j == 1 ? 0.16 : 0.12) * near_
+    s = per(c.id, "s" + j, 0.08, 0.30)
+    dot = on * smooth(s + 0.07, s - 0.04, c.near + 0.05 * fine)
+    cover_ = max(cover_, dot)
+    deep = max(deep, 0.5 * dot)
+  }
+}
+
+cover_ = cover_ * free
+col = tint(color, 1 + 0.05 * ripple + 0.04 * fine - 0.10 * deep + 0.03 * grit)
+alpha = cover_
+// New paint is whole; from about a third on it chips away.
+worn_ = clamp((age - 0.22) / 0.78)
+if age {
+  faded = mix(col, grey(col) * 1.1, 0.55 * age)
+  col = mix(faded, faded * 1.15 + #3a3428 * 0.15, age * clamp(0.5 + noise("sun", 6, octaves = 4)))
+  flake = cells("flake", 24, jitter = 1)
+  gone = cover(noise("wear", 7, octaves = 6, gain = 0.7) + 0.35 * fine, 0.75 * worn_, 0.15)
+  split = worn_ * smooth(0.06, 0.015, flake.edge) * gone
+  alpha = alpha * (1 - 0.88 * cover(noise("chips", 11, octaves = 6, gain = 0.7) + 0.5 * per(flake.id, "g", -1, 1) * smooth(0.0, 0.1, flake.edge), 0.62 * worn_, 0.04))
+  alpha = alpha * (1 - 0.8 * split) * (1 - 0.25 * age * clamp(0.5 + grit))
+}
+out color = col
+out alpha = clamp(alpha)
+rim = smooth(0.5, 0.05, deep) * smooth(0.2, 0.8, cover_)
+out height = (cover_ * (0.0004 + 0.0030 * thick) * (0.45 + 0.55 * sqrt(clamp(deep))) + 0.0005 * rim * thick + h) * (1 - 0.6 * age)
+out rough = clamp(mix(0.30, 0.82, age) + 0.08 * fine + (form == "spray" ? 0.35 * (1 - deep) : 0))

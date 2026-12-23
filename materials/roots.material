@@ -1,0 +1,103 @@
+about "Tree roots winding over the forest ground, thick ones over thin ones."
+group "Ground"
+color color = #6f5540 "Colour of the roots."
+color soil_color = #43342a "Colour of the ground between them."
+count roots = 5 in 2..10 "How many large roots cross the tile."
+dial thickness = 0.5 "How thick they are."
+dial density = 0.6 "0 = a few roots, 1 = the ground is covered."
+dial moss = 0.25 "Moss growing on them."
+dial leaves = 0.3 "Dead leaves lying between."
+dial glow = 0 "Magic light running through the roots."
+look "Jungle roots": roots=4, thickness=0.9, moss=0.75, density=0.7, color=#5f4b37, leaves=0.2
+look "Fine roots": roots=9, thickness=0.25, density=0.9, color=#a88a66, moss=0, leaves=0, soil_color=#4a3728
+look "Dead roots": color=#a39a8c, soil_color=#8d765a, moss=0, leaves=0, thickness=0.45, density=0.5
+look "Autumn path": leaves=1, moss=0.1, density=0.45, roots=4, color=#5a4637
+look "Black thicket": color=#2f2826, soil_color=#241e1c, density=1, moss=0, leaves=0, thickness=0.6, roots=6
+look "Enchanted roots": glow=0.9, color=#3d3440, soil_color=#231f29, density=0.75, moss=0.1, leaves=0
+
+fine = noise("fine", 40, octaves = 6, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+mound = noise("mound", 4, octaves = 5)
+cr = cells("crumb", 42, jitter = 1)
+cr2 = cells("crumb2", 90, jitter = 1)
+h = 0.007 * mound + 0.0050 * smooth(0, 0.45, cr.edge) * per(cr.id, "s") ^ 2 + 0.0028 * smooth(0, 0.45, cr2.edge) * per(cr2.id, "s") + 0.0016 * fine + 0.0005 * grit
+col = tint(soil_color, clamp(0.95 + 0.25 * fine + 0.18 * grit + 0.12 * mound + 0.15 * per(cr.id, "v", -1, 1) + 0.15 * per(cr2.id, "v", -1, 1), 0.2, 2), 0.04 * mound)
+rough = 0.94
+wood = 0 * u
+core = 0 * u
+
+if leaves {
+  scatter litter (22, each = 3) {
+    keep = rnd() < 0.8 * leaves
+    shape = "leaf"
+    angle = rnd(0, TAU)
+    length = rnd(0.030, 0.055)
+    width = length * rnd(0.24, 0.34)
+    bend = gauss(0.2)
+    rise = gauss(0.2)
+    droop = gauss(0.4)
+    crease = rnd(-0.3, 0.4)
+    z = at(h) + rnd(0.001, 0.006)
+    color = tint(rnd() < 0.55 ? #7d5330 : rnd() < 0.6 ? #a4712f : #5a4030, rnd(0.65, 1.15), gauss(0.06))
+    rough = 0.72
+  }
+  l = draw(litter)
+  col = mix(col * (1 - 0.4 * blur(l.cover, 0.006)), l.color, l.cover)
+  h = mix(h, max(h, l.height), l.cover)
+  rough = mix(rough, l.rough, l.cover)
+}
+
+// A root follows the line where a smooth noise is zero. Divided by its slope this gives the
+// distance to the line, so that the root is equally thick everywhere.
+for j in 0..5 {
+  if j < 2 + 3.2 * density {
+    tag = "root" + j
+    big = j == 4 ? 1 : j == 3 ? 0.80 : j == 2 ? 0.55 : j == 1 ? 0.34 : 0.22
+    n = max(1, round(roots * mix(1.5, 0.5, big)))
+    f = noise(tag, n, n + (j % 2) * 1 + 1, octaves = 2, gain = 0.22)
+    s = slope(f)
+    side = f / max(hypot(s.x, s.y), 0.9 * n)
+    width_ = (0.010 + 0.036 * thickness) * big * (0.75 + 1.6 / roots)
+    // They grow thinner, thicker, and dive into the ground.
+    swell = 1 + 0.45 * noise(tag + "s", n * 3, octaves = 3)
+    dive = smooth(-0.75, -0.15, noise(tag + "d", n + 1, octaves = 2) + 1.0 * density - 0.35)
+    w = width_ * swell * (0.25 + 0.75 * dive)
+    t = side / w
+    knot = noise(tag + "k", 20, octaves = 4)
+    tube = sqrt(clamp(1 - t * t))
+    // Bark splits along the root.
+    line = 0.5 + 0.5 * sin(TAU * (t * 2.1 + 0.55 * knot + 0.25 * fine))
+    line2 = 0.5 + 0.5 * sin(TAU * (t * 5.3 + 1.1 * knot))
+    ring = ridges(tag + "r", 34, octaves = 2, sharp = 5)
+    top = 0.35 * mound * 0.007 + w * (1.15 * tube - 0.55 + 0.9 * dive - 0.35 + 0.17 * big) + w * tube * (0.16 * line ^ 2 + 0.07 * line2 - 0.14 * ring + 0.10 * knot) + 0.0006 * fine
+    here = smooth(0, 0.0014, top - h) * (abs(t) < 1)
+    tone = tint(color, clamp((0.62 + 0.42 * tube) * (0.80 + 0.30 * line + 0.14 * line2 - 0.30 * ring + 0.20 * fine + 0.12 * grit) * rand(tag + "v", 0, 0.85, 1.15), 0.1, 2), 0.05 * knot)
+    // Its shadow falls on what lies below.
+    shade = smooth(2.1, 0.8, abs(t)) * dive
+    col = col * (1 - 0.45 * shade * (1 - here))
+    col = mix(col, tone, here)
+    rough = mix(rough, 0.80 + 0.08 * fine, here)
+    core = mix(core * (1 - 0.9 * here), smooth(0.35, 0.0, abs(t + 0.35 * knot)) * dive, here)
+    h = mix(h, max(h, top), here)
+    wood = max(wood, here)
+  }
+}
+if moss {
+  top = worn(h, 0.02)
+  m = cover(noise("moss", 5, octaves = 7, gain = 0.6) + 0.45 * top * wood + 0.35 * wood, 0.62 * moss, 0.16)
+  tuft = noise("tuft", 85, octaves = 3, gain = 0.8)
+  cush = noise("cushion", 24, octaves = 3)
+  col = mix(col, ramp(0.45 + 0.6 * tuft + 0.25 * cush, 0, #26300f, 0.5, #56702a, 1, #9aa952), 0.95 * m)
+  h += m * 0.0032 * (1.2 + tuft + 0.8 * cush)
+  rough = mix(rough, 0.96, m)
+}
+if glow {
+  pulse = smooth(-0.6, 0.6, noise("pulse", 5, octaves = 3) + 1.2 * glow - 0.6)
+  light = core * wood * pulse
+  tone = mix(#7a3bff, #37d8ff, smooth(-0.4, 0.4, noise("hue", 2, octaves = 2)))
+  out glow = (tone * light + tone * 0.16 * blur(light, 0.012)) * glow
+  col = mix(col, tone * 0.7, 0.8 * light)
+}
+out color = col
+out rough = rough
+out height = h

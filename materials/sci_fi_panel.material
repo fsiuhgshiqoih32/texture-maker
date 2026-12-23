@@ -1,0 +1,113 @@
+about "Spaceship plating with vents, bolts, light strips and painted panels."
+group "Sci-fi"
+color color = #8d949b "Plate colour."
+color accent = #c8641e "Colour of the painted panels."
+color light = #4fd0ff "Colour of the lights."
+count panels = 3 in 1..8 "Large panels across the tile."
+dial detail = 0.6 "How finely the panels are divided and fitted out."
+dial lights = 0.5 "How many panels carry a light strip."
+dial painted = 0.25 "Share of panels painted in the accent colour."
+dial wear = 0.3 "Scratched edges and grime."
+look "White corridor": color=#d5d8da, accent=#3a4650, light=#fff2d8, wear=0.08
+look "Dark reactor": color=#33373c, accent=#5d2320, light=#ff3b2a, lights=0.9, wear=0.4
+look "Old freighter": color=#8a8570, accent=#a8842c, wear=0.95, lights=0.15, painted=0.35
+look "Alien tech": color=#2b3140, accent=#273c4a, light=#8cff5a, lights=1, panels=4, detail=1
+
+// Cut a rectangle in two at a random place. x and y stay the place from its centre.
+fn cut(x, y, w, h, id, tag, chance) {
+  across = per(id, tag + "dir") < (w > h ? 0.2 : 0.8)
+  spot = 0.25 * (1 + floor(per(id, tag + "at", 0, 2.999)))
+  whole = per(id, tag + "keep") >= chance
+  p = across ? y / h + 0.5 : x / w + 0.5
+  second = p >= spot
+  part = second ? 1 - spot : spot
+  mid = (second ? 0.5 + spot / 2 : spot / 2) - 0.5
+  nx = whole || across ? x : x - mid * w
+  ny = whole || !across ? y : y - mid * h
+  return nx, ny, id * 2 + (whole ? 0 : second), 0, whole || across ? w : w * part, whole || !across ? h : h * part
+}
+t = tiles(panels)
+x, y, id, z, w, h_ = cut(t.x, t.y, t.w, t.h, t.id + 1, "a", 0.95)
+x, y, id, z, w, h_ = cut(x, y, w, h_, id, "b", 0.35 + 0.65 * detail)
+x, y, id, z, w, h_ = cut(x, y, w, h_, id, "c", 0.85 * detail)
+
+unit_ = 1 / panels
+gap = 0.0085 * unit_ + 0.0004
+bevel = 0.055 * unit_
+ax = w / 2 - abs(x)
+ay = h_ / 2 - abs(y)
+d = min(ax, ay, (ax + ay) * 0.7071 - bevel * per(id, "corner", 0, 1.2)) - gap
+plate = smooth(0, 0.012 * unit_, d)
+kind = per(id, "kind")
+roomy = min(w, h_) > 0.24 * unit_
+level = per(id, "level", 0, 0.02) * unit_
+
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+cloud = noise("cloud", 4, octaves = 6)
+h = plate * (0.055 * unit_ + level)
+paint = per(id, "paint") < painted
+col = mix(color, accent, paint)
+col = tint(col, per(id, "v", 0.84, 1.12) + 0.05 * cloud + 0.02 * fine)
+rough = 0.42 + per(id, "r", -0.08, 0.12) + 0.06 * cloud
+metal = 0.85 * (1 - paint)
+shine = 0
+
+// Sunken field inside some panels.
+inner = d - 0.075 * unit_
+sunk = (kind < 0.42) * roomy
+field = smooth(0, 0.010 * unit_, inner) * sunk
+h -= 0.026 * unit_ * field
+col = mix(col, col * 0.72, 0.8 * field)
+
+// Vents: a row of slots in the sunken field.
+vent = (kind < 0.18) * roomy
+wide = w > h_
+slot = frac((wide ? x : y) / unit_ * 17)
+slat = smooth(0.12, 0.3, slot) * smooth(0.88, 0.7, slot) * smooth(0.012 * unit_, 0.022 * unit_, inner) * vent
+h -= 0.045 * unit_ * slat
+col = mix(col, #101215, 0.88 * slat)
+metal = metal * (1 - slat)
+
+// Light strips along the middle of the longer side.
+lamp = (kind >= 0.18) * (kind < 0.18 + 0.42 * lights) * (min(w, h_) > 0.16 * unit_)
+across_ = wide ? y : x
+long = wide ? ax : ay
+strip = smooth(0.030 * unit_, 0.026 * unit_, abs(across_)) * smooth(0.085 * unit_, 0.090 * unit_, long) * lamp
+frame = smooth(0.048 * unit_, 0.044 * unit_, abs(across_)) * smooth(0.066 * unit_, 0.070 * unit_, long) * lamp
+h -= 0.010 * unit_ * frame
+col = mix(col, #1a1c1f, 0.9 * frame)
+col = mix(col, light * 0.6 + 0.2, strip)
+rough = mix(rough, 0.2, strip)
+metal = metal * (1 - frame)
+halo = exp(-max(abs(across_) - 0.028 * unit_, 0) / (0.035 * unit_)) * smooth(0.02 * unit_, 0.10 * unit_, long) * lamp * plate
+
+// Bolts in the corners of plain panels.
+bx = ax - 0.052 * unit_
+by = ay - 0.052 * unit_
+r = hypot(bx, by) / unit_
+bolt = smooth(0.0175, 0.0150, r) * roomy * (kind > 0.42)
+hollow = smooth(0.0225, 0.0190, r) * roomy * (kind > 0.42)
+hex_ = smooth(0.0085, 0.0070, r) * bolt
+h += (0.006 * bolt - 0.007 * hollow * (1 - bolt) - 0.005 * hex_) * unit_
+col = mix(col, #9ba0a5, 0.7 * bolt * (1 - hex_))
+col = col * (1 - 0.6 * hollow * (1 - bolt) - 0.5 * hex_)
+
+if wear {
+  edge = clamp(worn(h, 0.006))
+  scuffed = cover(noise("scuff", 7, octaves = 7, gain = 0.65) + 1.1 * edge, 0.30 * wear, 0.10) * plate * (1 - frame)
+  col = mix(col, tint(#b4b7ba, 0.95 + 0.15 * fine), 0.85 * scuffed)
+  metal = max(metal, 0.95 * scuffed)
+  rough = mix(rough, 0.34, scuffed)
+  scratch = strokes("scr", floor(110 * wear), 0.14, 0.0006, 0, PI, 0.05) * (1 - frame)
+  col = mix(col, col * 1.3 + 0.02, 0.5 * scratch)
+  low = 1 - smooth(0, 0.06 * unit_, d)
+  grime = cover(noise("grime", 5, 3, 7, 0.6) + 0.7 * low, 0.6 * wear, 0.5) * (1 - strip)
+  col = mix(col, col * rgb(0.42, 0.37, 0.31), 0.75 * grime)
+  rough = mix(rough, 0.82, 0.7 * grime)
+  metal = metal * (1 - 0.5 * grime)
+}
+out color = mix(#0d0e10, col, plate)
+out rough = mix(0.9, rough, plate)
+out metal = clamp(metal * plate)
+out height = h
+out glow = light * (strip + 0.10 * halo)

@@ -1,0 +1,120 @@
+about "Concrete block wall: smooth, split, ribbed, hollow or open breeze blocks."
+group "Walls"
+color color = #9d9a92 "Concrete colour."
+color paint_color = #6f9c98 "Colour of the paint."
+choice face = smooth | split | ribbed | hollow | breeze "Kind of block."
+count rows = 6 in 2..16 step 2 "Rows of blocks."
+dial variation = 0.4 "Colour difference between the blocks."
+dial paint = 0 "How much of the wall is painted."
+dial wear = 0.35 "Chipped edges, holes and cracks."
+dial dirt = 0.3 "Dirt and water runs."
+look "Split face": face=split, color=#b09c80, rows=6, variation=0.6, dirt=0.15
+look "Hollow blocks": face=hollow, color=#a5a29b, rows=6, dirt=0.35
+look "Breeze block screen": face=breeze, color=#d9d3c6, rows=4, wear=0.1, dirt=0.2, variation=0.1
+look "Painted school wall": paint=1, paint_color=#7fa89a, rows=8, wear=0.1, dirt=0.1
+look "Ribbed blocks": face=ribbed, color=#7d7f82, rows=6, wear=0.5
+look "Peeling yellow paint": paint=0.6, paint_color=#c9a54a, wear=0.8, dirt=0.65, rows=6
+look "Burnt-out basement": color=#77736c, rows=6, wear=1, dirt=1, variation=0.6
+
+square = face == "breeze"
+a, b = warp("w", 9, 0.0010, 3)
+a, b = warp("rag", 70, 0.0003 + 0.0007 * wear, 3, a, b)
+if square { t = tiles(rows, rows, a, b) } else { t = bricks(rows / 2, rows, 0.5, a, b) }
+S = 1 / rows
+fine = noise("fine", 40, octaves = 6, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+lumps = noise("lumps", rows * 3, octaves = 5, gain = 0.55)
+
+chips = smooth(0.25, 0.8, noise("chips", rows * 3, octaves = 5, gain = 0.6)) * wear
+d = t.d - S * (0.030 + 0.13 * chips * (face == "smooth" || face == "hollow" ? 1 : 0.4) + 0.006 * lumps)
+body = smooth(0, 0.012 * S, d)
+round_ = 1 - (1 - smooth(0, 0.07 * S, d)) ^ 2
+tilt = (per(t.id, "tx", -1, 1) * t.x + per(t.id, "ty", -1, 1) * t.y) * 0.02
+
+// The open, crumbly skin of pressed concrete: little stones and little holes.
+c = cells("agg", 96, jitter = 1)
+stones = smooth(0.5, 0.15, c.near) * per(c.id, "s")
+pa, pb = warp("pw", 90, 0.0028, 2)
+p = cells("pore", 62, jitter = 1, u = pa, v = pb)
+hole = smooth(1, 0.45, p.near * (1 + 0.5 * fine) / (0.06 + 0.40 * per(p.id, "r") ^ 2.2)) * (per(p.id, "is") < 0.45 + 0.35 * wear)
+skin = 0.0011 * stones + 0.0007 * fine + 0.0003 * grit - 0.0022 * hole
+shape = 0.055 * S * round_ + tilt
+deep = 0
+light_ = 0
+if face == "split" {
+  // Broken open: steep flat faces and a rugged bulge.
+  f = cells("facet", rows * 3, jitter = 1, u = a, v = b)
+  g = cells("facet2", rows * 7, jitter = 1, u = a, v = b)
+  flat = per(f.id, "z", -0.5, 0.5) + 1.1 * (per(f.id, "x", -1, 1) * f.x + per(f.id, "y", -1, 1) * f.y)
+  flat2 = per(g.id, "z", -0.5, 0.5) + 1.1 * (per(g.id, "x", -1, 1) * g.x + per(g.id, "y", -1, 1) * g.y)
+  broken = 0.055 * flat * smooth(0, 0.1, f.edge) + 0.030 * flat2 * smooth(0, 0.1, g.edge) + 0.045 * lumps
+  shape = S * (0.05 * round_ + smooth(0, 0.20 * S, d) * (0.10 + broken)) + tilt
+  light_ = 1.5 * flat * 0.10 + 0.10 * flat2 + 0.12 * lumps
+}
+if face == "ribbed" {
+  r = abs(frac(t.x / t.w * 8) - 0.5) * 2
+  rib = smooth(0.86, 0.52, r + 0.10 * noise("ribrag", rows * 6, octaves = 4))
+  snapped = smooth(0.1, 0.6, noise("snap", rows * 4, octaves = 5, gain = 0.6)) * (0.35 + 0.65 * wear)
+  shape = S * (0.04 * round_ + 0.09 * rib * (1 - 0.75 * snapped) + 0.03 * rib * snapped * lumps) + tilt
+  light_ = 0.16 * (rib - 0.6) + 0.14 * rib * snapped
+  deep = 0.45 * (1 - rib)
+}
+if face == "hollow" {
+  hx = abs(t.x) - 0.235 * t.w
+  core = box(hx, t.y, 0.175 * t.w, 0.31 * S, 0.09 * S) - 0.006 * S * lumps - 0.05 * S * chips
+  inside = smooth(-0.004 * S, 0.012 * S, core)
+  shape = mix(shape, S * (-0.10 - 0.28 * smooth(0, 0.10 * S, core)), inside)
+  deep = inside * (0.72 + 0.28 * smooth(0, 0.08 * S, core))
+  light_ = 0.10 * smooth(-0.04 * S, 0, core) * (1 - inside)
+}
+if face == "breeze" {
+  // A ring with four leaves between ring and frame, open everywhere else.
+  r = hypot(t.x, t.y) / S
+  corner = hypot(abs(t.x) - 0.5 * S, abs(t.y) - 0.5 * S) / S
+  frame = 0.070 - t.d / S
+  ring = 0.040 - abs(r - 0.245)
+  arcs = 0.036 - abs(corner - 0.385)
+  web = max(frame, ring, arcs)
+  solid_ = smooth(-0.004, 0.012, web + 0.004 * lumps)
+  shape = S * mix(-0.30, 0.06 * (1 - (1 - smooth(0, 0.035, web)) ^ 2), solid_) * max(body, solid_)
+  deep = 0.93 * (1 - solid_)
+}
+crack = cracks("crack", 3, 0.0028, max(0, wear - 0.3) * 0.6)
+h = mix(S * (0.012 + 0.006 * lumps) + 0.0004 * grit, shape + skin * (1 - deep), body) - 0.004 * crack
+
+value = 1 + variation * per(t.id, "v", -0.30, 0.22) + 0.14 * stones + 0.10 * fine + 0.09 * grit + light_ + 0.06 * cloud
+col = tint(color, clamp(value, 0.1, 2), variation * per(t.id, "w", -0.05, 0.05) + 0.02 * cloud)
+speck = per(c.id, "tone")
+col = mix(col, speck < 0.12 ? color * 0.45 : color * 1.35, 0.55 * (speck < 0.12 || speck > 0.86) * smooth(0.42, 0.25, c.near))
+col = col * (1 - 0.55 * hole)
+col = mix(col, color * 1.28 + 0.02, 0.5 * chips * (1 - round_ * 0.6) * body)
+mortar = tint(color, 0.86 + 0.16 * grit + 0.14 * noise("mc", 7, octaves = 5), 0.03)
+col = mix(mortar, col, body)
+rough = 0.90 + 0.05 * grit - 0.03 * fine
+
+if paint {
+  edge = worn(h, 0.02 * S + 0.002)
+  flake = noise("flake", 5, octaves = 8, gain = 0.6) + 0.35 * edge + 0.5 * chips + 0.3 * crack
+  gone = cover(flake, 1 - paint * (1 - 0.25 * wear), 0.02) * (paint * (1 - 0.25 * wear) < 0.999)
+  coat = clamp(1 - gone) * (1 - 0.8 * deep)
+  brush = noise("brush", 6, 60, 4, 0.6)
+  coat_col = tint(paint_color, 1 + 0.05 * brush + 0.06 * cloud + 0.05 * fine - 0.25 * hole + 0.4 * light_)
+  lip = smooth(0.0, 0.5, blur(gone, 0.003)) * coat
+  col = mix(col, coat_col * (1 + 0.18 * lip), coat)
+  rough = mix(rough, 0.52 + 0.07 * brush + 0.05 * cloud, coat)
+  h += 0.0008 * coat - 0.0006 * skin / 0.001 * 0.4 * coat
+}
+if dirt {
+  low = 1 - round_ * body
+  runs = noise("runs", 26, 3, 6, 0.65)
+  grime = cover(0.5 * low + noise("grime", 3, 2, 8, 0.62) + 0.25 * runs, 0.75 * dirt, 0.6)
+  col = mix(col, col * rgb(0.40, 0.37, 0.32), 0.85 * grime * (0.4 + 0.6 * dirt))
+  salt = cover(noise("salt", 4, octaves = 7, gain = 0.62) + 0.3 * low, 0.16 * dirt, 0.25)
+  col = mix(col, #cfcac0, 0.45 * salt)
+  rough += 0.05 * grime
+}
+col = mix(col, color * 0.10, 0.8 * crack)
+out color = col * (1 - 0.90 * deep)
+out rough = rough
+out height = h

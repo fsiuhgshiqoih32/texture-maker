@@ -1,0 +1,196 @@
+about "Water surface: calm, choppy, foaming or cartoon-like."
+group "Nature"
+color color = #1f5f73 "Colour of the deep water."
+color color2 = #4fa7a8 "Colour of the crests and shallow parts."
+choice style = real | cartoon "Real waves, or flat colours with a net of light."
+dial waves = 0.45 "How high the waves are."
+count size = 5 in 2..14 "Waves across the tile."
+dial foam = 0.15 "White foam."
+choice floating = none | ice | lilies | duckweed "What floats on the water."
+dial clear = 0 "Shallow, clear water: sand and dancing light on the ground."
+dial glow = 0 "The crests and light lines shine, as in lava or glowing plankton."
+look "Pool": color=#2f93b5, color2=#8fdbe6, waves=0.2, foam=0, size=7
+look "Stormy sea": color=#1b3a44, color2=#4a7a7c, waves=1, foam=0.6, size=4
+look "Cartoon sea": style=cartoon, color=#2f8fd0, color2=#58b8ea, foam=0.5
+look "Swamp water": color=#3a4326, color2=#5f6a3a, waves=0.08, foam=0
+look "Toxic slime": style=cartoon, color=#4f9a2a, color2=#8fd048, foam=0.4, size=6
+look "Ice floes": floating=ice, color=#16394a, color2=#5a8a99, waves=0.15, foam=0
+look "Lily pond": floating=lilies, color=#1f3a35, color2=#4a6f5a, waves=0.06, foam=0
+look "Duckweed pond": floating=duckweed, color=#232d1f, color2=#4a5a36, waves=0.05, foam=0
+look "Shallow lagoon": clear=0.95, color=#17a5b5, color2=#a8f2e8, waves=0.14, foam=0, size=6
+look "Cartoon lava": style=cartoon, glow=0.9, color=#c22a0a, color2=#ff9a1e, foam=0.45, size=5
+look "Glowing plankton": glow=0.8, color=#06162e, color2=#2fb8ff, waves=0.55, foam=0.1, size=4
+look "Blood": color=#4a0306, color2=#a3141a, waves=0.3, foam=0, size=5
+
+k = size
+if style == "real" {
+  a, b = warp("w1", 2, 0.05, 3)
+  a, b = warp("w2", k * 2, 0.10 / k, 3, a, b)
+  // Sharp crests between round troughs, at several sizes.
+  one = 1 - abs(noise("one", k, floor(k * 1.6), 2, 0.4, a, b)) * 1.6
+  two = 1 - abs(noise("two", k * 3, k * 4, 2, 0.5, a, b)) * 1.6
+  three = 1 - abs(noise("three", k * 8, k * 9, 3, 0.6, a, b)) * 1.6
+  swell = noise("swell", 2, octaves = 2)
+  crest = 0.6 * one + 0.28 * two + 0.12 * three
+  h = waves / k * (0.16 * one + 0.055 * two + 0.018 * three + 0.10 * swell) + 0.0002 * three
+  t = smooth(0.25, 0.95, crest + 0.25 * swell)
+  col = mix(color * (0.92 + 0.12 * swell), color2, 0.75 * t * (0.35 + 0.65 * waves))
+  rough = 0.05 + 0.03 * (1 - t)
+  if foam {
+    net = cells("net", k * 5, jitter = 1, u = a, v = b)
+    lace = smooth(0.17, 0.03, net.edge) + 0.7 * smooth(0.12, 0.02, cells("net2", k * 11, u = a, v = b).edge)
+    where = cover(crest + 0.35 * noise("fw", 5, octaves = 5), 0.65 * foam, 0.12)
+    dense = cover(crest + 0.35 * noise("fw", 5, octaves = 5), 0.28 * foam, 0.05)
+    f = clamp(max(dense, where * lace))
+    col = mix(col, #e9f1f1 * (0.92 + 0.08 * noise("ff", 60, octaves = 4)), 0.92 * f)
+    rough = mix(rough, 0.7, f)
+    h += 0.0012 * f
+  }
+}
+else {
+  a, b = warp("w1", 3, 0.045, 3)
+  net = cells("net", k, jitter = 0.9, u = a, v = b)
+  low = cells("low", k, jitter = 0.9, u = a + 0.02, v = b + 0.035)
+  soft_ = noise("soft", 3, octaves = 3)
+  thick = 0.035 + 0.06 * foam * (1 + 0.8 * soft_)
+  line = smooth(thick + 0.02, thick - 0.02, net.edge)
+  under = smooth(thick + 0.03, thick - 0.02, low.edge)
+  col = mix(color, color2, smooth(0.45, 0.05, net.edge) * 0.55 + 0.25 * smooth(-0.2, 0.5, soft_))
+  col = mix(col, color2, 0.55 * under)
+  col = mix(col, mix(color2, #ffffff, 0.72), line * (foam > 0))
+  h = waves / k * 0.10 * smooth(0, 0.5, net.edge) + 0.0015 * line
+  rough = 0.22 + 0.25 * line
+}
+if clear {
+  // The ground: rippled sand with a few pebbles, blurred by the water, and a net of light.
+  c1, c2 = warp("sun", k, 0.16 / k, 3)
+  sun1 = cells("sun1", k + 1, jitter = 1, u = c1, v = c2)
+  sun2 = cells("sun2", k * 2, jitter = 1, u = c1, v = c2)
+  net_ = 0.75 * exp(-sun1.edge * 15) + 0.40 * exp(-sun2.edge * 11)
+  light = net_ * (0.75 + 0.5 * noise("cloudy", 3, octaves = 3))
+  s1, s2 = warp("bed", 4, 0.05, 3)
+  ripple = noise("ripple", 4, 22, octaves = 3, gain = 0.4, u = s1, v = s2)
+  stones = cells("bedstones", 15, jitter = 1, u = s1, v = s2)
+  pebble = smooth(per(stones.id, "br", 0.14, 0.34), 0, stones.near) * (per(stones.id, "bi") < 0.30)
+  sand = tint(#f0dfb4, 0.86 + 0.13 * ripple + 0.06 * noise("bedgrain", 70, octaves = 3))
+  sand = mix(sand, tint(#7d776a, per(stones.id, "bv", 0.6, 1.2)), 0.85 * smooth(0, 0.35, pebble))
+  deep_ = smooth(-0.5, 0.5, noise("depth", 2, octaves = 4))
+  ground = mix(sand * mix(rgb(1, 1, 1), color2, 0.75), color * 1.05, 0.22 + 0.42 * deep_)
+  ground = ground + mix(color2, #ffffff, 0.45) * 0.42 * light
+  col = mix(col, ground, clear * (1 - 0.35 * smooth(0.4, 1, rough)))
+}
+if glow {
+  if style == "real" {
+    lit = smooth(0.62, 1.02, crest + 0.22 * swell + 0.12 * noise("gl", 7, octaves = 6, gain = 0.65))
+    sparks = cells("sparks", 70, jitter = 1)
+    dots = smooth(0.24, 0.05, sparks.near) * (per(sparks.id, "sp") < 0.35) * smooth(0.40, 0.85, crest + 0.25 * swell)
+    shine_ = clamp(lit ^ 1.5 + 0.8 * dots)
+    col = mix(col, color2, 0.6 * shine_)
+    out glow = glow * saturate(color2, 1.2) * 1.3 * shine_
+  }
+  else {
+    heat = clamp(0.20 + 0.55 * smooth(0.45, 0.05, net.edge) + 0.3 * under + line)
+    out glow = glow * mix(mix(color * 0.9, color2, heat), #fff0a8, 0.7 * line) * (0.35 + 0.9 * heat)
+  }
+}
+if floating == "ice" {
+  // Large plates and small broken pieces; below the rim the ice shines blue through the water.
+  f1, f2 = warp("floe", 5, 0.028, 3)
+  f1, f2 = warp("floe2", 28, 0.005, 3, f1, f2)
+  for j in 0..2 {
+    n = j == 0 ? 15 : 4
+    c = cells("floe" + j, n, jitter = 1, u = f1, v = f2)
+    room = per(c.id, "room" + j, 0.03, 0.13) + (j == 0 ? 0.10 : 0)
+    d = (c.edge - room) / n
+    keep_ = per(c.id, "is" + j) < (j == 0 ? 0.45 : 0.86)
+    m = smooth(0, 0.0022, d) * keep_
+    halo = smooth(-0.020, 0.002, d) * keep_ * (j == 0 ? 0.5 : 1)
+    rim = smooth(0.013, 0.002, d) * m
+    bump = noise("icebump", 9, octaves = 7, gain = 0.6)
+    white = mix(#dfeaf0, #f6fafc, smooth(-0.3, 0.3, bump)) * per(c.id, "iv" + j, 0.88, 1.02)
+    white = mix(white, #a9cfdd, 0.75 * smooth(0.10, 0.45, -bump - 0.10))
+    col = mix(col, mix(color2, #7fd0dc, 0.6), 0.65 * halo * (1 - m))
+    col = mix(col, mix(white, #8fc3d6, 0.35 * rim), m)
+    rough = mix(rough, 0.62 + 0.15 * bump, m)
+    lift = 0.010 + 0.004 * per(c.id, "lift" + j)
+    h = mix(h, lift + 0.004 * bump + 0.0035 * rim + 0.006 * (per(c.id, "tx" + j, -1, 1) * c.x + per(c.id, "ty" + j, -1, 1) * c.y), m)
+  }
+}
+if floating == "lilies" {
+  for j in 0..2 {
+    n = j == 0 ? 11 : 5
+    c = cells("pad" + j, n, jitter = 0.85)
+    round_ = c.near * (1 + 0.035 * noise("padedge", 16, octaves = 3))
+    r = per(c.id, "pr" + j, 0.30, 0.52)
+    turn = frac(atan2(c.y, c.x) / TAU + per(c.id, "pt" + j)) - 0.5
+    d = min(r - round_, c.edge * 0.8 - 0.015, (abs(turn) - 0.028) * TAU * c.near + 0.004) / n
+    m = smooth(0, 0.0022, d) * (per(c.id, "is" + j) < (j == 0 ? 0.42 : 0.78))
+    part = round_ / r
+    rib = frac(turn * 15) - 0.5
+    vein = smooth(0.10, 0.02, abs(rib) * part) * smooth(0.05, 0.25, part)
+    fine_ = noise("padfine", 40, octaves = 5)
+    leaf_ = tint(per(c.id, "pc" + j) < 0.18 ? #8a8a3a : #4a7d35, per(c.id, "pv" + j, 0.75, 1.20) * (0.92 + 0.10 * fine_ + 0.12 * part), per(c.id, "pw" + j, -0.05, 0.09))
+    leaf_ = mix(leaf_, #a9c072, 0.38 * vein)
+    leaf_ = mix(leaf_, #7a4a34, 0.55 * smooth(0.006, 0.001, d))
+    col = mix(col, col * 0.45, 0.8 * smooth(-0.012, 0.002, d) * (per(c.id, "is" + j) < (j == 0 ? 0.42 : 0.78)) * (1 - m))
+    col = mix(col, leaf_, m)
+    rough = mix(rough, 0.34 + 0.08 * fine_, m)
+    h = mix(h, 0.004 + 0.003 * j + 0.0035 * smooth(0.007, 0.001, d) - 0.0012 * vein + 0.0014 * noise("padwave", 14, octaves = 2), m)
+  }
+  scatter bloom (5, each = 22) {
+    keep = same() < 0.30
+    ring = i < 9 ? 0 : i < 17 ? 1 : 2
+    shape = "petal"
+    angle = same(0, TAU) + i * TAU / (ring == 0 ? 9 : ring == 1 ? 8 : 5) + ring * 0.35 + gauss(0.05)
+    r = same(0.040, 0.056) * (1 - 0.24 * ring)
+    x += 0.10 * r * cos(angle)
+    y += 0.10 * r * sin(angle)
+    length = r
+    width = r * 0.24
+    rise = 0.35 + 0.35 * ring
+    droop = -0.4
+    z = 0.018 + 0.007 * ring + rnd(0, 0.001)
+    crease = 0.35
+    color = mix(#f4b8cf, #ffffff, same(tag = "tone") < 0.5 ? 0.2 : 0.9) * rnd(0.9, 1.04)
+    tip = 0.6
+    tip_color = #fff4f6
+    rough = 0.5
+  }
+  scatter bloom (5, each = 14, tag = "bloom0") {
+    keep = same() < 0.30
+    shape = "stick"
+    angle = i * 2.4
+    length = rnd(0.006, 0.011)
+    width = 0.0011
+    rise = 1
+    z = 0.042
+    color = #efb62c
+    rough = 0.6
+  }
+  w = draw(bloom)
+  col = mix(col * (1 - 0.35 * blur(w.cover, 0.008)), w.color, w.cover)
+  rough = mix(rough, 0.5, w.cover)
+  h = mix(h, max(h, 0.45 * w.height + 0.006), w.cover)
+  out normal = mix(normals(h), w.normal, 0.85 * w.cover)
+}
+if floating == "duckweed" {
+  open_ = noise("weed", 3, octaves = 6, gain = 0.55) + 0.25 * noise("weed2", 24, octaves = 3)
+  m = 0 * u
+  tone = 0 * u
+  for j in 0..3 {
+    n = j == 0 ? 52 : j == 1 ? 64 : 78
+    c = cells("weed" + j, n, jitter = 1)
+    turn = atan2(c.y, c.x) + per(c.id, "wt" + j, 0, TAU)
+    r = per(c.id, "wr" + j, 0.34, 0.52) * (1 + 0.20 * cos(turn * 2) + 0.10 * cos(turn * 3))
+    d = min(r - c.near, c.edge)
+    on = smooth(0, 0.06, d) * (at(open_, u - c.x / n, v - c.y / n) + per(c.id, "wi" + j, -0.35, 0.35) > -0.22)
+    dome = sqrt(clamp(d / r))
+    col = mix(col, col * 0.4, 0.7 * smooth(-0.15, 0.05, d) * (on > 0) * (1 - on))
+    col = mix(col, tint(per(c.id, "wc" + j) < 0.10 ? #b3ab4a : #7fa836, per(c.id, "wv" + j, 0.62, 1.15) * (0.72 + 0.36 * dome), per(c.id, "ww" + j, -0.05, 0.05)), on)
+    rough = mix(rough, 0.42, on)
+    h = mix(h, 0.0012 + 0.0010 * j + 0.0022 * dome, on)
+  }
+}
+out color = col
+out rough = rough
+out height = h

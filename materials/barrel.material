@@ -1,0 +1,120 @@
+about "A barrel as one block: staves and iron hoops. One tile is one side of the block, 1 x 1 m."
+group "Game"
+choice face = side | top "Which side of the block."
+color color = #96633a "Colour of the wood."
+color hoop_color = #6f7278 "Colour of the hoops."
+count staves = 8 in 4..12 "Boards on one side."
+count hoops = 4 in 2..6 step 2 "Hoops around the barrel."
+dial age = 0.25 "Grey wood, splits and rust."
+look "Oak barrel, top": face=top
+look "Dark barrel": color=#5a3a26, hoop_color=#a08040, staves=6, hoops=2
+look "Dark barrel, top": face=top, color=#5a3a26, hoop_color=#a08040, staves=6, hoops=2
+look "Old barrel": color=#8b7a64, staves=10, hoops=6, age=1
+look "Old barrel, top": face=top, color=#8b7a64, staves=10, hoops=6, age=1
+
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 5)
+x = u - 0.5
+y = v - 0.5
+to_side = 0.5 - abs(x)
+to_top = 0.5 - abs(y)
+to_edge = min(to_side, to_top)
+
+// Wood: fibres and year rings along every board, some long splits. a runs along the board, s across it.
+fn timber(a, s, k, base) {
+  g = s + per(k, "gv")
+  fibre = noise("fibre", 3, 100, 5, 0.6, a, g)
+  rings = noise("rings", 1, 22, 4, 0.5, a, g + 0.005 * noise("rb", 4, octaves = 3))
+  split = noise("split", 2, 34, 3, 0.5, a + 0.010 * fibre, g)
+  split = smooth(0.024 + 0.030 * age, 0.004, abs(split)) * smooth(0.10, 0.5, noise("where", 3, 14, 3, 0.5, a, g) + 0.40 * age)
+  c = tint(base, 1 + per(k, "v", -0.13, 0.12) + 0.20 * fibre + 0.17 * rings + 0.05 * grit, per(k, "t", -0.03, 0.04))
+  c = mix(c, tint(#928c80, 0.95 + 0.35 * fibre + 0.2 * rings), 0.55 * age * smooth(-0.5, 0.5, cloud + age - 0.4))
+  return c * (1 - 0.60 * split), 0.0009 * fibre - 0.0035 * split, 0.70 + 0.08 * fibre
+}
+
+// Iron: hammered, with rust where the weather gets at it.
+fn iron(base, h) {
+  dents = noise("dents", 22, octaves = 3)
+  r = cover(noise("rust", 9, octaves = 7, gain = 0.62) - 0.35 * worn(h, 0.008), 0.60 * max(0, age - 0.20), 0.10)
+  c = tint(base, 1 + 0.10 * fine + 0.10 * dents + 0.08 * cloud + 0.22 * worn(h, 0.006))
+  return mix(c, tint(#80431f, 0.85 + 0.4 * fine + 0.2 * grit), r), 0.42 + 0.08 * dents + 0.40 * r, 1 - r
+}
+
+if face == "side" {
+  k = floor(u * staves)
+  s = u - (k + 0.5) / staves
+  d = 0.5 / staves - abs(s) - 0.0022
+  c, dh, r = timber(v, s, k, color)
+  on = smooth(0, 0.003, d)
+  round_ = 1 - (s * 2 * staves) ^ 2 * 0.8
+  belly = sin(PI * v)
+  h = on * (0.006 + 0.012 * round_ + 0.006 * belly + per(k, "z", 0, 0.002)) + dh * on
+  c = c * mix(0.35, 1, on) * (0.80 + 0.20 * round_)
+  // The rim: the ends of the staves, cut at a slant.
+  end = smooth(0.030, 0.024, to_top)
+  c = mix(c, c * 1.35 + 0.02, 0.6 * end)
+  h -= 0.012 * smooth(0.028, 0, to_top)
+  // Hoops: half of them above, half below the belly.
+  half_ = hoops / 2
+  top_ = 0.5 - abs(y)
+  hw = hoops == 6 ? 0.026 : 0.036
+  n = clamp(floor((top_ - 0.045) / (0.36 / half_)), 0, half_ - 1)
+  mid = 0.045 + hw + n * (0.36 / half_) * (hoops == 2 ? 0 : 1) + (hoops == 2 ? 0.10 : 0)
+  hd = hw - abs(top_ - mid)
+  band = smooth(0, 0.003, hd)
+  rx = abs(abs(x) - 0.25) - 0.018
+  rivet = smooth(0.0095, 0.0075, hypot(rx, (top_ - mid)))
+  lap = smooth(0.0015, 0.0035, abs(abs(x) - 0.25 + 0.045)) 
+  hh = 0.026 + 0.006 * belly + 0.005 * (1 - (1 - smooth(0, 0.008, hd)) ^ 2) + 0.007 * rivet * sqrt(clamp(1 - (hypot(rx, top_ - mid) / 0.0095) ^ 2)) - 0.003 * (1 - lap) + 0.0006 * fine
+  ic, ir, im = iron(hoop_color, hh)
+  shadow = smooth(0.016, 0, -hd) * (hd < 0)
+  c = c * (1 - 0.35 * shadow)
+  out color = mix(c, ic * mix(0.6, 1, lap), band)
+  out rough = mix(r, ir, band)
+  out metal = im * band
+  out height = mix(h, max(h, hh), band)
+} else {
+  // From above: the ends of the staves stand around a lid of boards that lies deeper.
+  lying = abs(x) > abs(y)
+  along = lying ? v : u
+  k = floor(along * staves) + (lying ? 20 : 0) + (lying ? x > 0 : y > 0) * 50
+  s = along - (floor(along * staves) + 0.5) / staves
+  lid_d = box(x, y, 0.385, 0.385, 0.13)
+  ring_d = min(0.5 / staves - abs(s), abs(abs(x) - abs(y)) * 0.7) - 0.0022
+  b = floor((u - 0.115) / 0.77 * 5)
+  bs = (u - 0.115) / 0.77 * 5 - b - 0.5
+  bd = (0.5 - abs(bs)) * 0.154 - 0.0022
+  lc, lh, lr = timber(v, bs * 0.154, 100 + b, color)
+  lon = smooth(0, 0.003, bd)
+  lc = lc * mix(0.35, 1, lon) * (1 - 0.45 * smooth(0.06, 0, lid_d))
+  // End grain: short arcs and dark pores.
+  arcs = noise("arcs", 4, 60, 4, 0.55, along + per(k, "ev"), lid_d + 0.10 * s ^ 2 * 40 + per(k, "eu"))
+  ec = tint(color, (1.18 + per(k, "ev2", -0.12, 0.12) + 0.22 * arcs + 0.10 * fine) * mix(0.40, 1, smooth(0, 0.003, ring_d)))
+  in_lid = smooth(-0.002, 0.002, lid_d)
+  h = mix(0.036 * smooth(0, 0.006, ring_d) * (1 - 0.25 * smooth(0.02, 0, -lid_d)) + 0.0010 * arcs, 0.010 * lon + lh, in_lid)
+  c = mix(ec, lc, in_lid)
+  r = mix(0.82, lr, in_lid)
+  // A bung in the lid, a batten across it and the top hoop around everything.
+  bat = box(x, y - 0.13, 0.36, 0.050, 0.004)
+  tc, th, tr = timber(u, y - 0.13, 200, color * 0.86)
+  on = smooth(0, 0.003, bat) * smooth(0, 0.004, lid_d - 0.012)
+  c = mix(c * (1 - 0.35 * smooth(0.014, 0, -bat) * (bat < 0)), tc, on)
+  h = mix(h, 0.024 + th - 0.004 * smooth(0.006, 0, bat), on)
+  nail = smooth(0.011, 0.009, hypot(abs(abs(x) - 0.20) - 0.09, y - 0.13)) * on
+  bung = hypot(x, y + 0.13)
+  hole = smooth(0.062, 0.058, bung)
+  plug = smooth(0.050, 0.046, bung)
+  c = mix(mix(c, color * 0.25, hole), tint(mix(color, #c9a26a, 0.55), 1 + 0.15 * fine + 0.12 * sin(TAU * bung * 70)), plug)
+  h = h - 0.006 * hole * (1 - plug) + 0.016 * plug
+  hd = 0.040 - to_edge
+  band = smooth(0, 0.003, hd)
+  rivet = smooth(0.012, 0.0095, hypot(to_edge - 0.020, abs(abs(lying ? y : x) - 0.25)))
+  hh = 0.040 + 0.004 * smooth(0, 0.008, hd) - 0.010 * smooth(0.008, 0, to_edge) + 0.005 * rivet + 0.0006 * fine
+  metal_on = max(band, nail)
+  ic, ir, im = iron(hoop_color, mix(h, hh, band) + 0.004 * nail)
+  out color = mix(c, ic, metal_on)
+  out rough = mix(r, ir, metal_on)
+  out metal = im * metal_on
+  out height = mix(h, hh, band) + 0.004 * nail
+}

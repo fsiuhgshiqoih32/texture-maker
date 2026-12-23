@@ -1,0 +1,184 @@
+about "Rock with treasure in it: veins, nuggets, gemstones, coal seams or glittering flecks."
+group "Rock"
+color rock_color = #6d6862 "Colour of the rock."
+color ore_color = #e2ae4c "Colour of the ore."
+choice deposit = veins | nuggets | gems | coal | flecks "How the ore sits in the rock."
+dial amount = 0.45 "How rich the rock is."
+count size = 5 in 2..12 "Pieces or veins across the tile."
+dial metal = 1 "1 = bare metal, 0 = stone or crystal."
+dial rugged = 0.6 "How rough and broken the rock is."
+dial glow = 0 "Light inside the ore."
+look "Iron ore": deposit=nuggets, ore_color=#a4563a, metal=0.25, rock_color=#716358, size=6, amount=0.6
+look "Diamond ore": deposit=gems, ore_color=#a8e4ee, metal=0, rock_color=#54575c, size=5, amount=0.5, glow=0.12
+look "Coal seam": deposit=coal, ore_color=#1d1c1e, metal=0, rock_color=#847b6e, size=4, amount=0.6
+look "Ruby in stone": deposit=gems, ore_color=#c21f3f, metal=0, rock_color=#4a4448, size=8, amount=0.7
+look "Copper nuggets": deposit=nuggets, ore_color=#d07a50, metal=1, rock_color=#4f665c, size=8, amount=0.5
+look "Silver glitter": deposit=flecks, ore_color=#dfe2e6, metal=1, rock_color=#3f4247, amount=0.7, size=9, rugged=0.8
+look "Glowing ore": deposit=veins, ore_color=#35d0ff, metal=0, glow=0.95, rock_color=#33363d, size=4, amount=0.55
+
+k = size
+a, b = warp("w1", 3, 0.05, 4)
+a, b = warp("w2", 14, 0.010, 4, a, b)
+// Broken rock: planes of three sizes.
+fn facets(tag, n) {
+  c = cells(tag, n, jitter = 1, u = a, v = b)
+  tilt = per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y
+  return (per(c.id, tag + "z", -0.5, 0.5) + 0.95 * tilt) * smooth(0, 0.10, c.edge), c.id, c.edge
+}
+f1, id1, e1 = facets("f1", 5)
+f2, id2, e2 = facets("f2", 11)
+f3, id3, e3 = facets("f3", 25)
+broad = noise("broad", 3, octaves = 7, gain = 0.52, u = a, v = b)
+fine = noise("fine", 36, octaves = 6, gain = 0.62)
+grit = noise("grit", 160, octaves = 3, gain = 0.8)
+h = 0.014 * broad + rugged * (0.030 * f1 + 0.017 * f2 + 0.0070 * f3) + 0.0020 * fine + 0.0004 * grit
+crack = cracks("crack", 5, 0.0032, 0.25 + 0.3 * rugged)
+h -= 0.008 * crack
+edge = worn(h, 0.010)
+col = tint(rock_color, clamp(0.92 + 0.10 * broad + 0.14 * edge + 0.12 * fine + 0.12 * grit + (0.10 * per(id2, "v", -1, 1) + 0.06 * per(id3, "v", -1, 1)) * rugged, 0.2, 2), 0.05 * noise("hue", 4, octaves = 4))
+speck = cells("speck", 120, jitter = 1)
+col = mix(col, per(speck.id, "sp") < 0.5 ? rock_color * 1.7 : rock_color * 0.4, 0.5 * smooth(0.4, 0.2, speck.near) * (per(speck.id, "si") < 0.12))
+col = mix(col, rock_color * 0.18, 0.85 * crack)
+rough = 0.84 + 0.05 * grit - 0.06 * edge
+
+ore = 0 * u
+light = 0 * u
+if deposit == "veins" {
+  // Veins follow the zero line of a noise; divided by its slope they keep an even width.
+  for j in 0..3 {
+    n = j == 0 ? max(1, round(k * 0.5)) : j == 1 ? k : k * 2
+    f = noise("vein" + j, n, n + 1, octaves = 3, gain = 0.35, u = a, v = b)
+    s = slope(f)
+    d = abs(f) / max(hypot(s.x, s.y), 0.8 * n)
+    where = smooth(-0.35, 0.45, noise("vw" + j, n + 2, octaves = 3) + 1.5 * amount - 0.70 - 0.12 * j)
+    w = (j == 0 ? 0.030 : j == 1 ? 0.014 : 0.0058) * (0.45 + 0.9 * amount) * where * (1 + 0.55 * noise("vt" + j, 13, octaves = 4))
+    in_ = 1 - d / max(w, 0.0004)
+    lump = noise("lump" + j, 30, octaves = 4, gain = 0.55)
+    m = smooth(0, 0.25, in_ + 0.18 * lump) * (w > 0.0012)
+    pale = smooth(-0.9, 0.0, in_ + 0.2 * fine) * (1 - m) * (w > 0.0012)
+    col = mix(col, mix(rock_color, #d8d3cb, 0.55) * (0.9 + 0.2 * fine), 0.55 * pale)      // quartz beside the vein
+    body = sqrt(clamp(1 - (1 - clamp(in_)) ^ 2))
+    h = mix(h, h + w * (0.32 * body + 0.22 * lump * body) + 0.0008, m)
+    ore = max(ore, m)
+    light = max(light, m * (0.45 + 0.55 * body))
+  }
+  l = noise("tone", 22, octaves = 5, gain = 0.6)
+  tone = tint(ore_color, 0.88 + 0.22 * l + 0.10 * grit, 0.03 * l)
+  shine = 0.28 + 0.12 * l
+}
+if deposit == "nuggets" {
+  tone = ore_color
+  shine = 0 * u + 0.4
+  for j in 0..3 {
+    tag = "nug" + j
+    n = round(k * (j == 0 ? 3 : j == 1 ? 1.8 : 1))
+    a2, b2 = warp(tag + "w", n * 3, 0.10 / n, 3)
+    c = cells(tag, n, jitter = 1, u = a2, v = b2)
+    zone = at(noise("zone", 3, octaves = 2), a2 - c.x / n, b2 - c.y / n)
+    is = per(c.id, tag + "is") + 0.30 * zone < 0.12 + 0.70 * amount
+    turn = per(c.id, tag + "t", 0, PI)
+    px = c.x * cos(turn) + c.y * sin(turn)
+    py = (c.y * cos(turn) - c.x * sin(turn)) * per(c.id, tag + "e", 1.1, 1.8)
+    r = per(c.id, tag + "r", 0.22, 0.46)
+    in_ = min(1 - hypot(px, py) / r, 4 * c.edge)
+    lump = noise(tag + "l", n * 6, octaves = 4, gain = 0.5)
+    pocks = cells(tag + "p", n * 8, jitter = 1)
+    m = smooth(0, 0.14, in_ + 0.10 * lump) * is
+    body = sqrt(clamp(1 - (1 - clamp(in_ + 0.05)) ^ 2))
+    pock = smooth(0.40, 0.15, pocks.near) * (per(pocks.id, "pp") < 0.45)
+    rim = smooth(-0.45, 0, in_) * is * (1 - m)
+    h = h - 0.02 / n * rim
+    h = mix(h, blur(h, 0.2 / n) + r * (0.40 * body + 0.14 * lump * body - 0.07 * pock * body) / n, m)
+    col = col * (1 - 0.4 * rim)
+    tone = mix(tone, tint(ore_color, per(c.id, tag + "v", 0.80, 1.15) * (0.92 + 0.28 * lump + 0.12 * grit) * (1 - 0.45 * pock), 0.06 * lump), m)
+    shine = mix(shine, 0.34 + 0.14 * lump + 0.25 * pock + 0.12 * (1 - metal), m)
+    ore = max(ore, m)
+    light = mix(light, 0.5 + 0.5 * body, m)
+  }
+  // The rock around it has taken on a little of its colour.
+  halo = blur(ore, 0.018) * (1 - ore)
+  col = mix(col, ore_color * grey(col) * 2.2, 0.45 * halo)
+}
+if deposit == "gems" {
+  tone = ore_color
+  shine = 0 * u + 0.1
+  for j in 0..3 {
+    tag = "gem" + j
+    n = round(k * (j == 0 ? 2.8 : j == 1 ? 1.6 : 1))
+    c = cells(tag, n, jitter = 1, u = a, v = b)
+    zone = at(noise("zone", 3, octaves = 2), a - c.x / n, b - c.y / n)
+    is = per(c.id, tag + "is") + 0.35 * zone < 0.08 + 0.72 * amount
+    turn = per(c.id, tag + "t", 0, TAU)
+    x = c.x * cos(turn) + c.y * sin(turn)
+    y = c.y * cos(turn) - c.x * sin(turn)
+    r = per(c.id, tag + "r", 0.22, 0.40)
+    // Six sides, a flat table on top, and a slightly tilted seat.
+    side = floor((atan2(y, x) / TAU * 6) + 0.5) 
+    q = cos(atan2(y, x) - side * TAU / 6) * hypot(x, y) * per((side % 6) + 6 * c.id, tag + "cut", 0.85, 1.25) / r
+    flat = 0.36 + 0.5 * (per(c.id, tag + "tx", -1, 1) * x + per(c.id, tag + "ty", -1, 1) * y) / r * 0.4
+    body = min(1 - q, flat)
+    face_ = 1 - q < flat ? side % 6 + 1 : 0
+    in_ = min(1 - q, 5 * c.edge)
+    m = smooth(0, 0.05, in_) * is
+    glint = per(c.id * 8 + face_, tag + "f")
+    // Reflections of the far side show through as small triangles.
+    g = cells(tag + "in", n * 5, jitter = 1, u = u + 0.3 * glint, v = v)
+    inner = per(g.id, tag + "iv") ^ 1.5
+    rim = smooth(-0.35, 0, in_) * is * (1 - m)
+    h = h - 0.03 / n * rim
+    h = mix(h, blur(h, 0.25 / n) + 0.85 * r * min(body, in_) / n + 0.02 / n, m)
+    col = col * (1 - 0.5 * rim)
+    t_ = ore_color * (0.28 + 0.75 * glint * (0.55 + 0.45 * inner) + 0.28 * inner)
+    t_ = mix(t_, mix(ore_color, #ffffff, 0.75), 0.75 * smooth(0.055, 0.0, abs(1 - q - flat)) + 0.35 * smooth(0.86, 1, inner * glint + 0.25))
+    tone = mix(tone, t_, m)
+    shine = mix(shine, 0.05 + 0.10 * glint, m)
+    ore = max(ore, m)
+    light = mix(light, 0.25 + 0.75 * inner * glint + 0.2 * body, m)
+  }
+}
+if deposit == "coal" {
+  // Seams between the layers of the rock, broken into shiny blocks.
+  f = noise("seam", 2, k, 4, 0.45, a, b) + 0.35 * noise("seam2", 6, k * 3, 3, 0.5, a, b)
+  m = cover(f, 0.12 + 0.68 * amount, 0.05)
+  c = cells("cube", 22, 28, jitter = 0.95, u = a, v = b)
+  c2 = cells("cube2", 52, 64, jitter = 1, u = a, v = b)
+  tilt = 0.9 * (per(c.id, "cx", -1, 1) * c.x + per(c.id, "cy", -1, 1) * c.y) + 0.5 * per(c.id, "cz", -1, 1)
+  tilt2 = per(c2.id, "cx", -1, 1) * c2.x + per(c2.id, "cy", -1, 1) * c2.y
+  h = mix(h, blur(h, 0.02) - 0.004 + 0.013 * tilt * smooth(0, 0.08, c.edge) + 0.005 * tilt2, m)
+  joint = smooth(0.06, 0.0, c.edge)
+  tone = tint(ore_color, (0.75 + 0.9 * per(c2.id, "v") ^ 2 + 0.5 * per(c.id, "v")) * (1 - 0.5 * joint) + 0.2 * grit)
+  shine = 0.16 + 0.35 * per(c.id, "r") + 0.18 * per(c2.id, "r")
+  ore = m
+  light = m * joint
+}
+if deposit == "flecks" {
+  tone = ore_color * (0.8 + 0.2 * fine)
+  shine = 0 * u + 0.25
+  for j in 0..3 {
+    tag = "fl" + j
+    n = round(k * (j == 0 ? 11 : j == 1 ? 6.5 : 3.6))
+    c = cells(tag, n, jitter = 1, u = a, v = b)
+    zone = at(noise("zone", 4, octaves = 4), a - c.x / n, b - c.y / n)
+    is = per(c.id, tag + "is") + 0.45 * zone < 0.04 + 0.55 * amount - 0.06 * j
+    r = per(c.id, tag + "r", 0.20, 0.44)
+    turn = per(c.id, tag + "t", 0, PI)
+    in_ = min(box(c.x * cos(turn) + c.y * sin(turn), (c.y * cos(turn) - c.x * sin(turn)) * per(c.id, tag + "e", 1, 2), r, r), c.edge) / r
+    m = smooth(0, 0.12, in_) * is
+    tilt = per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y
+    h = mix(h, h + (0.10 + 0.8 * tilt) * r / n * 0.6, m)
+    tone = mix(tone, tint(ore_color, per(c.id, tag + "v", 0.65, 1.2)), m)
+    shine = mix(shine, per(c.id, tag + "ro", 0.12, 0.35), m)
+    ore = max(ore, m)
+    light = mix(light, 1, m)
+  }
+}
+col = mix(col, tone, ore)
+rough = mix(rough, clamp(shine, 0.04, 1), ore)
+if glow {
+  halo = blur(ore * light, 0.014)
+  out glow = (mix(ore_color, #ffffff, 0.30 * smooth(0.6, 1, light)) * light * ore + ore_color * 0.45 * halo * (1 - ore)) * glow
+}
+out color = col
+out rough = rough
+out metal = ore * metal
+out height = h

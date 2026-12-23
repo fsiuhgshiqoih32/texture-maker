@@ -1,0 +1,45 @@
+about "Leather with pebbled grain, creases and wear."
+group "Cloth and paper"
+color color = #6d3f26 "Leather colour."
+count grain_size = 48 in 16..120 "Pebbles across the tile. Higher is finer leather."
+dial relief = 0.5 "Depth of the grain."
+dial creases = 0.35 "Bending creases."
+dial wear = 0.3 "Rubbed, lighter patches and scuffs."
+dial gloss = 0.45 "0 = suede-dull, 1 = polished."
+look "Black jacket": color=#1f1d1c, gloss=0.9, grain_size=80, wear=0.15
+look "Worn saddle": color=#8a5228, wear=0.9, creases=0.8
+look "Cream sofa": color=#cdbfa6, gloss=0.35, grain_size=60, wear=0.1
+
+k = grain_size
+a, b = warp("w", max(4, floor(k / 6)), 0.9 / k, 3)
+a, b = warp("w2", k, 0.12 / k, 2, a, b)
+c = cells("grain", k, jitter = 1, u = a, v = b)
+pebble = 1 - (1 - smooth(0, 0.34, c.edge)) ^ 1.6
+small = smooth(0, 0.3, cells("grain2", floor(k * 2.1), jitter = 1, u = a, v = b).edge)
+zones = smooth(-0.35, 0.45, noise("zones", 4, octaves = 3))
+grain = pebble * mix(1, 0.72 + 0.28 * small, zones)
+pores = smooth(0.5, 0.8, noise("pores", k * 3, octaves = 2))
+
+// Creases follow the borders between pebbles, as real leather does.
+ca, cb = warp("cw", 5, 0.05, 3, a, b)
+fold = smooth(0.55, 0.98, ridges("crease", 4, 3, 2, 0.6, 11, ca, cb))
+fold = fold * cover(noise("cm", 3, octaves = 3), 0.2 + 0.7 * creases, 0.3) * (creases > 0)
+crease = fold * (0.45 + 0.55 * (1 - pebble))
+
+tone = noise("tone", 4, octaves = 6)
+col = tint(color, 1 + 0.22 * tone + 0.10 * per(c.id, "val", -1, 1), 0.03 * tone)
+col = mix(color * 0.30, col, 0.25 + 0.75 * grain)
+col = mix(col, color * 0.22, clamp(0.75 * crease + 0.35 * pores))
+rough = mix(0.80, 0.24, gloss) + 0.10 * tone + 0.16 * (1 - grain) + 0.1 * pores
+if wear {
+  rub = cover(noise("rub", 3, octaves = 6, gain = 0.55) + 0.25 * grain, 0.65 * wear, 0.25) * grain
+  tan_ = color * 1.75 + rgb(0.035, 0.026, 0.018) * min(1, grey(color) / 0.06)
+  col = mix(col, tan_, 0.6 * rub)
+  scuff = strokes("scuff", floor(60 * wear), 0.12, 0.0009, 0.4, 0.9, 0.03)
+  col = mix(col, tan_, 0.45 * scuff)
+  rough += 0.16 * rub + 0.12 * scuff
+}
+depth = (0.05 + 0.16 * relief) / k
+out color = col
+out rough = rough
+out height = depth * grain - 0.3 * depth * pores - (0.0012 + 1.1 * depth) * crease + 0.0009 * tone

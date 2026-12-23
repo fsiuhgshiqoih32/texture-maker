@@ -1,0 +1,152 @@
+about "Things wound round a handle or a wound: duct tape, gauze bandage, cord or leather strip."
+group "Cloth and paper"
+color color = #8d9093 "The tape, gauze, cord or leather."
+choice kind = tape | bandage | cord | leather "What is wound on."
+count turns = 5 in 2..48 "Turns across the tile."
+count slant = 1 in 0..4 "How steeply it spirals."
+dial wrinkles = 0.5 "Creases and loose, uneven winding."
+dial dirt = 0.35 "Grime from hands and ground."
+dial wear = 0.3 "Rubbed, frayed and torn."
+dial blood = 0 "Blood soaked through."
+look "Silver duct tape": turns=4, wrinkles=0.6, dirt=0.4
+look "Black tape": color=#232426, turns=5, wrinkles=0.45, dirt=0.3, wear=0.25
+look "Clean bandage": kind=bandage, color=#dcd6c6, turns=5, dirt=0.12, wear=0.2
+look "Bloody bandage": kind=bandage, color=#cfc6b0, turns=4, blood=0.7, dirt=0.5, wear=0.45
+look "Olive cord grip": kind=cord, color=#5b6138, turns=28, dirt=0.4, wear=0.35
+look "Twine wrap": kind=cord, color=#a8895a, turns=22, wrinkles=0.7, dirt=0.35, wear=0.5
+look "Leather grip": kind=leather, color=#6a4026, turns=6, dirt=0.45, wear=0.55
+look "Black leather grip": kind=leather, color=#26221f, turns=8, wear=0.45
+
+fine = noise("fine", 100, octaves = 4, gain = 0.7)
+grit = noise("grit", 230, octaves = 2, gain = 0.8)
+broad = noise("broad", 3, octaves = 4)
+mid = noise("mid", 13, octaves = 5, gain = 0.6)
+// Hand winding is never quite even.
+wob = wrinkles * (0.10 * noise("wob", 4, 3, octaves = 3) + 0.035 * noise("wob2", 11, 9, octaves = 3)) + wear * 0.02 * noise("fray", 70, 60, octaves = 3)
+t = v * turns + u * slant + wob * (kind == "cord" ? 2.2 : 1)
+band = floor(t) % turns
+s = frac(t)
+// Along the strip, in tile units.
+along = u
+// One strip goes round and round, so nothing may change at once from turn to turn.
+tone = noise("tone", 2, turns, octaves = 1)
+pitch = 1 / turns
+h = 0.004 * broad
+if kind == "tape" {
+  // Glossy film over a cloth scrim; each turn overlaps the one before.
+  lie = 1 - s
+  h += 0.0042 * lie ^ 0.35 * smooth(0.0, 0.035, s) + 0.0012 * smooth(0.06, 0.0, abs(s - 0.03))
+  a, b = warp("cr", 5, 0.03, 4)
+  crease = ridges("crease", 17, 6, octaves = 3, sharp = 7, u = a + 0.35 * b, v = b)
+  patch = smooth(-0.15, 0.45, noise("where", 6, octaves = 4))
+  h += wrinkles * (0.0028 * blur(crease, 0.0012) * patch + 0.0022 * noise("swell", 9, 5, octaves = 3))
+  sx = abs(frac(u * 96 + 0.06 * fine) - 0.5)
+  sy = abs(frac(v * 96 + 0.06 * grit) - 0.5)
+  scrim = max(smooth(0.10, 0.34, sx), smooth(0.10, 0.34, sy) * 0.8)
+  h += 0.00045 * scrim + 0.00008 * grit
+  col = color * (1 + 0.11 * scrim + 0.05 * tone + 0.06 * broad + 0.03 * fine)
+  col = col * (1 + 0.20 * crease * wrinkles * patch)
+  rough = 0.40 + 0.10 * mid - 0.10 * scrim + 0.04 * fine
+  edge = smooth(0.035, 0.0, s)
+  col = mix(col, col * 1.18, edge)
+  // Torn and rubbed places show the pale threads.
+  torn = cover(0.6 * noise("torn", 7, 22, octaves = 5, gain = 0.6) + 2.2 * edge + 0.7 * crease * patch, 0.14 * wear, 0.10)
+  col = mix(col, mix(color, #b9b4a8, 0.6) * (0.60 + 0.55 * scrim + 0.2 * grit), torn * 0.8)
+  rough = mix(rough, 0.85, torn)
+  under = smooth(0.80, 1.0, s)
+  col = col * (1 - 0.42 * under ^ 2)
+  dirtwhere = edge * 1.4 + under
+}
+if kind == "bandage" {
+  // Open gauze weave, stretched and frayed, in soft overlapping turns.
+  lie = 1 - s
+  ragged = s + 0.030 * noise("edge", 60, 40, octaves = 3) * (0.4 + wear)
+  body = smooth(0.0, 0.10, ragged)
+  h += 0.0055 * lie ^ 0.5 * body + wrinkles * (0.0028 * noise("fold", 4, 16, octaves = 4) + 0.0014 * ridges("fold2", 8, 26, octaves = 2, sharp = 5))
+  wa = u * 110 + 0.55 * noise("wa", 24, octaves = 3)
+  wb = v * 110 + 0.55 * noise("wb", 24, octaves = 3)
+  warp_ = abs(frac(wa) - 0.5) * 2
+  weft = abs(frac(wb) - 0.5) * 2
+  thread = max(smooth(0.25, 0.85, warp_), smooth(0.25, 0.85, weft))
+  h += 0.0011 * thread + 0.0004 * fine
+  col = color * (0.80 + 0.22 * thread + 0.05 * tone + 0.06 * broad + 0.05 * fine)
+  rough = 0.90 + 0.07 * grit
+  col = col * (1 - 0.34 * smooth(0.72, 1.0, s) ^ 2)
+  loose = smooth(0.66, 0.9, noise("loose", 26, 90, octaves = 2)) * smooth(0.16, 0.0, abs(s - 0.04)) * wear
+  col = mix(col, color * 1.08, loose)
+  h += 0.0016 * loose
+  hole = cover(noise("holes", 12, octaves = 6, gain = 0.65), 0.10 * wear ^ 1.5, 0.08)
+  col = col * (1 - 0.45 * hole)
+  h -= 0.002 * hole
+  dirtwhere = smooth(0.7, 1.0, s) + 0.5 * body * smooth(0.2, 0.0, s)
+}
+if kind == "cord" {
+  // Round cord laid turn against turn, braided or twisted.
+  round_ = sqrt(max(0, 1 - (2 * s - 1) ^ 2))
+  gape = (0.05 + 0.08 * noise("gape", 3, turns, octaves = 1)) * wrinkles
+  round_ = sqrt(max(0, 1 - (clamp((2 * s - 1) / (1 - gape), -1, 1)) ^ 2))
+  h += 0.62 * pitch * round_
+  nt = 2 * round(turns * 1.2)
+  twist = frac(u * nt + s * 0.9 + 0.6 * noise("ph", 3, turns, octaves = 1))
+  strand = sqrt(abs(sin(PI * twist)))
+  braid = 1 - abs(2 * frac(s * 2.0 + (floor(u * nt + s * 0.9) % 2) * 0.5) - 1)
+  h += 0.10 * pitch * strand * round_ + 0.03 * pitch * braid * round_ + 0.00025 * fine + 0.00015 * grit
+  col = color * (0.82 + 0.22 * strand + 0.07 * tone + 0.09 * fine + 0.07 * grit)
+  col = col * (0.40 + 0.60 * round_ ^ 0.6)
+  rough = 0.78 + 0.12 * grit - 0.10 * wear * round_
+  fuzz = cover(noise("fuzz", 90, 60, octaves = 3, gain = 0.75) + 0.5 * round_, 0.14 * wear, 0.1)
+  col = mix(col, color * 1.35 + #14120c, fuzz * 0.6)
+  h += 0.0006 * fuzz
+  dirtwhere = (1 - round_) * 1.6
+}
+if kind == "leather" {
+  // A leather strip wound with a narrow overlap, polished where the hand holds it.
+  lie = 1 - s
+  body = smooth(0.0, 0.07, s)
+  h += 0.0072 * body * (0.45 + 0.55 * lie ^ 0.4) + wrinkles * 0.0022 * noise("sag", 5, 11, octaves = 4)
+  a, b = warp("gr", 30, 0.008, 3)
+  pores = cells("grain", 90, jitter = 1, u = a, v = b)
+  grain = smooth(0.0, 0.30, pores.edge)
+  c, d = warp("cr", 7, 0.025, 4)
+  crease = ridges("crease", 9, 26, octaves = 3, sharp = 6, u = c, v = d) * smooth(-0.2, 0.4, noise("cz", 7, octaves = 4))
+  h += 0.00050 * grain - 0.0016 * crease * wrinkles + 0.00012 * grit
+  col = color * (0.90 + 0.12 * grain + 0.09 * tone + 0.16 * broad + 0.14 * mid + 0.05 * fine)
+  col = col * (1 - 0.30 * crease * wrinkles)
+  rough = 0.52 + 0.14 * mid - 0.05 * grain + 0.04 * fine
+  edge = smooth(0.11, 0.02, s) * body
+  rub = cover(noise("rub", 8, octaves = 7, gain = 0.66) + 1.3 * edge + 0.5 * lie, 0.50 * wear, 0.35)
+  col = mix(col, col * 1.55 + #140c06, rub * 0.7)
+  rough = mix(rough, 0.34 + 0.2 * fine, rub * 0.7)
+  // Stitching along the upper edge.
+  sd = abs(s - 0.14) * pitch
+  dash = smooth(0.30, 0.20, abs(frac(u * 46) - 0.5))
+  stitch = smooth(0.0022 + pixel, 0.0022 - pixel, sd) * dash
+  col = mix(col, color * 1.7 + #2a2216, stitch * 0.75)
+  h += 0.0009 * stitch - 0.0006 * smooth(0.0045, 0.0, sd)
+  col = col * (1 - 0.45 * smooth(0.78, 1.0, s) ^ 2) * (1 - 0.35 * (1 - body))
+  dirtwhere = smooth(0.7, 1.0, s) + (1 - body)
+}
+if dirt {
+  grime = cover(noise("grime", 4, octaves = 8, gain = 0.68) + 0.55 * dirtwhere + 0.18 * grit, 0.70 * dirt, 0.6)
+  col = mix(col, #3d3122 * (0.8 + 0.3 * fine + 0.2 * grit), grime * (0.25 + 0.50 * dirt))
+  speck = smooth(0.60, 0.80, noise("speck", 80, octaves = 3, gain = 0.75)) * dirt
+  col = mix(col, #241c12, 0.55 * speck)
+  rough = mix(rough, 0.88, grime * dirt)
+}
+if blood {
+  wetness = noise("blood", 3, octaves = 8, gain = 0.66) + 0.12 * fine
+  soak = cover(wetness, 0.55 * blood, 0.10)
+  core = cover(wetness, 0.25 * blood, 0.10)
+  rim = clamp(soak - cover(wetness, 0.55 * blood - 0.06, 0.08))
+  stain = mix(#8a2a1e, #47100c, core) * (0.85 + 0.2 * fine)
+  col = mix(col, col * stain * 1.9, soak * 0.55)
+  col = mix(col, stain, soak * (0.30 + 0.55 * core))
+  col = mix(col, #3a120c, rim * 0.6)
+  spot = cells("drop", 14, jitter = 1)
+  drop = smooth(0.22, 0.10, spot.near / per(spot.id, "s", 0.4, 1.2)) * (per(spot.id, "on") < 0.3 * blood)
+  col = mix(col, #4a130e, drop * 0.85)
+  rough = mix(rough, 0.62, core * blood)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

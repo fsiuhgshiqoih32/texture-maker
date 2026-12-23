@@ -1,0 +1,224 @@
+about "Walls of earth: sun-dried mud bricks, or clay and straw daub that has fallen off the woven sticks."
+group "Walls"
+color color = #9d7b57 "Clay."
+color straw_color = #b49b68 "Straw in the clay."
+color wash_color = #d6cfbd "Limewash."
+choice kind = adobe | daub "Mud bricks, or daub on woven sticks."
+dial straw = 0.55 "Straw in the clay."
+dial fallen = 0.35 "Broken and fallen parts."
+dial erosion = 0.4 "Washed out by rain."
+dial cracks = 0.45 "Shrinkage cracks."
+dial limewash = 0 "Old white paint that is left."
+look "Weathered adobe": erosion=1, fallen=0.7, straw=0.4, color=#94775a
+look "Red earth bricks": color=#9a6244, straw=0.35, erosion=0.25, fallen=0.2
+look "Wattle and daub": kind=daub, color=#967452, fallen=0.4
+look "Limewashed daub": kind=daub, color=#8d7053, limewash=0.85, fallen=0.25, straw=0.45
+look "Ruined daub": kind=daub, color=#83694f, fallen=0.85, erosion=0.8, cracks=0.8, straw=0.6
+
+broad = noise("broad", 3, octaves = 5, gain = 0.55)
+cloud = noise("cloud", 8, octaves = 7, gain = 0.6)
+fine = noise("fine", 55, octaves = 5, gain = 0.68)
+grit = noise("grit", 230, octaves = 3, gain = 0.85)
+stone = pebbles("stone", 84, 0.20, 0.30, 0)
+big = pebbles("big", 30, 0.05, 0.30, 0)
+
+if kind == "adobe" {
+  // Bricks formed by hand in a box: no two alike, set in the same mud.
+  a, b = warp("set", 5, 0.008, 4)
+  k = bricks(5, 16, 0.5, u = a, v = b)
+  ragged = 0.0045 * noise("rag", 24, octaves = 5, gain = 0.6) + 0.0012 * fine
+  hw = k.w / 2 - 0.004 - per(k.id, "cut", 0, 0.007)
+  hh = k.h / 2 - 0.0045 - per(k.id, "cuth", 0, 0.0035)
+  x = k.x - per(k.id, "ox", -0.005, 0.005)
+  y = k.y - per(k.id, "oy", -0.0022, 0.0022) + x * per(k.id, "rot", -0.05, 0.05)
+  d = box(x, y, hw, hh, 0.011) + ragged
+  // Corners and whole ends that broke away.
+  ang = per(k.id, "ang", 0, TAU)
+  off = x * cos(ang) / k.w + y * sin(ang) / k.h - per(k.id, "reach", 0.18, 0.42) + 0.16 * noise("break", 22, octaves = 5, gain = 0.6)
+  broke = smooth(0, 0.02, off) * (per(k.id, "br") < 0.6 * fallen)
+  gone = per(k.id, "gone") < 0.10 * fallen * fallen
+  face = smooth(-0.0012, 0.0035, d)
+  dome = sqrt(smooth(-0.001, 0.016, d))
+  lump = noise("lump", 13, octaves = 6, gain = 0.6)
+  bh = 0.0145 + 0.0055 * dome + per(k.id, "z", -0.0028, 0.0028) + per(k.id, "tx", -0.03, 0.03) * x + per(k.id, "ty", -0.09, 0.09) * y + 0.0026 * lump
+  bh -= broke * (0.008 + 0.005 * smooth(0, 0.3, off) + 0.003 * noise("chunk", 40, octaves = 4, gain = 0.65))
+  mort = 0.0098 + 0.0036 * noise("mort", 22, octaves = 5, gain = 0.65) + 0.001 * fine
+  h = mix(mort, max(bh, mort - 0.003), face)
+  h = mix(h, 0.001 + 0.004 * noise("hole", 20, octaves = 5, gain = 0.65) + 0.001 * fine, gone * face)
+  shade = per(k.id, "v", -1, 1)
+  soil = per(k.id, "soil")
+  clay = soil < 0.16 ? color * rgb(1.01, 0.92, 0.85) : soil > 0.84 ? saturate(color, 0.83) * 1.05 : color
+  brick = tint(clay, 1.04 + 0.09 * shade, per(k.id, "w", -0.02, 0.022))
+  mud = tint(saturate(color, 0.84), 0.77 + 0.14 * cloud + 0.10 * noise("mudg", 90, octaves = 3))
+  col = mix(mud, brick, face * (1 - gone))
+  col = col * (1 - 0.16 * broke * face)
+  inside = max(broke, gone) * face
+  joint = 1 - face
+  // Rain eats into the bricks in soft hollows, running downwards.
+  run = drip(clamp(noise("eat", 8, 5, 6, 0.62) - 0.12), 0.09)
+  eat = cover(noise("wear", 4, octaves = 8, gain = 0.6) + 0.9 * run + 0.4 * lump, 0.75 * erosion, 0.22) * smooth(0, 0.15, erosion)
+  rills = ridges("rill", 34, 5, 4, 0.6, 3)
+  h -= eat * (0.008 + 0.003 * rills + 0.0025 * noise("pit", 70, octaves = 4, gain = 0.7)) * (0.4 + 0.6 * face)
+  col = col * (1 - 0.06 * eat) * (1 + 0.05 * eat * rills)
+  crack = max(cracks("crack", 6, 0.0022, 0.8 * cracks), 0.7 * cracks("hair", 16, 0.0011, 0.6 * cracks)) * face
+  h -= 0.0045 * crack
+  col = col * (1 - 0.45 * crack)
+  wall = 1 - 0.0 * u
+  wattle = 0 * u
+}
+else {
+  // Daub: thrown on and smoothed with flat hands.
+  a, b = warp("hand", 4, 0.045, 4)
+  smear = noise("smear", 5, 13, 5, 0.55, a, b)
+  lump = noise("lump", 15, octaves = 6, gain = 0.58)
+  dh = 0.0340 + 0.0055 * broad + 0.0030 * smear + 0.0019 * lump
+  crack = max(cracks("crack", 4, 0.0025, 0.95 * cracks), 0.75 * cracks("hair", 13, 0.0013, 0.8 * cracks))
+  dh -= 0.0060 * crack
+  ta, tb = warp("torn", 9, 0.022, 5)
+  field = noise("gone", 3, octaves = 8, gain = 0.56, u = ta, v = tb) + 0.10 * lump + 0.25 * crack
+  much = 0.52 * fallen
+  gone = cover(field, much, 0.0015) * smooth(0, 0.05, fallen)
+  thin = cover(field, min(1, much + 0.085), 0.02) * (1 - gone) * smooth(0, 0.05, fallen)
+  dh -= thin * (0.0075 + 0.003 * noise("flake", 30, octaves = 4, gain = 0.65))
+  run = drip(clamp(noise("eat", 9, 6, 6, 0.62) - 0.14), 0.12)
+  eat = cover(noise("wear", 4, octaves = 8, gain = 0.6) + 0.9 * run, 0.7 * erosion, 0.25) * smooth(0, 0.15, erosion)
+  dh -= eat * (0.005 + 0.003 * ridges("rill", 40, 6, 4, 0.6, 3) + 0.002 * noise("pit", 75, octaves = 4, gain = 0.7))
+
+  // The wattle: thin rods woven in front of one stake and behind the next.
+  stakes = 8
+  rows = 58
+  ya = v * rows + 0.42 * noise("wave", 7, 4, 4, 0.55) + 0.12 * sin(PI * u * stakes)
+  j = floor(ya) % rows
+  fy = ya - floor(ya) - 0.5 - per(j, "lift", -0.08, 0.08)
+  thick = per(j, "th", 0.62, 1.05) * (1 + 0.16 * noise("knot", 26, 58, 2, 0.6))
+  r = 0.5 * thick
+  prof = sqrt(clamp(1 - (fy / r) ^ 2))
+  rod = abs(fy) < r
+  weave = cos(PI * (u * stakes + j % 2))
+  rz = 0.0125 + 0.0068 * weave + prof * r / rows
+  splinter = noise("splinter", 40, 260, 3, 0.7)
+  broken = noise("snap", 6, 58, 2, 0.6, u + 0.008 * splinter, (j + 0.5) / rows) > 0.42
+  rz = rod && !broken ? rz : -0.02
+  sid = round(u * stakes) % stakes
+  sx = wrap(u - round(u * stakes) / stakes) + 0.004 * noise("bend", 2, 5, 3) + 0.0015 * noise("sbump", 40, 40, 2)
+  sr = per(sid, "sr", 0.0105, 0.0150)
+  sz = abs(sx) < sr ? 0.0075 + sqrt(clamp(1 - (sx / sr) ^ 2)) * sr * 0.9 : -0.02
+  back = 0.001 + 0.0045 * noise("back", 14, octaves = 6, gain = 0.62) + 0.001 * fine
+  // Clay that still clings between the rods.
+  cl = cover(noise("cling", 11, octaves = 7, gain = 0.62), 0.42 - 0.2 * erosion, 0.04)
+  clay_h = back + cl * (0.0155 + 0.006 * noise("clh", 30, octaves = 5, gain = 0.65) - back)
+  grain = noise("bark", 14, 240, 4, 0.65, u, v + per(j, "bv"))
+  grain2 = noise("bark2", 240, 14, 4, 0.65, u + per(sid, "bu"), v)
+  scales_ = noise("scales", 130, 260, 3, 0.75)
+  peel = smooth(0.1, 0.3, noise("peel", 12, 58, 4, 0.66, u + 0.01 * splinter, (j + 0.5) / rows) + 0.25 * noise("peel2", 70, 140, 3))
+  node = cells("node", 30, 58, jitter = 1)
+  knot = smooth(0.3, 0.1, hypot(node.x * 2.4, node.y)) * (per(node.id, "k") < 0.2)
+  // Bark: ridges along the rod, rough scales, knots and places that peeled.
+  rz += rod && !broken ? (0.00085 * grain + 0.0005 * scales_ + 0.0009 * knot - 0.0007 * peel) : 0
+  sz += abs(sx) < sr ? 0.0012 * grain2 + 0.0006 * scales_ : 0
+  wh = max(rz, sz, clay_h)
+  isrod = rz >= sz && rz > clay_h
+  isstake = sz > rz && sz > clay_h
+  rodcol = tint(#5a4632, per(j, "rc", 0.68, 1.35) * (1 + 0.5 * grain + 0.45 * scales_ + 0.10 * grit), per(j, "rw", -0.05, 0.07))
+  rodcol = mix(rodcol, #857b6d * (1 + 0.45 * grain + 0.3 * scales_), 0.65 * smooth(-0.2, 0.4, noise("greyed", 9, 20, 5, 0.6)))
+  rodcol = mix(rodcol, #957a57 * (1 + 0.45 * grain + 0.25 * scales_), 0.6 * peel)
+  lent = smooth(0.35, 0.6, noise("lent", 90, 200, 2, 0.7))
+  rodcol = rodcol * (1 + 0.45 * lent) * (1 - 0.6 * knot)
+  stakecol = tint(#4c3b2b, 1 + 0.5 * grain2 + 0.45 * scales_ + 0.10 * grit + per(sid, "sc", -0.15, 0.25), 0.02)
+  // Clay dust and smears stay on the wood.
+  smeared = cover(noise("smeared", 13, octaves = 7, gain = 0.66), 0.4, 0.2)
+  rodcol = mix(rodcol, color * (0.9 + 0.2 * fine), 0.6 * smeared)
+  stakecol = mix(stakecol, color * (0.9 + 0.2 * fine), 0.6 * smeared)
+  claycol = tint(color, 0.80 + 0.12 * cloud + 0.10 * fine)
+  wcol = isrod ? rodcol * (0.75 + 0.25 * prof) : isstake ? stakecol : claycol
+  // The deeper, the darker.
+  depth = clamp((wh + 0.002) / 0.022)
+  wcol = wcol * (0.30 + 0.75 * depth)
+  shadow = smooth(0.0, 0.75, blur(1 - gone, 0.009)) * gone
+  wcol = wcol * (1 - 0.45 * shadow)
+
+  col = tint(color, 1 + 0.10 * cloud + 0.07 * broad + 0.05 * smear, 0.012 * cloud)
+  col = mix(col, saturate(col, 0.8) * 1.16, 0.75 * smooth(0.0, 0.45, noise("dry", 5, octaves = 7, gain = 0.62)))
+  col = col * (1 - 0.17 * smooth(0.05, 0.4, noise("damp", 4, octaves = 8, gain = 0.66)))
+  col = col * (1 - 0.55 * crack) * (1 - 0.08 * eat)
+  col = mix(col, col * 0.90, thin)
+  // The torn rim of the daub throws a little shadow and shows paler clay.
+  col = mix(col, wcol, gone)
+  h = mix(dh, wh, gone)
+  wall = 1 - gone
+  wattle = gone
+  joint = 0 * u
+  inside = thin
+}
+
+// Grain of the clay: sand, small stones and the holes left by rotted straw.
+slots = max(strokes("slot", 700, 0.014, 0.0022, 0, PI, 0.1), strokes("slot2", 900, 0.008, 0.0018, 0, PI, 0.1))
+ha, hb = warp("hw", 70, 0.0036, 4)
+holes = cells("holes", 100, jitter = 1, u = ha, v = hb)
+hole = smooth(0.46, 0.14, holes.near / per(holes.id, "s", 0.15, 1.1)) * (per(holes.id, "on") < 0.10)
+// Stones are never round: bend the pebbles.
+pa0, pb0 = warp("sw", 45, 0.0065, 3)
+sx_ = at(stone.x, pa0, pb0)
+sy_ = at(stone.y, pa0, pb0)
+bx_ = at(big.x, pb0, pa0)
+by_ = at(big.y, pb0, pa0)
+h += wall * (0.0010 * fine + 0.00035 * grit + 0.55 * sx_ * sy_ + 0.5 * bx_ * by_ - 0.0016 * slots * straw - 0.0016 * hole)
+col = col * (1 + wall * (0.11 * fine + 0.15 * grit))
+col = col * (1 - wall * (0.20 * slots * straw + 0.18 * hole))
+mottle = noise("mottle", 24, octaves = 6, gain = 0.66)
+sand = cells("sand", 190, jitter = 1)
+col = col * (1 + wall * (0.13 * mottle + 0.20 * smooth(0.4, 0.15, sand.near) * (per(sand.id, "on") < 0.09) - 0.14 * smooth(0.4, 0.15, sand.near) * (per(sand.id, "on") > 0.92)))
+h += wall * 0.0007 * mottle
+sc = per(floor(at(stone.id, pa0, pb0) + 0.5), "c")
+st = sc < 0.45 ? color * 1.25 : sc < 0.75 ? #8f806c : #5f5142
+col = mix(col, st * (1 + 0.15 * grit), wall * 0.65 * sy_)
+col = mix(col, tint(#8c7d6a, per(floor(at(big.id, pb0, pa0) + 0.5), "v", 0.7, 1.2) + 0.15 * grit), wall * 0.7 * by_)
+
+// Limewash that is coming off in flakes.
+painted = 0 * u
+if limewash {
+  pa, pb = warp("pw", 16, 0.010, 5)
+  pf = noise("lime", 3, octaves = 9, gain = 0.62, u = pa, v = pb) + 0.25 * broad - 0.5 * inside
+  painted = cover(pf, limewash * 0.9, 0.004) * wall * (1 - gone)
+  thinp = cover(noise("chalk", 9, 20, 6, 0.62), 0.45, 0.4)
+  wc = tint(wash_color, 1 + 0.05 * cloud + 0.05 * fine + 0.05 * grit + 0.03 * broad)
+  col = mix(col, wc * (1 - 0.45 * (kind == "daub") * crack), painted * (0.96 - 0.38 * thinp * thinp))
+  h += 0.0006 * painted
+}
+
+// Chopped straw lies in the clay; some ends stick out.
+under = h
+clump = clamp(0.5 + 1.1 * noise("clump", 7, octaves = 4))
+scatter bits (92, each = 2) {
+  keep = rnd() < straw * (0.2 + 0.5 * at(wall)) * (0.35 + 1.3 * at(clump)) && rnd() > 0.85 * at(painted)
+  shape = "stick"
+  angle = rnd(0, TAU)
+  length = rnd(0.004, 0.022) * (rnd() < 0.07 ? 1.7 : 1)
+  width = rnd(0.0005, 0.0012)
+  bend = gauss(0.34)
+  rise = 0
+  z = at(under) - 0.0024 + 0.0020 * rnd()
+  crease = 0.7
+  own = tint(straw_color, rnd(0.58, 1.18), gauss(0.05))
+  own = rnd() < 0.22 ? own * 0.55 : own
+  color = mix(own * 0.94, at(col), rnd(0.12, 0.62))
+  rough = 0.7
+}
+p = draw(bits)
+// Mud is smeared over the straw, so only pieces of each stalk show.
+showing = 0.40 + 0.60 * cover(noise("smother", 90, octaves = 3, gain = 0.7), 0.6, 0.25)
+on = p.cover * smooth(-0.0012, 0.0, p.height - h) * showing
+col = mix(col, mix(p.color, col, 0.12), on)
+h = mix(h, max(h, p.height - 0.0002), on)
+rough = 0.95 + 0.03 * grit - 0.14 * on - 0.05 * painted
+
+// Dust in the hollows, light on what sticks out.
+low = clamp((blur(h, 0.008) - h) / 0.006)
+rub = clamp(worn(h, 0.005))
+col = col * (1 - 0.24 * low) * (1 + 0.10 * rub)
+stain = cover(noise("stain", 3, 2, 7, 0.6) + 0.5 * drip(clamp(noise("src", 10, 6, 5, 0.6) - 0.2), 0.2), 0.3, 0.4)
+col = col * (1 - 0.14 * stain * (0.4 + erosion))
+out color = col
+out rough = clamp(rough)
+out height = h
+out normal = mix(normals(h), mix(normals(under), p.normal, 0.6), on)

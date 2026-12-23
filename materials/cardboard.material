@@ -1,0 +1,46 @@
+about "Brown cardboard with folds, tape and worn edges."
+group "Cloth and paper"
+color color = #b08a5e "Cardboard colour."
+dial ribs = 0.5 "How much the waves inside show through."
+dial creases = 0.3 "Dents and folds."
+dial stains = 0.2 "Water marks and dirt."
+count tape = 0 in 0..2 "Strips of packing tape across."
+look "Moving box": tape=1, creases=0.4
+look "Old and damp": stains=0.9, creases=0.8, color=#9c7a52
+look "Wrapping paper": ribs=0, creases=0.6, color=#b98d5b
+look "White card": color=#dcd8cf, ribs=0.3, creases=0.1, stains=0.05
+
+pulp = noise("pulp", 90, 60, 4, 0.7)
+cloud = noise("cloud", 4, octaves = 6)
+a, b = warp("w", 3, 0.0015)
+wave = 0.5 + 0.5 * cos(TAU * b * 64)
+dent = noise("dent", 5, octaves = 4)
+f1 = ridges("fold", 3, octaves = 2, sharp = 26, u = a, v = b) * cover(noise("fw", 3, octaves = 3), 0.15 + 0.6 * creases, 0.2) * (creases > 0)
+h = 0.00055 * ribs * wave + 0.0060 * creases * dent - 0.0016 * f1 + 0.00010 * pulp
+col = tint(color, 0.98 + 0.05 * cloud + 0.05 * pulp + 0.05 * ribs * (wave - 0.5), 0.02 * cloud)
+flecks = strokes("flecks", 900, 0.008, 0.0004, 0, PI, 0.1)
+light_ = strokes("light", 900, 0.007, 0.0004, 0, PI, 0.1)
+col = mix(col, color * 0.55, 0.45 * flecks)
+col = mix(col, color * 1.4 + 0.03, 0.35 * light_)
+col = mix(col, color * 1.3 + 0.02, 0.45 * f1)
+rough = 0.86 + 0.04 * pulp
+if stains {
+  field = noise("stain", 3, octaves = 6, gain = 0.5)
+  spot = cover(field, 0.5 * stains, 0.03)
+  rim = spot * (1 - cover(field, 0.42 * stains, 0.10))
+  col = mix(col, col * rgb(0.66, 0.58, 0.47), clamp(0.5 * spot + 0.6 * rim))
+  h += 0.0010 * spot * noise("warped", 12, 5, 3)
+}
+for k in 0..tape {
+  y = wrap(v - (k + 0.5) / max(tape, 1) - 0.004 * noise("tl" + k, 1, 1, 2))
+  on = smooth(0.0565, 0.0560, abs(y))
+  bubble = smooth(0.25, 0.7, noise("tb" + k, 14, 7, 4)) * on
+  wrinkle = noise("tw" + k, 6, 60, 3)
+  col = mix(col, mix(color * 0.80, #c79a5c, 0.35) * (1 + 0.05 * wrinkle), 0.75 * on)
+  col = mix(col, col * 1.18, 0.5 * bubble)
+  rough = mix(rough, 0.16 + 0.05 * wrinkle + 0.1 * bubble, on)
+  h = mix(h, 0.5 * h + 0.0006 + 0.0005 * bubble + 0.00006 * wrinkle, on)
+}
+out color = col
+out rough = rough
+out height = h

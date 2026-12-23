@@ -1,0 +1,273 @@
+about "Fresh snow with soft drifts, clumps and glitter."
+group "Ground"
+color color = #e3e9ef "Snow colour."
+dial drifts = 0.5 "Soft waves blown by the wind."
+dial clumps = 0.4 "Lumpy, crumbly surface."
+dial glitter = 0.4 "Sparkling crystals."
+dial melted = 0 "Bare ground showing through."
+color ground_color = #54463a "Colour of the bare ground."
+choice prints = none | boots | paws | birds | skis | tyres "Tracks in the snow."
+dial crust = 0 "Frozen crust that breaks into plates."
+choice litter = none | needles | grit | leaves "What lies on it."
+look "Powder": clumps=0.1, drifts=0.7, glitter=0.8
+look "Melting": melted=0.45, clumps=0.7, glitter=0.1
+look "Trampled": clumps=1, drifts=0.2
+look "Footprints": prints=boots, clumps=0.15, drifts=0.4
+look "Ski tracks": prints=skis, clumps=0.05, drifts=0.5, glitter=0.7
+look "Paw prints": prints=paws, clumps=0, drifts=0.35, color=#dfe7f2
+look "Icy crust": crust=0.9, clumps=0.1, drifts=0.3, color=#cfe0ee, glitter=0.2
+look "Dirty city snow": litter=grit, prints=tyres, color=#b9b6b1, clumps=0.8, melted=0.15, glitter=0, ground_color=#3a3a3b
+look "Forest snow": litter=needles, clumps=0.3, drifts=0.5
+look "First snow": litter=leaves, melted=0.55, clumps=0.2, drifts=0.2, ground_color=#4a4a26
+look "Bird tracks": prints=birds, clumps=0, drifts=0.8, glitter=0.6
+
+swell = noise("swell", 2, 3, 4, 0.42)
+sa, sb = warp("sw", 3, 0.08)
+wind = noise("wind", 4, 11, 4, 0.45, sa, sb)
+fine = noise("fine", 60, octaves = 5, gain = 0.6)
+grain = noise("grain", 280, octaves = 2, gain = 0.7)
+a, b = warp("cw", 30, 0.008, 3)
+c = cells("clump", 26, u = a, v = b)
+lump = smooth(0, 0.6, c.edge) * per(c.id, "s") ^ 2
+rubble = cover(noise("rubble", 5, octaves = 5, gain = 0.6), 0.15 + 0.85 * clumps, 0.4) * clumps
+h = 0.022 * drifts * swell + 0.010 * drifts * wind + rubble * (0.016 * lump + 0.004 * fine) + 0.0006 * fine + 0.00018 * grain
+
+// Shapes of prints. x and y are in lengths of the print, toes up; above 0 is inside.
+fn boot(x, y, side) {
+  bent = x - side * 0.05 * cos(PI * y)
+  front = 0.17 * (1 - hypot(bent / 0.17, (y + 0.20) / 0.30))
+  heel = 0.13 * (1 - hypot(bent / 0.135, (y - 0.33) / 0.17))
+  waist = box(bent, y - 0.10, 0.095, 0.26, 0.06)
+  return max(front, heel, waist)
+}
+fn sole(x, y) {
+  // Zigzag bars, a gap in front of the heel and a rim all around.
+  bar = (y * 9 + abs((x * 6) % 1 - 0.5) * 1.3) % 1
+  return smooth(0.10, 0.25, bar) * smooth(0.72, 0.57, bar) * smooth(0.012, 0.03, abs(y - 0.16))
+}
+fn seg(x, y, ax, ay, bx, by) {
+  dx = bx - ax
+  dy = by - ay
+  t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+  return hypot(x - ax - t * dx, y - ay - t * dy)
+}
+fn paw(x, y) {
+  pad = 0.20 * (1 - hypot(x / 0.23, (y - 0.17 + 0.5 * abs(x) ^ 1.5) / 0.19))
+  inner = 0.10 * (1 - hypot((abs(x) - 0.125) / 0.095, (y + 0.27) / 0.145))
+  outer = 0.10 * (1 - hypot((abs(x) - 0.33) / 0.090, (y + 0.06) / 0.135))
+  claw = 0.030 - hypot(abs(x) - 0.125, (y + 0.46) * 0.6)
+  return max(pad, inner, outer, claw)
+}
+fn bird(x, y) {
+  d = min(seg(x, y, 0, 0.12, 0, -0.48), seg(x, y, 0, 0.12, 0.34, -0.30), seg(x, y, 0, 0.12, -0.34, -0.30))
+  return 0.045 - min(d, seg(x, y, 0, 0.12, 0, 0.42))
+}
+// Where the prints of trail k lie: left (s = 0) and right (s = 1) in turn, `steps` of each along the tile.
+fn walk(k, s, trails, steps, size, apart) {
+  start = rand("start", k)
+  q = v * steps + 0.5 * s + start
+  j = floor(q)
+  id = (j % steps) + steps * s + 100 * k
+  way = 0.035 * sin(TAU * ((j + 0.5 - 0.5 * s) % steps) / steps + TAU * rand("bend", k))
+  x = wrap(u - (k + 0.5) / trails - rand("beside", k, -0.12, 0.12) / trails - way - (s - 0.5) * 2 * apart)
+  y = (q - j - 0.5) / steps - per(id, "ahead", -0.012, 0.012)
+  turn = per(id, "turn", -0.16, 0.16) + (k % 2) * PI + (s - 0.5) * 0.18 * (1 - 2 * (k % 2))
+  return (x * cos(turn) + y * sin(turn)) / size, (y * cos(turn) - x * sin(turn)) / size, id
+}
+packed = 0 * u             // snow pressed hard
+if prints == "boots" || prints == "paws" || prints == "birds" {
+  size = prints == "boots" ? 0.170 : prints == "paws" ? 0.085 : 0.060
+  trails = prints == "boots" ? 3 : prints == "paws" ? 5 : 6
+  steps = prints == "boots" ? 3 : prints == "paws" ? 6 : 8
+  apart = prints == "boots" ? 0.045 : prints == "paws" ? 0.032 : 0.018
+  soft = 0.0016 * noise("rag", 40, octaves = 3)
+  for k in 0..trails {
+    for s in 0..2 {
+      x, y, id = walk(k, s, trails, steps, size, apart)
+      if prints == "boots" { d = boot(x, y, 2 * s - 1) * size + soft }
+      if prints == "paws" { d = max(paw(x, y), 0.6 * (0.40 - hypot(x, y * 0.95)) - 0.03) * size + 0.5 * soft }
+      if prints == "birds" { d = bird(x, y) * size + 0.3 * soft }
+      toes = prints == "paws" ? smooth(-0.0015, 0.0025, paw(x, y) * size) : 0
+      relief = prints == "boots" ? 0.0060 * sole(x, y) * smooth(0.004, 0.009, d) : prints == "paws" ? 0.0070 * (1 - toes) : 0
+      depth = per(id, "deep", 0.75, 1.15) * (prints == "boots" ? 0.026 : prints == "paws" ? 0.017 : 0.0075)
+      edge = prints == "boots" ? 0.0035 : 0.0025
+      inside = smooth(-edge, edge, d)
+      crumbs = clamp(0.6 + 0.9 * noise("crumbs", 60, octaves = 3))
+      bank = exp(-((d + 2.6 * edge) / (1.9 * edge)) ^ 2) * (1 - inside)
+      h = mix(h, 0.6 * h - depth + relief, inside) + 0.28 * depth * bank * crumbs
+      packed = max(packed, inside)
+    }
+  }
+}
+if prints == "skis" {
+  // Two pairs of tracks with a groove in the middle, and the marks of the poles beside them.
+  for k in 0..2 {
+    way = 0.03 * sin(TAU * (v + rand("sway", k))) + 0.012 * sin(TAU * (2 * v + rand("sway2", k)))
+    x = wrap(u - (k + 0.5) / 2 - rand("lane", k, -0.05, 0.05) - way)
+    for s in 0..2 {
+      e = abs(x - (s - 0.5) * 0.11)
+      inside = smooth(0.0225, 0.0185, e + 0.0008 * fine)
+      ridge = smooth(0.0055, 0.0030, e)
+      bank = exp(-((e - 0.0285) / 0.0055) ^ 2)
+      h = mix(h, 0.5 * h - 0.018 + 0.0045 * ridge, inside) + 0.0055 * bank * clamp(0.7 + 0.8 * noise("spill", 40, octaves = 3))
+      packed = max(packed, inside)
+      // Pole marks: a small deep hole in a round plate.
+      q = v * 4 + rand("pole", k * 2 + s)
+      y = (q - floor(q) - 0.5) / 4
+      r = hypot(x - (s - 0.5) * 0.25, y)
+      h -= 0.006 * smooth(0.0190, 0.0150, r) + 0.018 * smooth(0.0065, 0.0040, r) - 0.004 * exp(-((r - 0.0215) / 0.004) ^ 2)
+    }
+  }
+}
+if prints == "tyres" {
+  for k in 0..2 {
+    way = 0.018 * sin(TAU * (v + rand("sway", k)))
+    x = wrap(u - (k + 0.5) / 2 - rand("lane", k, -0.04, 0.04) - way)
+    half = 0.082
+    e = abs(x)
+    // Blocks of a winter tread between long grooves.
+    rib = floor((x + half) / half * 2.5)
+    block = (v * 30 + rib * 0.37 + (x / half) * (rib % 2 == 0 ? 1.2 : -1.2)) % 1
+    column = ((x + half) / half * 2.5) % 1
+    tread = smooth(0.06, 0.16, block) * smooth(0.80, 0.70, block) * smooth(0.05, 0.14, column) * smooth(0.95, 0.86, column)
+    inside = smooth(half, half - 0.006, e + 0.0015 * fine)
+    bank = exp(-((e - half - 0.013) / 0.013) ^ 2)
+    clear = clamp(0.8 + 0.7 * noise("clear" + k, 5, octaves = 4))
+    h = mix(h, 0.35 * h - 0.024 + 0.0065 * tread * clear, inside) + 0.012 * bank * (0.6 + 0.7 * lump)
+    packed = max(packed, inside)
+  }
+}
+sheet = 0 * u
+if crust {
+  // Plates of ice, tilted a little, with loose snow in the gaps.
+  ia, ib = warp("ice", 6, 0.02, 4)
+  big = cells("plate", 6, jitter = 1, u = ia, v = ib)
+  part = cells("part", 14, jitter = 1, u = ia, v = ib)
+  shut = cover(noise("shut", 3, octaves = 5), 0.25 + 0.75 * crust, 0.05)
+  gap = 0.0035 + 0.0055 * per(big.id, "gap")
+  d = big.edge / 6 - gap
+  thin = part.edge / 14 - 0.0016
+  broken = per(big.id, "broken") < 0.45
+  d = broken ? min(d, thin) : d
+  id = broken ? part.id + 1000 : big.id
+  tiltx = per(id, "tx", -1, 1) * (broken ? part.x / 14 : big.x / 6)
+  tilty = per(id, "ty", -1, 1) * (broken ? part.y / 14 : big.y / 6)
+  plate = smooth(0, 0.0022, d)
+  sheet = plate * shut
+  top = 0.35 * h + 0.014 + per(id, "z", -0.004, 0.005) + 0.13 * (tiltx + tilty) + 0.0006 * noise("bump", 22, octaves = 3)
+  h = mix(h, mix(0.5 * h - 0.004, top, plate), shut)
+}
+
+low = worn(h, 0.02)
+shade = 0.97 + 0.04 * low + 0.02 * grain + 0.02 * fine
+col = mix(color * rgb(0.93, 0.965, 1.0), color, smooth(-0.8, 0.5, low)) * shade
+stars = smooth(0.80, 0.95, noise("stars", 260, octaves = 1)) * glitter
+rough = 0.78 + 0.05 * grain - 0.12 * low - 0.62 * stars
+col = mix(col, #ffffff, 0.6 * stars)
+if prints != "none" {
+  col = col * mix(rgb(1, 1, 1), rgb(0.80, 0.88, 0.97), packed)
+  rough = mix(rough, 0.58 + 0.05 * grain, packed)
+}
+if crust {
+  veins = ridges("veins", 9, octaves = 4, sharp = 5)
+  milk = 0.5 + 0.5 * noise("milk", 4, octaves = 6, gain = 0.6)
+  ice = mix(color * rgb(0.42, 0.62, 0.78), color * rgb(0.80, 0.90, 0.97), clamp(milk + 0.35 * veins))
+  col = mix(col, ice, 0.85 * sheet)
+  rough = mix(rough, 0.10 + 0.22 * milk + 0.10 * veins, sheet)
+}
+bare = 0 * u
+if melted {
+  soil = noise("soil", 18, octaves = 7, gain = 0.62)
+  sh = 0.006 * soil + 0.0007 * noise("grit", 170, octaves = 3, gain = 0.8) - 0.02
+  field = noise("melt", 4, octaves = 7, gain = 0.55) - 0.5 * swell
+  bare = cover(field, melted, 0.06)
+  edge = cover(field, min(1, melted + 0.14), 0.10) * (1 - bare)
+  earth = tint(ground_color, 0.9 + 0.5 * soil, 0.04 * soil)
+  col = mix(mix(col, col * rgb(0.74, 0.84, 0.93), edge), earth, bare)
+  rough = mix(mix(rough, 0.35, edge), 0.7, bare)
+  h = mix(h - 0.006 * edge, sh, bare)
+}
+if litter == "grit" {
+  // Soot settles in the hollows, sand and salt lie everywhere.
+  soot = cover(noise("soot", 4, octaves = 7, gain = 0.62) - 0.35 * low + 0.7 * packed, 0.55, 0.5)
+  col = mix(col, col * #6f675d, 0.75 * soot)
+  specks = cells("specks", 120, jitter = 1)
+  dot = smooth(0.34, 0.22, specks.near) * (per(specks.id, "on") < 0.20 + 0.35 * soot)
+  col = mix(col, mix(#2b2723, #7a6a55, per(specks.id, "c")), 0.85 * dot)
+  h, m, id = pebbles("stones", 46, 0.16, 0.30, h)
+  col = mix(col, tint(#6b645b, per(id, "sv", 0.45, 1.2)), m)
+  rough = mix(rough, 0.75, max(m, 0.7 * soot))
+}
+if litter == "needles" || litter == "leaves" {
+  if litter == "needles" {
+    scatter bits (40, each = 3) {
+      keep = rnd() < 0.45 + 0.35 * at(rubble)
+      shape = "stick"
+      angle = same(0, TAU) + gauss(0.35)
+      length = rnd(0.022, 0.046)
+      width = rnd(0.0009, 0.0013)
+      bend = gauss(0.12)
+      crease = 0.8
+      z = at(h) + rnd(0.0005, 0.003)
+      color = tint(mix(#5d6b2e, #7a5230, rnd() < 0.55 ? 1 : 0), rnd(0.55, 1.15), gauss(0.05))
+      rough = 0.7
+    }
+    scatter bits (9) {
+      keep = rnd() < 0.55
+      shape = "stick"
+      angle = rnd(0, TAU)
+      length = rnd(0.05, 0.15)
+      width = rnd(0.0015, 0.0030)
+      bend = gauss(0.2)
+      crease = 1
+      z = at(h) + rnd(0.001, 0.005)
+      color = tint(#4d3b2e, rnd(0.6, 1.2), gauss(0.04))
+      rough = 0.85
+    }
+  }
+  if litter == "leaves" {
+    scatter bits (17, each = 2) {
+      keep = rnd() < 0.62
+      shape = "leaf"
+      angle = rnd(0, TAU)
+      length = rnd(0.036, 0.066)
+      width = length * rnd(0.20, 0.30)
+      bend = gauss(0.2)
+      rise = rnd(0, 0.4)
+      droop = rnd(0.1, 0.8)
+      z = at(h) + rnd(0.001, 0.007)
+      crease = rnd(-0.1, 0.3)
+      color = tint(mix(#b8682a, #7d4a26, rnd()), rnd(0.6, 1.15), gauss(0.07))
+      tip = rnd() < 0.3 ? rnd(0.1, 0.4) : 0
+      tip_color = #3d2a1c
+      rough = rnd(0.5, 0.75)
+    }
+    scatter blades (52, each = 3) {
+      keep = rnd() < 0.8 * smooth(0.05, 0.6, at(bare))
+      shape = "blade"
+      angle = same(0, TAU) + gauss(0.5)
+      length = rnd(0.018, 0.042)
+      width = rnd(0.0008, 0.0014)
+      rise = rnd(0.3, 0.9)
+      droop = rnd(0.3, 1.0)
+      z = at(h)
+      crease = 0.3
+      color = tint(mix(#6d7a34, #a59a5a, rnd()), rnd(0.55, 1.1), gauss(0.05))
+      rough = 0.8
+    }
+    g = draw(blades)
+    col = mix(col, g.color, g.cover)
+    rough = mix(rough, g.rough, g.cover)
+    h = mix(h, max(h, g.height), g.cover)
+  }
+  p = draw(bits)
+  // Some of it is half under the snow.
+  seen = p.cover * smooth(0.40, 0.15, noise("under", 26, octaves = 4))
+  shadow = clamp((blur(mix(h, max(h, p.height), seen), 0.007) - h) / 0.004)
+  col = mix(col * (1 - 0.35 * shadow), p.color, seen)
+  rough = mix(rough, p.rough, seen)
+  h = mix(h, max(h, p.height), seen)
+}
+out color = col
+out rough = rough
+out height = h

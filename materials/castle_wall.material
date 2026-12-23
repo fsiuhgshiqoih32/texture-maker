@@ -1,0 +1,202 @@
+about "Big cut stone blocks for castles, temples and fortresses, in even courses with half a block of offset."
+group "Walls"
+color color = #97928a "Stone colour."
+color second = #857a6c "Colour of some of the blocks. On carved blocks: the metal in the carving."
+color mortar_color = #b9b1a1 "Mortar colour."
+count rows = 4 in 2..12 step 2 "Courses of stone."
+count columns = 2 in 1..8 "Blocks side by side."
+choice finish = bossed | smooth | rough | pointed | carved "Face of the blocks: raised middle, flat, broken, low pyramid, or a carved sun."
+dial wear = 0.3 "Broken edges, cracks and stains."
+choice on_top = moss | vines | snow | embers | none "What has settled on the wall. Embers glow in the joints."
+dial amount = 0.2 "How much of it."
+look "Grey mountain castle": color=#989da3, second=#7f858c, mortar_color=#c2c0b8, finish=rough, wear=0.4, on_top=none
+look "White sea castle": color=#e8e5db, second=#c9dcde, mortar_color=#93b3ba, finish=smooth, wear=0.08, on_top=none
+look "Red desert fortress": color=#b0603a, second=#cf8a55, mortar_color=#7d4028, rows=6, columns=2, finish=rough, wear=0.9, on_top=none
+look "Snow castle": color=#7f92a6, second=#66788e, mortar_color=#56657a, finish=bossed, wear=0.2, on_top=snow, amount=0.75
+look "Overgrown jungle castle": color=#8a8a6c, second=#6e7358, mortar_color=#4c4c38, finish=bossed, wear=0.7, on_top=vines, amount=0.4
+look "Black Underland castle": color=#3b3a40, second=#2c2a30, mortar_color=#1f1c1e, finish=pointed, wear=0.35, on_top=embers, amount=0.45
+look "Golden temple": color=#d3a758, second=#ffd070, mortar_color=#8d6630, columns=4, finish=carved, wear=0.12, on_top=none
+look "Cut stone blocks": color=#bfae8e, second=#a99470, mortar_color=#8f8066, columns=4, finish=smooth, wear=0.3, on_top=none
+
+S = 1 / rows
+t = bricks(columns, rows)
+x = t.x
+y = t.y
+id = t.id
+N = min(t.w, t.h)                       // the shorter side of a block
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+lumps = noise("lumps", rows * 4, octaves = 5, gain = 0.55)
+raw = finish == "rough" ? 1 : finish == "bossed" ? 0.35 : 0
+
+// Outline of a block. Joints lie exactly on the border of the tile.
+corner = smooth(0.30 * N, 0.02 * N, hypot(t.w / 2 - abs(x), t.h / 2 - abs(y)))
+chips = smooth(0.25, 0.85, noise("chips", rows * 4, octaves = 5, gain = 0.6) + 0.35 * corner) * wear
+d = box(x, y, t.w / 2 - N * (0.016 + 0.010 * raw), t.h / 2 - N * (0.016 + 0.010 * raw), N * (0.015 + 0.05 * raw + 0.06 * wear))
+d -= N * (0.11 * chips + (0.003 + 0.016 * raw) * (1 + lumps) + 0.002 * fine)
+body = smooth(0, 0.012 * N, d)
+edge = 1 - (1 - smooth(0, (0.035 + 0.12 * raw + 0.05 * wear) * N, d)) ^ 2
+tilt = (per(id, "tx", -1, 1) * x + per(id, "ty", -1, 1) * y) * 0.012
+shape = 0.034 * N * edge + tilt + 0.0007 * fine + 0.0003 * grit
+light_ = 0
+gilt = 0
+
+// Broken stone: steep flat faces of two sizes and layers from the quarry.
+if finish == "rough" || finish == "bossed" {
+  a, b = warp("fw", rows * 2, 0.05 * S, 3)
+  f = cells("facet", rows * 3, jitter = 1, u = a, v = b)
+  g = cells("facet2", rows * 8, jitter = 1, u = a, v = b)
+  flat = per(f.id, "z", -0.5, 0.5) + 1.1 * (per(f.id, "x", -1, 1) * f.x + per(f.id, "y", -1, 1) * f.y)
+  flat2 = per(g.id, "z", -0.5, 0.5) + 1.1 * (per(g.id, "x", -1, 1) * g.x + per(g.id, "y", -1, 1) * g.y)
+  broken = 0.050 * flat * smooth(0, 0.12, f.edge) + 0.022 * flat2 * smooth(0, 0.12, g.edge) + 0.040 * lumps
+  light_ = 0.13 * flat + 0.08 * flat2 + 0.10 * lumps
+}
+if finish == "rough" {
+  layers = noise("layers", 3, rows * 8, 4, 0.6, u + per(id, "lu"), v + per(id, "lv"))
+  shape = N * (0.035 * edge + smooth(0, 0.22 * N, d) * (0.075 + broken + 0.022 * layers)) + 1.6 * tilt + 0.0009 * fine + 0.0003 * grit
+  light_ += 0.12 * layers
+}
+if finish == "bossed" {
+  // A flat strip all round, cut first, and the raw middle left standing.
+  rim = 0.105 * N
+  q = d - rim + 0.012 * N * lumps
+  boss = smooth(0, 0.035 * N, q)
+  pillow = 1 - (1 - smooth(0, 0.30 * N, q)) ^ 2
+  shape = N * (0.030 * edge + boss * (0.040 + 0.065 * pillow + 0.9 * broken * pillow)) + tilt + 0.0007 * fine + 0.0003 * grit
+  light_ = boss * light_ + 0.07 * (1 - boss)
+}
+if finish == "smooth" {
+  // Marks of the toothed chisel, slanting one way or the other.
+  turn = per(id, "turn") < 0.5 ? 0.9 : 2.2
+  s = x * cos(turn) + y * sin(turn)
+  marks = sin(TAU * min(20 / N, 130) * s + 2 * fine) * smooth(-0.35, 0.35, noise("marks", rows * 3, octaves = 4)) * smooth(0.05 * N, 0.09 * N, d)
+  shape += 0.0006 * marks
+  light_ = 0.05 * marks + 0.05 * lumps
+}
+if finish == "pointed" {
+  slab = min(t.w / 2 - abs(x), t.h / 2 - abs(y)) - 0.10 * N
+  shape += 0.30 * soft_max(slab, 0, 0.006 * N) + 0.0010 * lumps
+  light_ = 0.08 * lumps + 0.10 * smooth(0.30 * N, 0.40 * N, slab)
+}
+if finish == "carved" {
+  // A sun with rays in a framed panel.
+  r = hypot(x, y) / N
+  ang = atan2(y, x)
+  frame = smooth(0.085, 0.100, d / N) * smooth(0.150, 0.135, d / N)
+  panel = smooth(0.150, 0.170, d / N)
+  wave = 0.5 + 0.5 * cos(16 * ang)
+  rays = smooth(0.25, 0.55, wave) * smooth(0.205, 0.225, r) * smooth(0.46 + 0.10 * cos(8 * ang), 0.43 + 0.10 * cos(8 * ang), r)
+  disc = smooth(0.172, 0.158, r)
+  dome = sqrt(clamp(1 - (r / 0.17) ^ 2))
+  ring = smooth(0.012, 0.004, abs(r - 0.198))
+  studs = panel * smooth(0.032, 0.024, hypot(abs(x) - t.w / 2 + 0.215 * N, abs(y) - t.h / 2 + 0.215 * N) / N)
+  shape += N * panel * (-0.030 + 0.022 * rays + 0.018 * ring + disc * (0.012 + 0.040 * dome) + 0.018 * studs) + 0.010 * N * frame
+  gilt = max(frame, panel * max(disc, ring, studs, rays))
+  light_ = -0.22 * panel * (1 - max(rays, disc, ring, studs))
+}
+
+crack = cracks("crack", 3, 0.0030, max(0, wear - 0.25) * 0.65)
+sandy = N * (0.007 + 0.004 * lumps) + 0.0005 * grit
+h = mix(sandy, shape, body) - 0.0035 * crack * body
+
+// Colour.
+base = finish == "carved" ? color * 1.0 : mix(color, second, smooth(0.45, 1.0, per(id, "mix")))
+value = 1 + per(id, "v", -0.17, 0.13) + 0.08 * cloud + 0.09 * fine + 0.08 * grit + light_
+col = tint(base, clamp(value, 0.15, 2), per(id, "w", -0.035, 0.045) + 0.02 * cloud)
+rub = worn(h, 0.006)
+col = mix(col, col * 1.30 + 0.015, 0.45 * clamp(rub) * body * (0.35 + 0.65 * wear))
+col = col * (1 - 0.22 * clamp(-rub) * body)
+col = mix(tint(mortar_color, 0.92 + 0.22 * grit + 0.12 * cloud), col, body)
+rough = 0.82 + 0.06 * grit + 0.05 * fine - (finish == "smooth" || finish == "carved" ? 0.12 : 0) * body
+metal = 0
+if finish == "carved" {
+  gone = cover(noise("gone", 14, octaves = 6, gain = 0.6) - 0.3 * rub, 0.10 + 0.6 * wear, 0.12)
+  gilt = gilt * (1 - gone) * body
+  col = mix(col, tint(second, 0.95 + 0.12 * fine + 0.10 * cloud), gilt)
+  rough = mix(rough, 0.30 + 0.10 * fine, gilt)
+  metal = smooth(0.4, 0.6, gilt)
+}
+if wear {
+  // Rain has washed dust and soot down from the joints.
+  runs = cover(noise("runs", 26, 2, 5, 0.6) + 0.5 * noise("stain", 5, octaves = 5) + 0.6 * smooth(0.1, -0.5, y / t.h), 0.55 * wear, 0.6)
+  col = col * (1 - 0.42 * runs * wear)
+  col = col * (1 - 0.6 * crack)
+}
+
+glow_ = rgb(0, 0, 0)
+// 0 on the joint below the course, going up; below 0 on the upper edge of the block under it.
+up = t.h / 2 - y < t.h / 2 + y ? t.h / 2 - y : -(t.h / 2 + y)
+if on_top == "moss" || on_top == "vines" {
+  ledge = 0.9 * (1 - edge) + 0.7 * smooth(-0.35 * N, -0.02 * N, up) * (up < 0) + 0.35 * clamp(-rub)
+  m = cover(ledge + 0.9 * noise("moss", 5, octaves = 7, gain = 0.6), (on_top == "moss" ? 0.75 : 0.45) * amount, 0.16)
+  tuft = noise("tuft", 85, octaves = 3, gain = 0.8)
+  col = mix(col, ramp(0.5 + 0.6 * tuft + 0.15 * cloud, 0, #33410f, 0.5, #5d7428, 1, #97a24b), m)
+  h += m * (0.0030 + 0.0022 * tuft)
+  rough = mix(rough, 0.95, m)
+}
+if on_top == "snow" && amount > 0 {
+  drift = noise("drift", rows * 2, octaves = 4, gain = 0.5)
+  soft_ = noise("soft", 40, octaves = 4)
+  high = N * amount * (0.24 + 0.20 * drift + 0.02 * soft_)
+  over = N * (0.035 + 0.030 * noise("over", rows * 5, octaves = 3)) * min(1, 2 * amount)
+  k = clamp((up + over) / max(high + over, 0.0001))
+  lying = (up > -over) * (up < high) * (high > 0)
+  snow_h = N * (0.035 + 0.125 * sqrt(smooth(0, 0.45, k)) * sqrt(1 - k)) + 0.0006 * soft_
+  // What sticks to everything that faces up.
+  facing = slope(blur(h, 0.004)).y
+  thin = cover(1.1 * clamp(facing, -0.2, 1) + 0.35 * noise("thin", 9, octaves = 6, gain = 0.6), 0.22 * amount, 0.12) * body
+  col = mix(col, tint(#e3e9f0, 0.97 + 0.05 * grit), 0.92 * thin)
+  h += 0.0016 * thin
+  s_ = lying * smooth(0, 0.0012, snow_h - h)
+  h = mix(h, max(h, snow_h), lying)
+  col = mix(col, tint(#e9eef4, 0.97 + 0.03 * soft_ + 0.03 * grit), s_)
+  rough = mix(rough, 0.72, max(s_, 0.8 * thin))
+}
+if on_top == "embers" && amount > 0 {
+  hot = cover(noise("hot", 3, octaves = 5, gain = 0.55), 0.62 * amount, 0.40)
+  vein = cracks("vein", 4, 0.0028, 0.5 * amount) * body
+  lit = max((1 - body) * smooth(0, 1, 1 - edge), 0.8 * vein) * hot * (0.75 + 0.35 * fine)
+  col = mix(col, #c8481a, 0.9 * clamp(lit))
+  glow_ = ramp(clamp(lit), 0, #000000, 0.35, #5a1204, 0.75, #e0480e, 1, #ff8a2c) * (0.4 + 0.6 * amount)
+  near_hot = smooth(0.16 * N, 0, d) * hot * body
+  glow_ += #5a1604 * 0.35 * near_hot
+}
+out_col = col
+out_h = h
+out_rough = rough
+nrm = normals(h)
+if on_top == "vines" && amount > 0 {
+  // Strands wind down the wall, and ivy leaves crowd around them.
+  path = noise("path", 5, 2, 4, 0.5) + 0.35 * noise("path2", 14, 6, 3)
+  thick = cover(path, 0.15 + 0.60 * amount, 0.25)
+  stem = smooth(0.0045, 0.0015, abs(noise("stem", 7, 2, 4, 0.5)) / max(hypot(slope(noise("stem", 7, 2, 4, 0.5)).x, slope(noise("stem", 7, 2, 4, 0.5)).y), 1)) * smooth(0.05, 0.4, thick)
+  out_col = mix(out_col, #57452c * (0.8 + 0.4 * grit), stem)
+  out_h += 0.004 * stem
+  scatter ivy (40, each = 2) {
+    keep = rnd() < at(thick) * 0.95
+    shape = "leaf"
+    angle = PI / 2 + gauss(0.55)
+    length = rnd(0.024, 0.042)
+    width = length * rnd(0.36, 0.46)
+    bend = gauss(0.12)
+    rise = rnd(0.15, 0.6)
+    droop = 0.5
+    z = at(out_h) + rnd(0.001, 0.010)
+    crease = 0.25
+    color = tint(mix(#3f6b22, #6d9434, rnd()), rnd(0.75, 1.15), gauss(0.04))
+    tip = 0.25
+    tip_color = #87a548
+    rough = 0.5
+  }
+  p = draw(ivy)
+  out_col = mix(out_col * (1 - 0.35 * thick), p.color, p.cover)
+  out_h = mix(out_h, max(out_h, p.height), p.cover)
+  nrm = mix(normals(out_h), p.normal, p.cover)
+  out_rough = mix(out_rough, p.rough, p.cover)
+}
+out color = out_col
+out rough = out_rough
+out metal = metal
+out height = out_h
+out glow = glow_

@@ -1,0 +1,97 @@
+about "Ropes lying side by side."
+group "Cloth and paper"
+color color = #b08a55 "Colour of the rope."
+color color2 = #c9382e "Colour of the second yarn."
+dial second = 0 "How much of the second yarn is twisted in."
+choice kind = twisted | braided "Three thick strands, or a woven cover."
+count ropes = 6 in 2..12 "Ropes across the tile."
+count twist = 5 in 2..12 "Turns along the tile."
+dial fray = 0.25 "Loose fibres."
+dial shine = 0.1 "Smooth and shiny like silk or nylon."
+dial wear = 0.2 "Dirt between the strands, bleached outside."
+look "Ship's rope": color=#3d2f25, ropes=4, twist=4, fray=0.2, shine=0.45, wear=0.5
+look "White cotton cord": color=#e4ded0, ropes=9, twist=10, fray=0.15, wear=0.1
+look "Climbing rope": color=#1f77b8, color2=#e8c832, second=0.35, kind=braided, ropes=6, twist=5, fray=0, shine=0.5, wear=0.05
+look "Red silk cord": color=#b3202c, ropes=7, twist=6, fray=0, shine=1, wear=0
+look "Old frayed rope": color=#9a8a70, ropes=3, twist=3, fray=1, wear=0.9
+look "Red and white cord": color=#e6e0d6, color2=#c23030, second=0.5, ropes=6, twist=5, fray=0.05, shine=0.4, wear=0
+
+n = ropes
+x_ = u * n + 0.03 * noise("sway", 3, octaves = 2)
+i = floor(x_) % n
+x = 2 * (x_ - floor(x_)) - 1                         // -1..1 across one rope
+lay = per(i, "lay")                                  // every rope starts elsewhere
+shade = per(i, "shade", 0.90, 1.08)
+bulge = sqrt(clamp(1 - (0.98 * x) ^ 2))
+round_ = asin(clamp(0.98 * x, -1, 1)) / PI           // -0.5..0.5 around the front
+fine = noise("fine", 180, octaves = 3, gain = 0.8)
+soft = noise("soft", 6, octaves = 5)
+
+if kind == "twisted" {
+  // Three strands wind around each other: along the front they run as slanting S-shapes.
+  phase = v * twist * 3 + lay - round_ * 2.6
+  k = floor(phase)
+  t = 2 * (phase - k) - 1
+  strand = sqrt(clamp(1 - 0.96 * t * t))
+  // Yarns inside a strand run back almost straight along the rope.
+  yarn = phase * 5 + round_ * 9
+  q = yarn - floor(yarn)
+  yarns = sqrt(clamp(1 - (2 * q - 1) ^ 2))
+  fibre = noise("fibre", n * 16, round(n * 5), 4, 0.7, u = u + phase / (twist * 3), v = v)
+  body = bulge * (0.62 + 0.38 * strand) + 0.05 * yarns * strand + 0.02 * fibre
+  low = 1 - strand
+  is_second = k % 3 < 3 * second - 0.01
+  if second > 0 && second < 0.34 { is_second = (k % 3 == 0) * (abs(t) < 3 * second) }
+  slant = -1.05
+} else {
+  // Two sets of yarn cross over and under in a zigzag.
+  p1 = v * twist * 2 + lay + round_ * 5
+  p2 = v * twist * 2 + lay - round_ * 5
+  k1 = floor(p1)
+  k2 = floor(p2)
+  a = 2 * (p1 - k1) - 1
+  b = 2 * (p2 - k2) - 1
+  over = (k1 + k2) % 2 == 0
+  t = over ? a : b
+  along = over ? b : a
+  strand = sqrt(clamp(1 - 0.9 * t * t)) * (0.80 + 0.20 * cos(PI * along * 0.5))
+  yarns = 0.5 + 0.5 * cos(TAU * 1.5 * t)
+  fibre = fine
+  body = bulge * (0.80 + 0.20 * strand) + 0.02 * yarns * strand
+  low = 1 - strand
+  is_second = over ? (k1 % (twist * 2)) % 5 < 5 * second - 0.01 : (k2 % (twist * 2)) % 5 < 5 * second * 0.5 - 0.01
+  slant = 0.9
+}
+gap = smooth(0.80, 0.98, abs(x))
+h = 0.30 / n * body + 0.0008 * fine * (1 - shine)
+yarn_color = is_second ? color2 : color
+light = 0.62 + 0.36 * strand + 0.10 * yarns + (1 - 0.7 * shine) * (0.16 * fibre + 0.10 * fine)
+col = tint(yarn_color, shade * light, 0.03 * soft)
+// Dust and tar settle between the strands, the outside bleaches.
+col = mix(col, color * rgb(0.32, 0.27, 0.22), clamp(0.35 * low + 1.1 * wear * low * (0.7 + 0.5 * soft)))
+col = mix(col, mix(grey(col) * 1.25, col, 0.55), wear * 0.55 * smooth(0.6, 1, strand * bulge) * clamp(0.5 + soft))
+col = mix(col, color * 0.14, 0.88 * gap)
+rough = mix(0.90, 0.32, shine) + 0.08 * fibre * (1 - shine) + 0.22 * low * shine + 0.10 * gap
+
+if fray {
+  scatter fibres (64, each = 3) {
+    keep = rnd() < 0.10 + 0.75 * fray
+    shape = "strand"
+    angle = PI / 2 + slant * 0.35 + gauss(0.35 + 0.45 * fray) + (rnd() < 0.5 ? PI : 0)
+    length = rnd(0.012, 0.034) * (0.7 + 0.8 * fray)
+    width = rnd(0.0006, 0.0011)
+    bend = gauss(0.9)
+    rise = rnd(0, 0.25) + 0.35 * fray * rnd()
+    droop = rnd(0, 0.5)
+    z = at(h) - 0.0005
+    crease = 0.8
+    color = tint(mix(color, #d8c8a4, 0.25 * rnd()), rnd(0.75, 1.30))
+    rough = 0.9
+  }
+  p = draw(fibres)
+  col = mix(col, p.color, 0.9 * p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+}
+out color = col
+out height = h
+out rough = clamp(rough, 0.2, 1)

@@ -1,0 +1,156 @@
+about "Paved paths and squares: slabs, herringbone, basket weave, fans, crazy paving and tactile plates."
+group "Ground"
+color color = #9a958c "Stone colour."
+color color2 = #7e7a74 "Second stone colour, mixed in."
+choice pattern = slabs | herringbone | basket | fans | crazy | tactile "How the stones are laid."
+count size = 4 in 2..10 "Number of stones, or repeats of the pattern."
+dial variation = 0.5 "Colour difference between stones."
+dial wear = 0.35 "Chipped edges, stains and cracks."
+dial weeds = 0.2 "Moss and grass in the joints."
+dial wet = 0 "Rain on the stones."
+look "Red brick path": pattern=herringbone, size=3, color=#9c5540, color2=#7a3f35, weeds=0.15
+look "Garden basket weave": pattern=basket, size=4, color=#a87f5e, color2=#8b6a54, weeds=0.6
+look "Old town square": pattern=fans, size=3, color=#7c7d80, color2=#5f5f63, wear=0.5, weeds=0.1
+look "Crazy paving": pattern=crazy, size=5, color=#a99b83, color2=#8f7762, variation=0.8, weeds=0.45
+look "Station platform": pattern=tactile, size=3, color=#c39b2f, color2=#b8912c, variation=0.2, weeds=0, wear=0.5
+look "Rainy city": size=3, color=#76787a, color2=#676a6e, wet=0.9, weeds=0, wear=0.3
+look "Forgotten plaza": pattern=slabs, size=5, color=#a8a28f, color2=#8b8674, wear=1, weeds=0.95
+
+fine = noise("fine", 40, octaves = 6, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+speck = cells("speck", 150, jitter = 1)
+cloud = noise("cloud", 4, octaves = 6)
+a, b = warp("w1", 4, 0.0035, 3)
+a, b = warp("w2", 40, 0.0010, 3, a, b)
+
+// Every pattern gives: place x and y, number id, distance d to the border, and its size.
+fn basket(n) {
+  t = tiles(n * 2, u = a, v = b)
+  i = floor((a % 1) * n * 2)
+  j = floor((b % 1) * n * 2)
+  flat = (i + j) % 2 == 0
+  s = t.w / 3
+  p = flat ? t.y : t.x
+  k = clamp(floor(p / s + 1.5), 0, 2)
+  q = p - (k - 1) * s
+  long = flat ? t.x : t.y
+  return flat ? long : q, flat ? q : long, t.id * 3 + k, min(t.w / 2 - abs(long), s / 2 - abs(q)), flat ? t.w : s, flat ? s : t.w
+}
+fn fans(n) {
+  // Rows of small stones on arcs. The rim of one fan is the start of the next.
+  t = scales(n, n * 2, u = a, v = b)
+  rows = 7
+  rim = 1 + sqrt(max(1 - 4 * (t.x * n) ^ 2, 0))
+  q = t.y * rows
+  r = floor(q)
+  ang = atan2(t.x * n * 2, t.y * rim + 0.18)
+  many = round(2 + 1.25 * r) * 2 + (r % 2)
+  p = (ang / 2.6 + 0.5) * many
+  c = floor(p)
+  high = rim / (2 * n) / rows
+  far = hypot(t.x, (t.y * rim + 0.18) / (2 * n))
+  wide = 2.6 * far / many
+  x = (p - c - 0.5) * wide
+  y = (q - r - 0.5) * high
+  return x, y, t.id * 200 + r * 20 + c, min(wide / 2 - abs(x), high / 2 - abs(y), t.d + 0.0005), wide, high
+}
+fn crazy(n) {
+  c = cells("crazy", n, jitter = 0.95, u = a, v = b)
+  return c.x / n, c.y / n, c.id, c.edge / n, 1 / n, 1 / n
+}
+if pattern == "slabs" { x, y, id, d, w, hh = bricks(size, size + size % 2, u = a, v = b) }
+if pattern == "herringbone" { x, y, id, d, w, hh = herringbone(size, 2, a, b) }
+if pattern == "basket" { x, y, id, d, w, hh = basket(size) }
+if pattern == "fans" { x, y, id, d, w, hh = fans(size) }
+if pattern == "crazy" { x, y, id, d, w, hh = crazy(size) }
+if pattern == "tactile" { x, y, id, d, w, hh = tiles(size, u = a, v = b) }
+unit_ = pattern == "slabs" ? 1 / size : pattern == "tactile" ? 0.7 / size : pattern == "herringbone" ? 0.33 / size : pattern == "crazy" ? 0.6 / size : 0.19 / size
+joint = pattern == "crazy" ? 0.055 / size : pattern == "tactile" ? 0.0022 : 0.0016 + 0.030 * unit_
+round_ = pattern == "fans" ? 0.38 : pattern == "crazy" ? 0.12 : 0.07
+
+// Chipped, uneven borders.
+rag = noise("rag", 60, octaves = 4, gain = 0.6)
+chip = smooth(0.25, 0.75, noise("chips", 26, octaves = 4)) * wear
+e = d - joint - (0.0010 + 0.0020 * wear) * (0.6 + rag) - 0.010 * chip * smooth(0.02, 0, d)
+top = smooth(0, 0.0016, e)
+bevel = sqrt(clamp(1 - (1 - clamp(e / (round_ * unit_))) ^ 2))
+tilt = (per(id, "tx", -1, 1) * x + per(id, "ty", -1, 1) * y) * (0.010 + 0.035 * wear)
+lift = per(id, "z", -1, 1) * 0.010 * unit_ * (0.5 + wear)
+tall = 0.0035 + 0.055 * unit_
+pit = smooth(0.35, 0.8, noise("pits", 70, octaves = 3)) * (0.4 + 0.6 * per(id, "pp"))
+stone = tall * (0.45 + 0.55 * bevel) + tilt + lift + 0.0011 * fine + 0.0005 * grit - 0.0011 * pit
+if pattern == "crazy" { stone += 0.0030 * noise("split", 9, 5, 5, 0.55) }
+if pattern == "tactile" {
+  // Rows of round studs.
+  s = tiles(size * 6, u = a, v = b)
+  stud = smooth(0.34, 0.26, hypot(s.x, s.y) * size * 6) * smooth(0.004, 0.012, d - 0.012 / size)
+  stone += 0.032 / size * stud
+}
+sand = 0.0014 * noise("sand", 24, octaves = 6, gain = 0.65) + 0.0007 * grit
+gap_h = 0.22 * tall + sand
+h = mix(gap_h, max(stone, gap_h), top)
+
+tone = mix(color, color2, smooth(1 - 0.75 * variation - 0.05, 1.05, per(id, "mix")) * variation + 0.35 * smooth(0.2, 0.9, cloud) * variation)
+value = (1 + variation * per(id, "v", -0.26, 0.20)) * (1 + 0.13 * fine + 0.12 * grit + 0.07 * cloud + 0.16 * (per(speck.id, "sp") - 0.5) - 0.28 * pit)
+col = tint(tone, value * (0.72 + 0.28 * bevel), variation * per(id, "wa", -0.07, 0.07) + 0.03 * cloud)
+if pattern == "tactile" { col = mix(col, tint(col, 1.12), stud * (0.5 + 0.5 * fine)); col = col * (1 - 0.18 * (1 - stud) * smooth(0, 0.02, d)) }
+rough = 0.78 + 0.07 * grit + 0.06 * fine + 0.07 * per(id, "ro", -1, 1)
+if wear {
+  crack = cracks("crack", 5, 0.0024, 0.55 * wear) * top * (pattern == "fans" ? 0.25 : 1)
+  col = mix(col, tone * 0.25, 0.8 * crack)
+  h -= 0.0035 * crack
+  stain = cover(noise("stain", 4, octaves = 7, gain = 0.58), 0.42 * wear, 0.35)
+  col = mix(col, col * rgb(0.60, 0.56, 0.50), 0.75 * stain)
+  light = cover(noise("scuff", 8, octaves = 7, gain = 0.66) + 0.3 * bevel, 0.22 * wear, 0.25)
+  col = mix(col, tint(col, 1.35), 0.5 * light * top)
+  gum = cells("gum", 9, jitter = 1)
+  spot = smooth(0.085, 0.065, hypot(gum.x, gum.y) + 0.02 * rag) * (per(gum.id, "g") < 0.35 * wear) * top
+  col = mix(col, tone * 0.42, 0.6 * spot)
+}
+dirt = tint(#6e6250, 0.75 + 0.4 * noise("dirt", 24, octaves = 6, gain = 0.65) + 0.3 * grit)
+col = mix(dirt, col, top)
+rough = mix(0.96, rough, top)
+
+if weeds {
+  near = 1 - smooth(0, 0.014 + 0.018 * weeds, d - joint)
+  m = cover(noise("moss", 5, octaves = 7, gain = 0.6) + 1.2 * near - 0.6, 0.42 * weeds, 0.14) * near ^ 0.5
+  tuft = noise("tuft", 90, octaves = 3, gain = 0.8)
+  col = mix(col, ramp(0.45 + 0.6 * tuft, 0, #2a3311, 0.5, #5a7030, 1, #97a558), 0.92 * m)
+  h = mix(h, max(h, gap_h) + 0.0022 * (1.2 + tuft), m)
+  rough = mix(rough, 0.96, m)
+  scatter grass (46, each = 6) {
+    keep = same(tag = "is") < 0.85 * weeds && at(m) > 0.35 && at(top) < 0.7
+    shape = "blade"
+    x += gauss(0.0025)
+    y += gauss(0.0025)
+    angle = rnd(0, TAU)
+    length = rnd(0.012, 0.034)
+    width = rnd(0.0010, 0.0018)
+    rise = rnd(0.5, 1.4)
+    droop = rnd(0.5, 1.5)
+    bend = gauss(0.2)
+    crease = 0.2
+    z = at(h)
+    color = tint(mix(#5d7f2e, #93a350, rnd()), rnd(0.75, 1.2), gauss(0.05))
+    rough = 0.6
+  }
+  g = draw(grass)
+  col = mix(col * (1 - 0.35 * blur(g.cover, 0.004)), g.color, g.cover)
+  h = mix(h, max(h, g.height), 0.7 * g.cover)
+  rough = mix(rough, 0.6, g.cover)
+}
+if wet {
+  damp = clamp(wet * (0.85 + 0.35 * cloud))
+  col = col * (1 - 0.45 * damp)
+  rough = mix(rough, 0.30 + 0.08 * fine, 0.85 * damp)
+  // Puddles stand where the ground is lowest.
+  low = blur(h, 0.02) + 0.0035 * noise("puddle", 3, octaves = 4)
+  level = mix(lowest(low), average(low) + 0.4 * deviation(low), wet)
+  pool = smooth(-0.0006, 0.0010, level - low) * smooth(-0.002, 0.0002, level + 0.0020 - h)
+  h = mix(h, max(level + 0.0004, h * 0.3 + level * 0.7), pool)
+  col = mix(col, col * 0.62, pool)
+  rough = mix(rough, 0.045, pool)
+}
+out color = col
+out rough = rough
+out height = h

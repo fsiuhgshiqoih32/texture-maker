@@ -1,0 +1,78 @@
+about "A patch where paint is flaking off a wall or door: bare spots, curling flakes and blisters."
+group "Stickers"
+on "plaster"
+choice form = patch | strip | blisters "How it is failing."
+dial size = 0.6 "How wide the damage is."
+dial gone = 0.55 "How much paint has dropped off."
+dial curl = 0.55 "How far the flakes lift."
+dial flake = 0.5 "Small crumbs or large flakes."
+color color = #6f9a92 "Colour of the paint, to match the wall."
+color under = #b9ae98 "What shows underneath."
+look "Green on plaster": form=patch
+look "White on wood": color=#dcd8cc, under=#8c6b47, form=patch, curl=0.75, flake=0.35
+look "Red door": color=#8e2a20, under=#9c8a6e, form=strip, size=0.65
+look "Blue blisters": form=blisters, color=#41647f, gone=0.3
+look "Over rust": color=#8d938c, under=#7a3f1c, gone=0.7, curl=0.45
+look "Barely anything left": gone=0.95, size=0.9, color=#c9b36a
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 44, octaves = 4, gain = 0.65)
+grit = noise("grit", 120, octaves = 2, gain = 0.7)
+big = noise("big", 5, octaves = 5, gain = 0.6)
+reach = 0.14 + 0.27 * size
+spot = form == "strip" ? hypot(x * 2.3, y * 0.85) : hypot(x, y * 1.1)
+area = smooth(reach, reach * 0.35, spot + 0.09 * big + 0.02 * fine)
+
+a_, b_ = warp("jag", 17, 0.012, octaves = 3)
+n = round(21 - 14 * flake)
+c = cells("flakes", n, jitter = 1, u = a_, v = b_)
+// Which flakes have dropped: more of them in the middle.
+mood = noise("mood", 7, octaves = 4, gain = 0.6)
+chance = per(c.id, "drop") * 0.55 + 0.45 * clamp(0.5 + 0.9 * mood)
+fallen = chance < gone * 1.15 * area
+loose = !fallen && chance < gone * 1.15 * area + 0.22 * area + 0.05
+
+bare = fallen ? smooth(0.0, 0.03, area) : 0 * u
+// The lip of paint still holding, next to where a flake is missing.
+near_gap = blur(bare, 0.014)
+lip = (1 - bare) * clamp(near_gap * 2.4)
+lift = lip * curl * (0.55 + 0.45 * per(c.id, "lift"))
+split_ = smooth(0.055, 0.015, c.edge) * smooth(0.04, 0.45, area + 0.3 * fine) * (1 - bare)
+shadow = (1 - at(lip, u, v)) * 0 + clamp(at(lip, u - 0.010, v - 0.014) * 1.6) * bare * curl
+
+blob = 0 * u
+if form == "blisters" {
+  for j in 0..2 {
+    q = cells("blister" + j, j == 0 ? 6 : 12, jitter = 1, u = a_, v = b_)
+    on = per(q.id, "on" + j) < 0.45 * area
+    rad = per(q.id, "r" + j, 0.28, 0.55)
+    blob = max(blob, on * sqrt(clamp(1 - (q.near / rad) ^ 2)) * (j == 0 ? 1 : 0.55))
+  }
+  split_ = split_ * smooth(0.15, 0.5, blob)
+}
+
+ground = tint(under, 1 + 0.16 * big + 0.16 * fine + 0.14 * grit)
+ground = ground * (1 - 0.45 * shadow)
+paint = tint(color, 1 + 0.05 * big + 0.05 * fine)
+paint = mix(paint, paint * 1.22 + #101010, lift * 0.55)
+col = mix(paint, ground, bare)
+col = mix(col, color * 0.35, split_ * 0.75)
+
+alpha = max(bare, lip * 0.97, split_ * 0.9)
+alpha = max(alpha, loose * area * 0.9)
+h = bare * (-0.004 + 0.0014 * fine + 0.0008 * grit) + lift * 0.012 + (loose ? 0.0015 + 0.0025 * curl * per(c.id, "t", 0, 1) : 0 * u) * (1 - split_) - split_ * 0.0025
+if form == "blisters" {
+  dome = smooth(0.0, 0.25, blob)
+  alpha = max(alpha * smooth(0.0, 0.3, blob + bare), dome * 0.97, bare)
+  burst = blob > 0.55 && per(c.id, "burst") < gone
+  col = mix(tint(color, 1 + 0.16 * blob + 0.05 * fine), ground, max(bare, burst * 1.0))
+  h = blob * 0.016 * (0.4 + curl) * (1 - bare) * (burst ? 0.15 : 1) - bare * 0.003
+  alpha = max(alpha, burst * 0.97)
+}
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(mix(0.45 + 0.15 * fine, 0.92, bare))

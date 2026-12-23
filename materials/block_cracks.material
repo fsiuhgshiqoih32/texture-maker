@@ -1,0 +1,88 @@
+about "Cracks in a block that is being broken, to lay over any block. Everything else is see-through. The tile is one block, 1 m."
+group "Game"
+count stage = 5 in 1..8 "How far the block is broken. Every stage contains the cracks of the stage before."
+color color = #14110f "Colour inside the cracks."
+color edge_color = #e2dcd0 "Colour of the thin bright edges."
+dial edges = 0.6 "How strong the bright edges are."
+dial width = 0.5 "How wide the cracks are."
+look "First cracks": stage=1
+look "Half broken": stage=4
+look "Shattered": stage=8
+
+// Nothing here may depend on the stage except how far a crack has grown; so no stage loses a crack.
+x = u - 0.5
+y = v - 0.5
+rim = 0.5 - max(abs(x), abs(y))
+free = smooth(0.012, 0.075, rim)                  // stops the cracks before the border
+grown = stage / 8
+wide = (0.0065 + 0.0065 * width) * (0.75 + 0.35 * grown)
+
+// A crack: a line of straight pieces with a random kink every few centimetres.
+// t runs along it, s is the distance to its side. It gets thinner towards its tip.
+fn crack(id, t, s, long, kinks, swing, thick) {
+  k = floor(t * kinks)
+  f = t * kinks - k
+  a = per(id * 64 + k, "kink", -swing, swing) * (k > 0)
+  b = per(id * 64 + k + 1, "kink", -swing, swing)
+  off = abs(s - mix(a, b, f)) / sqrt(1 + ((b - a) * kinks) ^ 2)
+  taper = clamp((long - t) / max(long, 0.001)) ^ 0.6
+  return long < 0.004 ? -1 : (t > 0 && t < long) ? thick * taper - off : -off - max(-t, t - long, 0) - 0.004
+}
+fn kink_at(id, t, kinks, swing) {
+  k = floor(t * kinks)
+  return mix(per(id * 64 + k, "kink", -swing, swing) * (k > 0), per(id * 64 + k + 1, "kink", -swing, swing), t * kinks - k)
+}
+
+d = 0 * u - 1
+for k in 0..7 {
+  turn = (k + rand("turn", k, -0.28, 0.28)) / 7 * TAU + rand("all", 0, 0, TAU)
+  cx = cos(turn)
+  cy = sin(turn)
+  t = x * cx + y * cy
+  s = y * cx - x * cy
+  late = k % 2 == 0 ? 0 : k % 4 == 1 ? 0.10 : 0.22     // some start a stage or two later
+  long = 0.86 * clamp(grown - late + 0.05) * rand("long", k, 0.85, 1.15) + (late == 0 ? 0.06 : 0)
+  d = max(d, crack(k, t, s, long, 9, 0.024, wide))
+  // Two side branches for every main crack.
+  for j in 0..2 {
+    from = rand("from" + j, k, 0.08 + 0.15 * j, 0.17 + 0.17 * j)
+    side = (j + k) % 2 == 0 ? 1 : -1
+    lean = side * rand("lean" + j, k, 0.70, 1.25)
+    o = kink_at(k, from, 9, 0.024)
+    px = t - from
+    py = s - o
+    bt = px * cos(lean) + py * sin(lean)
+    bs = py * cos(lean) - px * sin(lean)
+    more = clamp(long - from) * rand("blong" + j, k, 0.55, 0.85)
+    d = max(d, crack(20 + k * 3 + j, bt, bs, more, 12, 0.016, 0.62 * wide * smooth(0, 0.05, more)))
+  }
+}
+d = min(d, wide * free * 1.2 - 0.0005 - (1 - free) * 0.014)
+
+// Shards: a net of cracks that spreads from the middle and reaches the neighbours only at the end.
+wx, wy = warp("net", 9, 0.012, 3)
+net = cells("net", 6, jitter = 1, u = wx, v = wy)
+r = hypot(x, y)
+spread = r + 0.05 * noise("spread", 5, octaves = 3)
+near = clamp((0.80 * (grown - 0.28) - spread) / 0.12)
+near = stage < 7 ? near * free : near
+netline = 0.62 * wide * near ^ 0.7 - net.edge / 6
+d = max(d, near > 0 ? netline : -1)
+fine_ = cells("net2", 13, jitter = 1, u = wx, v = wy)
+near2 = clamp((0.62 * (grown - 0.45) - spread) / 0.10)
+near2 = stage < 7 ? near2 * free : near2
+d = max(d, near2 > 0 ? 0.45 * wide * near2 ^ 0.7 - fine_.edge / 13 : -1)
+
+// A small crushed spot in the middle, where the tool hits.
+d = max(d, 0.013 + 0.022 * grown + 0.010 * noise("hit", 26, octaves = 4) - r)
+
+soft = 0.0011
+grain = noise("grain", 130, octaves = 3, gain = 0.8)
+dark = smooth(-soft, soft, d)
+bright = smooth(-0.0062, -0.0030, d) * (0.72 + 0.35 * grain)
+col = mix(edge_color, color * (1 + 0.4 * grain), dark)
+
+out color = col
+out alpha = clamp(max(0.94 * dark, edges * bright))
+out height = -0.012 * smooth(-0.001, 0.007, d)
+out rough = 0.92 + 0.04 * grain

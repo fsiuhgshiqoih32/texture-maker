@@ -1,0 +1,39 @@
+about "Carpet: short loops, thick shag or a worn doormat."
+group "Cloth and paper"
+color color = #7a6f8a "Main colour."
+color color2 = #5b526b "Second colour, mixed into the pile."
+dial pile = 0.4 "Length of the threads: 0 = short, 1 = shag."
+dial mixed = 0.3 "How much of the second colour."
+dial trodden = 0.3 "Flattened paths and marks."
+look "Red carpet": color=#8f2028, color2=#7a1a22, pile=0.2, trodden=0.15
+look "White shag": color=#ddd6c8, color2=#c9bfae, pile=1, trodden=0.2
+look "Coir doormat": color=#9a7442, color2=#7a5a32, pile=0.3, mixed=0.6
+look "Office floor": color=#54595f, color2=#7b8187, pile=0, mixed=0.5
+
+swirl = noise("swirl", 3, octaves = 4)
+flat = cover(noise("flat", 4, octaves = 5, gain = 0.55), 0.8 * trodden, 0.25)
+reach = mix(0.011, 0.050, pile)
+base = 0.35 * mix(color, color2, mixed)
+scatter threads (150, each = 4) {
+  shape = "strand"
+  angle = at(swirl) * 5 + gauss(mix(1.4, 0.7, pile)) + same(-0.6, 0.6)
+  length = reach * rnd(0.65, 1.1)
+  width = mix(0.0013, 0.0011, pile) * rnd(0.8, 1.25)
+  bend = gauss(0.3)
+  rise = mix(1.25, 0.95, pile) * (1 - 0.72 * at(flat)) + gauss(0.12)
+  droop = mix(0.6, 1.4, pile)
+  z = rnd(0, 0.003)
+  crease = 1
+  own = mix(color, color2, same() < mixed * 0.8 ? 1 : 0)
+  color = tint(own, rnd(0.76, 1.2), gauss(0.02))
+  rough = 0.9
+}
+p = draw(threads)
+top = p.height * p.cover
+deep = smooth(-0.35, 0.35, (top - blur(top, 0.012)) / (0.4 * reach))
+lit = 1 + 0.14 * flat + 0.07 * swirl
+out color = mix(base, p.color * (0.42 + 0.72 * deep) * lit, p.cover)
+out rough = 0.94 - 0.06 * deep
+out height = 0.55 * top
+n = p.normal * rgb(0.8, 0.8, 1)
+out normal = mix(rgb(0, 0, 1), n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2 + 0.0001), p.cover)

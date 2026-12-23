@@ -1,0 +1,133 @@
+about "Rust that rain washed down a wall: from screws, a pipe stub, a metal strip or a rusty patch."
+group "Stickers"
+on "concrete"
+choice source = screws | pipe | strip | patch "Where it comes from."
+dial length = 0.6 "How far it has run."
+dial amount = 0.5 "How strong the stain is."
+dial width = 0.45 "How wide the runs are."
+count points = 3 in 1..5 "Screws side by side."
+color rust = #8a3d12 "Colour of the stain."
+look "Screw heads": source=screws, points=3
+look "One bolt": source=screws, points=1, width=0.8, length=0.8
+look "Pipe stub": source=pipe, amount=0.7, width=0.7
+look "Flashing strip": source=strip, amount=0.55, length=0.55
+look "Rust patch": source=patch, amount=0.8, length=0.7
+look "Old faint runs": source=strip, amount=0.15, length=1
+look "Green copper runs": source=pipe, rust=#3f7a62, amount=0.6
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 34, octaves = 5, gain = 0.65)
+grit = noise("grit", 120, octaves = 2, gain = 0.7)
+top = -0.31
+wide = 0.014 + 0.075 * width
+runs = noise("runs", 46, 1.6, octaves = 4, gain = 0.6)
+hair = noise("hair", 130, 2.4, octaves = 2, gain = 0.6)
+// A run sways a little on its way down.
+xs = x + 0.006 * noise("sway", 3, 6, octaves = 3, gain = 0.55)
+stain = 0 * u
+body = 0 * u
+h = 0 * u
+metal = 0 * u
+metal_col = rust * 0.0 + #5f5b56
+pipe_hole = 0 * u
+
+// The stain below one source: a plume that narrows, breaks into threads and fades.
+fn plume(cx, cy, half, far, seed_) {
+  down = y - cy
+  f = clamp(down / far)
+  spread = half * (1 - 0.35 * f) + 0.012 * f
+  across = abs(xs - cx - 0.010 * f * noise("lean", 1, 2))
+  core = smooth(spread * 1.15, spread * 0.2, across)
+  threads = clamp(0.55 + 1.25 * runs + 0.75 * hair)
+  fall = smooth(1.0, 0.15, f + 0.35 * noise("tail", 30, 1.1, octaves = 3))
+  return core * fall * mix(1, threads, smooth(0.0, 0.45, f)) * smooth(-0.012, 0.004, down) * (down < far)
+}
+
+far = 0.18 + 0.56 * length
+if source == "screws" {
+  for k in 0..5 {
+    if k < points {
+      cx = points == 1 ? 0 : -0.27 + 0.54 * k / (points - 1) + rand("cx", k, -0.035, 0.035)
+      cy = top + rand("cy", k, -0.015, 0.025)
+      stain = max(stain, plume(cx, cy, wide * rand("half", k, 0.7, 1.2), min(far * rand("far", k, 0.65, 1.1), 0.73), k))
+      dx = x - cx
+      dy = y - cy
+      q = hypot(dx, dy)
+      head = 0.013 + 0.007 * width
+      disc = smooth(head + pixel, head - pixel, q)
+      turn = rand("turn", k, 0, PI)
+      a = dx * cos(turn) + dy * sin(turn)
+      b = dy * cos(turn) - dx * sin(turn)
+      slot = smooth(head * 0.17 + pixel, head * 0.17 - pixel, abs(b)) * smooth(head * 0.75 + pixel, head * 0.75 - pixel, abs(a))
+      washer = smooth(head * 1.55 + pixel, head * 1.55 - pixel, q)
+      body = max(body, washer)
+      h += washer * 0.0025 + disc * 0.006 * sqrt(clamp(1 - (q / head) ^ 2) + 0.35) - slot * 0.004
+      pipe_hole = max(pipe_hole, slot)
+      // Rust creeps round the head.
+      stain = max(stain, smooth(head * 3.4, head * 1.2, q + 0.010 * fine) * 0.85)
+    }
+  }
+}
+if source == "pipe" {
+  cx = rand("cx", 0, -0.05, 0.05)
+  q = hypot(x - cx, y - top)
+  rad = 0.038 + 0.030 * width
+  ring = smooth(rad + pixel, rad - pixel, q)
+  hole = smooth(rad * 0.68 + pixel, rad * 0.68 - pixel, q)
+  body = ring
+  pipe_hole = hole
+  h += ring * (1 - hole) * (0.020 + 0.006 * sqrt(clamp(1 - ((q - rad * 0.84) / (rad * 0.16)) ^ 2))) - hole * 0.012
+  stain = max(plume(cx, top + rad * 0.8, wide * 0.8 + rad * 0.55, min(far, 0.70), 1), 0.65 * plume(cx, top, rad * 1.9, far * 0.35, 2))
+  stain = max(stain, smooth(rad * 1.7, rad, q + 0.012 * fine) * 0.8)
+}
+if source == "strip" {
+  lx = smooth(0.415, 0.40, abs(x))
+  strip_ = lx * smooth(0.020 + pixel, 0.020 - pixel, abs(y - top - 0.002 * noise("bent", 4, 1)))
+  body = strip_
+  h += strip_ * (0.006 + 0.003 * smooth(0.018, 0.004, abs(y - top))) + 0.0005 * strip_ * fine
+  drips = noise("where", 15, 1, octaves = 3, gain = 0.7, v = 0 * v)
+  reachx = far * clamp(0.55 + 1.1 * noise("reach", 9, 1, octaves = 3, v = 0 * v), 0.1, 1.15)
+  down = y - top - 0.018
+  f = clamp(down / reachx)
+  stain = smooth(1.0, 0.1, f) * clamp(0.40 + 1.4 * drips + 1.1 * runs + 0.6 * hair) * smooth(-0.006, 0.004, down) * lx * (down < reachx)
+  stain = max(stain, smooth(0.035, 0.012, abs(down) + 0.006 * fine) * lx * 0.7)
+}
+if source == "patch" {
+  px = rand("cx", 0, -0.04, 0.04)
+  py = top + 0.06
+  d = 0.085 + 0.05 * width - hypot(x - px, (y - py) * 1.45) + 0.045 * noise("edge", 9, octaves = 5, gain = 0.65) + 0.012 * fine
+  patch_ = smooth(-0.004, 0.012, d)
+  scale_ = cells("scale", 26, jitter = 1)
+  h += patch_ * (0.0022 * clamp(0.5 + 1.5 * fine) + 0.0015 * per(scale_.id, "lift") * smooth(0.02, 0.12, scale_.edge))
+  stain = patch_
+  for k in 0..5 {
+    cx = px + (k - 2) * (0.028 + 0.022 * width) + rand("off", k, -0.015, 0.015)
+    stain = max(stain, plume(cx, py + rand("start", k, 0.0, 0.05), wide * rand("half", k, 0.45, 1.0), min(far * rand("far", k, 0.45, 1.0), 0.66), k + 3))
+  }
+  body = 0 * u
+}
+
+strong = 0.42 + 0.58 * amount
+level = clamp(stain)
+col = mix(rust * 1.45, rust, smooth(0.15, 0.6, level))
+col = mix(col, rust * 0.42, smooth(0.65, 1.0, level) * clamp(0.6 + fine))
+col = tint(col, 1 + 0.22 * fine + 0.12 * grit, 0.04 * runs)
+alpha = smooth(0.02, 0.85, level * (0.55 + 0.75 * amount)) * strong * clamp(1 + 0.18 * grit)
+rough = 0.86 + 0.08 * grit
+// The metal itself, with rust on it.
+scab = cover(noise("scab", 18, octaves = 5, gain = 0.65) + 0.3 * fine, 0.25 + 0.55 * amount, 0.3)
+steel = tint(#6b6862, 1 + 0.15 * fine)
+mc = mix(steel, mix(rust * 0.55, rust * 1.15, clamp(0.5 + 1.4 * fine)), scab)
+mc = mix(mc, #15100d, pipe_hole)
+col = mix(col, mc, body)
+alpha = max(alpha, body)
+metal = body * (1 - scab) * (1 - pipe_hole)
+rough = mix(rough, mix(0.42, 0.85, max(scab, pipe_hole)), body)
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough)
+out metal = metal

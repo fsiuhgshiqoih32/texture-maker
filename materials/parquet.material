@@ -1,0 +1,73 @@
+about "Wooden parquet floor laid in a pattern."
+group "Wood"
+color color = #a8733f "Wood colour."
+choice pattern = herringbone | basket | strips "How the pieces are laid."
+count repeats = 3 in 1..8 "How often the pattern repeats across the tile."
+dial variation = 0.5 "Difference between the pieces."
+dial grain = 0.5 "How strongly the wood grain shows."
+dial gloss = 0.6 "0 = oiled, 1 = lacquered."
+dial wear = 0.15 "Scratches, dents and dull spots."
+look "Dark walnut": color=#5c3b28, gloss=0.8, variation=0.4
+look "Pale oak": color=#c8a474, gloss=0.35, variation=0.35
+look "Ballroom basket": pattern=basket, repeats=4, color=#b07a42, gloss=1
+look "Old gym": pattern=strips, repeats=6, color=#c0935a, wear=0.9, gloss=0.7
+
+// Every pattern gives: along and across the piece, distance to its border, its number.
+if pattern == "herringbone" {
+  t = herringbone(repeats, 5)
+  turned = t.id >= (repeats * 10) ^ 2
+  along = t.x
+  side = t.y
+  d = t.d
+  id = t.id
+  wide = 1 / (repeats * 10)
+}
+if pattern == "basket" {
+  t = tiles(repeats * 2)
+  turned = (floor(u * repeats * 2) + floor(v * repeats * 2)) % 2
+  along = turned ? t.y : t.x
+  cross = turned ? t.x : t.y
+  wide = t.w / 5
+  j = clamp(floor((cross + t.w / 2) / wide), 0, 4)
+  side = cross + t.w / 2 - (j + 0.5) * wide
+  d = min(wide / 2 - abs(side), t.w / 2 - abs(along))
+  id = t.id * 5 + j
+}
+if pattern == "strips" {
+  t = bricks(repeats, repeats * 6, shift = 1 / 3)
+  turned = 0
+  along = t.x
+  side = t.y
+  d = t.d
+  id = t.id
+  wide = t.h
+}
+// Each piece is cut from its own place in a large board; grain runs along it.
+gu = along + per(id, "gu")
+gv = side + per(id, "gv")
+pores = noise("pores", 14, 380, 2, 0.6, gu, gv)
+fibre = noise("fibre", 5, 110, 4, 0.75, gu, gv)
+arch = gv * 60 + 2.6 * noise("arch", 2, 5, 3, 0.4, gu, gv) + 14 * per(id, "flat") * (gu % 1 - 0.5) ^ 2
+ring = (arch % 1) ^ 2 * smooth(1, 0.86, arch % 1)
+fleck = smooth(0.35, 0.8, noise("fleck", 30, 160, 2, 0.5, gu, gv)) * per(id, "fl")
+
+value = 1 + variation * per(id, "v", -0.32, 0.26)
+col = tint(color, value, variation * per(id, "w", -0.07, 0.07))
+dark = grain * (0.42 * ring + 0.16 * fibre + 0.10) + 0.24 * smooth(0.25, 0.7, pores) * (0.4 + 0.6 * grain)
+col = mix(col * 1.10, col * rgb(0.44, 0.38, 0.33), clamp(dark))
+col = mix(col, col * 1.22, 0.4 * fleck * grain)
+gap = smooth(0.0010, 0.0003, d - 0.0002)
+bevel = smooth(0.0030, 0.0008, d)
+h = per(id, "z", -0.0003, 0.0003) + side * per(id, "t", -0.006, 0.006) - 0.0008 * bevel - 0.0016 * gap + 0.00008 * grain * (fibre - ring) - 0.00012 * smooth(0.3, 0.7, pores)
+rough = mix(0.60, 0.13, gloss) + 0.05 * fibre + 0.05 * per(id, "r") + 0.10 * smooth(0.3, 0.7, pores)
+if wear {
+  scratch = max(strokes("s1", floor(120 * wear), 0.18, 0.0007, 0, PI, 0.06), 0.6 * strokes("s2", floor(300 * wear), 0.07, 0.0005, 0, PI))
+  dull = cover(noise("dull", 3, octaves = 6, gain = 0.6), 0.6 * wear, 0.35)
+  col = mix(col, col * 1.35 + 0.01, 0.35 * scratch)
+  col = mix(col, 0.7 * col + 0.3 * grey(col), 0.5 * dull)
+  rough += 0.25 * scratch + 0.22 * dull
+  h -= 0.0002 * scratch
+}
+out color = mix(col, color * 0.07, max(gap, 0.3 * bevel))
+out rough = mix(rough, 0.9, gap)
+out height = h

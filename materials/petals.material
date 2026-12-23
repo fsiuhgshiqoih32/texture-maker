@@ -1,0 +1,127 @@
+about "A carpet of fallen petals and blossoms: rose, cherry, daisy, sunflower and more."
+group "Nature"
+color color = #e58fae "Colour of the petals."
+color inner_color = #f8dfe6 "Colour at the base of each petal."
+color ground_color = #3c3a34 "Colour of the ground below."
+choice shape_ = cherry | rose | daisy "Notched, broad or narrow petals."
+count size = 9 in 4..16 "Petals side by side across the tile."
+dial density = 0.75 "How much of the ground they cover."
+dial blossoms = 0.3 "Whole flowers between the loose petals."
+dial wilt = 0.04 "Brown, dry petals."
+look "Red roses": shape_=rose, color=#b3122a, inner_color=#e0465a, size=6, density=1, blossoms=0, ground_color=#2a1214
+look "Daisies": shape_=daisy, color=#f4f3ec, inner_color=#e9ecc4, size=9, density=0.6, blossoms=1, ground_color=#3f5a26, wilt=0
+look "Sunflower petals": shape_=daisy, color=#f2b01e, inner_color=#d9761a, size=5, density=1, blossoms=0.25, ground_color=#4a3a20
+look "White wedding": shape_=rose, color=#f6efe6, inner_color=#f3dcd2, size=8, density=0.35, blossoms=0, ground_color=#8d8577, wilt=0
+look "Withered petals": shape_=rose, color=#a56a62, inner_color=#c79a7a, size=7, density=0.9, blossoms=0.1, wilt=1, ground_color=#33291f
+look "Forget-me-nots": shape_=rose, color=#6f8fe0, inner_color=#e8ecff, size=14, density=0.9, blossoms=1, ground_color=#31492a, wilt=0
+look "Purple rain": shape_=cherry, color=#8a4fc4, inner_color=#d9b6f0, size=13, density=0.85, blossoms=0.1, ground_color=#26202e
+
+fine = noise("fine", 40, octaves = 6, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 5)
+// Ground: small stones and crumbs.
+g1 = cells("g1", 34, jitter = 1)
+g2 = cells("g2", 78, jitter = 1)
+stone = sqrt(clamp(1 - (g1.near / 0.62) ^ 2)) * (per(g1.id, "s") < 0.6)
+h = 0.004 * cloud + 0.0016 * fine + 0.006 * stone + 0.0016 * (1 - g2.near)
+ground = tint(ground_color, (0.62 + 0.35 * stone * per(g1.id, "v", 0.5, 1.2) + 0.22 * (1 - g2.near) + 0.22 * fine + 0.12 * grit), 0.05 * per(g1.id, "w", -1, 1))
+
+k = size
+long = 0.80 / k
+zone = noise("zone", 3, octaves = 4)
+wide = shape_ == "daisy" ? 0.15 : shape_ == "rose" ? 0.46 : 0.36
+count_ = shape_ == "daisy" ? 15 : 5
+brown = #6b4426
+main_ = color
+// Loose petals in three depths. A cherry petal is drawn as two halves, so its tip has a notch.
+halves = shape_ == "cherry" ? 2 : 1
+for j in 0..3 {
+  scatter loose (round(k * (shape_ == "daisy" ? 2.9 : 1.9)), each = halves, tag = "loose" + j) {
+    keep = same() + 0.35 * at(zone) < 1.25 * density * (1 - 0.65 * blossoms * (j == 2)) - 0.10 * j
+    shape = shape_ == "daisy" ? "leaf" : "petal"
+    turn = same(0, TAU)
+    grow = same(0.70, 1.15)
+    side = halves == 2 ? i * 2 - 1 : 0
+    angle = turn + 0.17 * side
+    length = long * grow
+    width = length * wide * same(0.85, 1.12) * (halves == 2 ? 0.66 : 1)
+    bend = same_gauss(0.13)
+    rise = same(0.05, 0.55)
+    droop = same(-0.5, 1.0)
+    z = at(h) + 0.05 / k * j + same(0, 0.05) / k
+    crease = same(-0.25, 0.65)
+    dead = same() < 1.1 * wilt
+    own = tint(mix(inner_color, color, 0.55 + 0.45 * same()), same(0.74, 1.14), same_gauss(0.035))
+    color = dead ? mix(own, brown * same(0.7, 1.5), same(0.25, 0.9)) : own
+    tip = 0.75
+    tip_color = dead ? mix(brown, main_, same(0, 0.4)) * same(0.5, 1.2) : tint(main_, same(0.80, 1.10))
+    rough = dead ? 0.85 : same(0.42, 0.62)
+  }
+}
+if blossoms {
+  // Whole flowers: a ring of petals around a yellow heart.
+  rings_ = shape_ == "daisy" ? 2 : 1
+  scatter loose (max(2, round(k * 0.95)), each = count_ * rings_ * halves, tag = "flower") {
+    keep = same() < 0.9 * blossoms
+    shape = shape_ == "daisy" ? "leaf" : "petal"
+    turn = same(0, TAU)
+    one = floor(i / halves)
+    side = halves == 2 ? (i % 2) * 2 - 1 : 0
+    ring_ = floor(one / count_)
+    way = turn + (one + 0.5 * ring_) / count_ * TAU + gauss(0.04)
+    angle = way + 0.17 * side
+    grow = same(0.62, 0.92)
+    length = long * grow * (1 - 0.14 * ring_)
+    width = length * (shape_ == "daisy" ? 0.15 : shape_ == "rose" ? 0.42 : 0.30)
+    x += 0.10 * length * cos(way)
+    y += 0.10 * length * sin(way)
+    bend = gauss(0.05)
+    rise = 0.35 + 0.18 * ring_ + rnd(0, 0.15)
+    droop = rnd(0.5, 1.0)
+    z = at(h) + 0.17 / k + same(0, 0.06) / k + rnd(0, 0.006) / k
+    crease = 0.35
+    dead = same() < 0.8 * wilt
+    color = tint(dead ? mix(inner_color, brown, 0.5) : inner_color, same(0.90, 1.08))
+    tip = 0.8
+    tip_color = dead ? mix(main_, brown * 0.8, 0.6) : main_
+    rough = 0.5
+  }
+  scatter hearts (max(2, round(k * 0.95)), each = 26, tag = "flower") {
+    keep = same() < 0.9 * blossoms
+    shape = "disc"
+    turn = same(0, TAU)
+    grow = same(0.62, 0.92)
+    far = long * grow * (shape_ == "daisy" ? 0.27 : 0.17) * sqrt((i + 0.5) / 26)
+    length = long * grow * (shape_ == "daisy" ? 0.115 : 0.075)
+    width = length * 0.5
+    x += far * cos(i * 2.39996 + turn) - 0.5 * length
+    y += far * sin(i * 2.39996 + turn)
+    angle = 0
+    rise = 0
+    droop = 0.05
+    z = at(h) + 0.34 / k + same(0, 0.06) / k - 1.2 * far * far * k
+    crease = 1
+    color = tint(#e8b32a, rnd(0.65, 1.15), gauss(0.08))
+    rough = 0.8
+  }
+}
+p = draw(loose)
+// Shadow of the pile on the ground, and soft veins on the petals.
+near_ = blur(p.cover, 0.010)
+col = ground * (1 - 0.55 * near_)
+under = smooth(-0.004, 0.012, p.height - blur(p.height * p.cover, 0.02) / max(blur(p.cover, 0.02), 0.05))
+col = mix(col, p.color * (0.72 + 0.32 * under) * (1 + 0.04 * fine), p.cover)
+rough = mix(0.92 + 0.04 * grit, p.rough, p.cover)
+h2 = mix(h, h + 0.28 * max(p.height - h, 0), p.cover)
+n_ = mix(normals(h), p.normal, p.cover)
+if blossoms {
+  q = draw(hearts)
+  col = mix(col, q.color, q.cover)
+  rough = mix(rough, q.rough, q.cover)
+  h2 = mix(h2, h + 0.28 * max(q.height - h, 0), q.cover)
+  n_ = mix(n_, q.normal, q.cover)
+}
+out color = col
+out rough = rough
+out height = h2
+out normal = n_

@@ -1,0 +1,95 @@
+about "A patch of moss or lichen growing on stone, wood or a wall."
+group "Stickers"
+on "concrete"
+choice form = patch | creeping | seam | lichen "How it grows."
+dial size = 0.55 "How far it has spread."
+dial thick = 0.55 "How high the cushions stand."
+dial ragged = 0.5 "Broken edges and outlying tufts."
+dial dry = 0.15 "Brown and yellow parts."
+dial turn = 0.5 "Which way the growth is stretched or the seam runs."
+color color = #66782f "Colour of the moss."
+look "Green patch": form=patch
+look "Thick cushion": form=patch, thick=1, ragged=0.25, color=#55702a
+look "Creeping film": form=creeping, thick=0.15, size=0.75
+look "In a seam": form=seam, size=0.55, ragged=0.6
+look "Dry and brown": form=patch, dry=0.85, color=#77752f, thick=0.35
+look "Grey lichen": form=lichen, color=#a9b59a, size=0.6
+look "Yellow lichen": form=lichen, color=#d1a81c, size=0.45, ragged=0.3
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 48, octaves = 4, gain = 0.7)
+grit = noise("grit", 120, octaves = 2, gain = 0.7)
+big = noise("big", 6, octaves = 6, gain = 0.65)
+mid = noise("mid", 15, octaves = 5, gain = 0.65)
+reach = 0.12 + 0.25 * size
+// The whole growth can be turned.
+lean_ = (turn - 0.5) * PI * 0.9
+rx = x * cos(lean_) + y * sin(lean_)
+ry = y * cos(lean_) - x * sin(lean_)
+
+h = 0 * u
+col = color * 1.0
+alpha = 0 * u
+rough = 0.95
+
+if form != "lichen" {
+  green = material("moss", color = color, dry = dry, size = 14, cushions = 0.35 + 0.5 * thick)
+  if form == "patch" {
+    d = reach * 0.95 - hypot(rx * 0.86, ry * 1.2) + ragged * (0.11 * big + 0.05 * mid)
+  }
+  if form == "creeping" {
+    d = reach * 1.05 - hypot(rx * 0.85, ry * 1.15) + (0.10 + 0.14 * ragged) * big + 0.07 * mid + 0.02 * fine - 0.07
+  }
+  if form == "seam" {
+    way = (turn - 0.5) * PI
+    a = x * cos(way) + y * sin(way)
+    b = y * cos(way) - x * sin(way) + 0.025 * noise("sway", 4, octaves = 3)
+    d = (0.012 + 0.06 * size) * (1 + 0.9 * mid + ragged * big) * smooth(0.46, 0.20, abs(a)) - abs(b)
+  }
+  c = cells("tuft", 34, jitter = 1)
+  tufts = per(c.id, "on") < 0.5 * ragged && d > -0.06 + 0.02 * fine ? (0.42 - c.near) / 34 : -1
+  d = max(d + 0.008 * fine, tufts)
+  body = smooth(-0.0015, 0.003, d)
+  deep = smooth(0.0, 0.07, d)
+  film = form == "creeping" ? cover(mid + 0.5 * fine + 6 * d, 0.55 + 0.4 * size, 0.2) : 1
+  alpha = body * clamp(film) * (0.86 + 0.14 * deep + 0.2 * grit)
+  alpha = max(alpha, smooth(-0.03, 0.0, d) * cover(fine + 0.6 * grit, 0.12 + 0.25 * ragged, 0.15) * 0.9)
+  col = green.color * (0.82 + 0.18 * smooth(0, 0.03, d))
+  h = alpha * (0.002 + (0.004 + 0.030 * thick) * deep ^ 0.6) + alpha * green.height * (0.3 + 0.7 * thick) * 0.7
+  rough = green.rough
+}
+if form == "lichen" {
+  // Flat round rosettes with scalloped rims, growing into each other.
+  for k in 0..11 {
+    cx = rand("cx", k, -0.8, 0.8) * reach
+    cy = rand("cy", k, -0.8, 0.8) * reach
+    rad = rand("rad", k, 0.025, 0.10) * (0.5 + size)
+    rad = min(rad, 0.43 - max(abs(cx), abs(cy)))
+    turn_ = atan2(ry - cy, rx - cx) / TAU
+    lobes = noise("lobe" + k, 26, 1, octaves = 3, u = turn_ + 0.5, v = 0 * v)
+    d = rad * (1 + 0.20 * lobes + 0.25 * ragged * mid) - hypot(rx - cx, ry - cy)
+    in_ = smooth(-0.001, 0.0015, d) * (rand("on", k) < 0.4 + 0.6 * size ? 1 : 0)
+    q = 1 - clamp(d / (rad + 0.001))
+    rim = smooth(0.62, 0.90, q)
+    tone = rand("tone", k, 0.80, 1.15)
+    mine = tint(color * tone, 1 + 0.22 * rim - 0.12 * smooth(0.55, 0.15, q) + 0.12 * fine + 0.10 * grit)
+    col = mix(col, mine, in_)
+    alpha = max(alpha, in_ * (0.90 + 0.10 * rim))
+    h = mix(h, 0.0018 + 0.004 * thick * rim + 0.0008 * fine, in_)
+  }
+  warts = cells("warts", 75, jitter = 1)
+  cup = (per(warts.id, "on") < 0.20) * smooth(0.36, 0.22, warts.near)
+  col = mix(col, col * 0.6, cup * alpha * 0.8)
+  h += cup * alpha * 0.0014
+  crust = cells("crust", 34, jitter = 1)
+  col = mix(col, col * 0.7, smooth(0.07, 0.01, crust.edge) * 0.5)
+  col = mix(col, #7b6b3c, dry * 0.7 * clamp(0.5 + big))
+  rough = 0.88 + 0.08 * grit
+}
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough)

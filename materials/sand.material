@@ -1,0 +1,222 @@
+about "Beach or desert sand with wind ripples, and footprints, shells, tyre tracks or raked lines if you like."
+group "Ground"
+color color = #cdb487 "Sand colour."
+dial ripples = 0.6 "How strong the wind ripples are."
+count waves = 14 in 3..40 "Ripples across the tile."
+dial pebbles = 0.1 "Little stones and shell bits."
+dial wet = 0 "Wet sand, as at the waterline."
+choice extra = none | footprints | raked | shells | tracks | grass | rain | seaweed "What has been here: bare feet, a rake, the sea, a car, wind, rain."
+look "Desert dunes": color=#c98f56, ripples=1, waves=9, pebbles=0
+look "Beach": color=#d8c7a2, ripples=0.15, pebbles=0.5
+look "Wet shore": wet=0.9, ripples=0.5, waves=18, pebbles=0.3
+look "Mars": color=#a5552f, ripples=0.5, waves=7, pebbles=0.8
+look "Footprints": extra=footprints, ripples=0.25, waves=16, pebbles=0.05, color=#d6bf95
+look "Shell beach": extra=shells, ripples=0.1, pebbles=0.25, color=#d9c8a4
+look "White paradise beach": color=#ebe5d8, ripples=0.45, waves=8, pebbles=0
+look "Black volcano beach": color=#3c3b3e, ripples=0.5, waves=12, wet=0.3, pebbles=0.2
+look "Pink beach": color=#e2ab9b, ripples=0.3, waves=18, pebbles=0.35
+look "Golden dunes": color=#dca53f, ripples=1, waves=24, pebbles=0
+look "Zen garden": extra=raked, color=#d8d1c2, ripples=0, waves=14, pebbles=0
+look "Tyre tracks": extra=tracks, ripples=0.2, pebbles=0.1, color=#c4a273
+look "Dune grass": extra=grass, ripples=0.75, waves=12, pebbles=0, color=#dccaa2
+look "After the rain": extra=rain, ripples=0.1, pebbles=0.05, color=#b89d72
+look "Seaweed": extra=seaweed, wet=0.45, ripples=0.3, pebbles=0.4, color=#c9b48c
+look "Purple alien desert": color=#7d5a9c, ripples=1, waves=6, pebbles=0.15
+
+dune = noise("dune", 2, octaves = 3, gain = 0.4)
+place = v * waves + waves * 0.10 * noise("bend", 2, octaves = 3, gain = 0.4) + 0.42 * noise("wiggle", 7, octaves = 3)
+x = place % 1
+// Gentle on the windward side, steep on the other.
+wave = x < 0.72 ? smooth(-0.1, 0.72, x) : 1 - smooth(0.72, 1.02, x)
+strong = ripples * smooth(-0.9, 0.3, noise("strong", 3, octaves = 3))
+grain = noise("grain", 300, octaves = 2, gain = 0.7)
+lumps = noise("lumps", 26, octaves = 5, gain = 0.55)
+h = 0.008 * dune + 0.30 / waves * 0.42 * strong * wave + 0.0009 * lumps + 0.00028 * grain
+
+specks = smooth(0.55, 0.9, noise("specks", 210, octaves = 1))
+pale = smooth(0.55, 0.9, noise("pale", 230, octaves = 1))
+value = 0.95 + 0.10 * lumps + 0.09 * grain + 0.06 * dune + 0.14 * strong * (wave - 0.55)
+col = tint(color, value, 0.03 * noise("hue", 5, octaves = 4))
+col = mix(col, color * 0.4, 0.4 * specks)
+col = mix(col, color * 1.4 + 0.05, 0.35 * pale)
+rough = 0.90 + 0.05 * grain
+
+fn oval(x, y, cx, cy, rx, ry) = 1 - hypot((x - cx) / rx, (y - cy) / ry)
+if extra == "footprints" {
+  // Two people have walked here, one up and one down the tile.
+  for k in 0..2 {
+    down = k == 0 ? v : 1 - v
+    s = floor(down * 4)
+    left = s % 2 == 0 ? 1 : -1
+    mid = 0.27 + 0.47 * k + per(s, "sway" + k, -0.02, 0.02) + 0.05 * left
+    turn = left * 0.16 + per(s, "turn" + k, -0.12, 0.12)
+    px = wrap(u - mid) * (k == 0 ? 1 : -1) / 0.185
+    py = (frac(down * 4) - 0.5) / 4 / 0.185
+    x = (px * cos(turn) + py * sin(turn)) * left
+    y = py * cos(turn) - px * sin(turn)
+    ball = oval(x, y, 0, -0.17, 0.195, 0.16)
+    heel = oval(x, y, 0.01, 0.34, 0.135, 0.165)
+    arch = box(x - 0.055, y - 0.08, 0.075, 0.28, 0.07) / 0.12
+    sole = soft_max(soft_max(ball, heel, 0.08), arch, 0.08)
+    toes = max(oval(x, y, -0.115, -0.405, 0.075, 0.088), oval(x, y, -0.012, -0.430, 0.050, 0.060), oval(x, y, 0.062, -0.408, 0.045, 0.054), oval(x, y, 0.123, -0.370, 0.041, 0.048), oval(x, y, 0.172, -0.318, 0.037, 0.044))
+    in_ = max(smooth(-0.05, 0.38, sole), 0.85 * smooth(-0.1, 0.55, toes))
+    rim = smooth(-0.42, -0.10, max(sole, 0.6 * toes)) * (1 - in_)
+    deep = 0.75 + 0.35 * smooth(-0.3, 0.3, max(ball, heel))
+    h = mix(h, 0.3 * h + 0.004 * dune - 0.0135 * deep, in_) + 0.0045 * rim * (0.8 + 0.5 * lumps)
+    col = col * (1 - 0.13 * in_ + 0.05 * rim)
+  }
+}
+if extra == "raked" {
+  // Straight lines from a rake, with rings around two stones.
+  far = 1
+  for k in 0..2 {
+    x = wrap(u - 0.30 - 0.45 * k)
+    y = wrap(v - 0.32 - 0.46 * k)
+    far = min(far, hypot(x, y) + 0.02 * k)
+  }
+  pull = far < 0.215 ? far * waves * 2 : v * waves * 2 + 0.25 * noise("hand", 2, octaves = 2)
+  comb = 0.5 - 0.5 * cos(TAU * pull)
+  step_ = smooth(0, 0.006, abs(far - 0.215))
+  h = 0.35 * h + 0.10 / waves * comb ^ 0.8 * (0.4 + 0.6 * step_)
+  col = col * (0.90 + 0.14 * comb)
+  rim_ = noise("rim", 9, octaves = 5)
+  size = 0.082 + 0.010 * rim_
+  dome = sqrt(clamp(1 - (far / size) ^ 2))
+  rock = smooth(0, 0.12, dome)
+  col = mix(col * (1 - 0.45 * smooth(0.035, 0, far - size) * (1 - rock)), tint(#5d5e60, 0.8 + 0.25 * rim_ + 0.2 * noise("rock", 40, octaves = 5) + 0.2 * dome), rock)
+  rough = mix(rough, 0.7, rock)
+  h = mix(h, 0.028 * dome ^ 0.7 + 0.004 * noise("rock", 40, octaves = 5) + 0.006, rock)
+}
+if extra == "tracks" {
+  // Two wheels of a car, with slanted tread bars.
+  for k in 0..2 {
+    x = wrap(u - 0.27 - 0.46 * k - 0.012 * noise("lane", 1, 2, 3))
+    half = 0.085
+    inside = smooth(half, half - 0.008, abs(x))
+    bank = exp(-((abs(x) - half - 0.012) / 0.014) ^ 2)
+    bars = (v * 24 + abs(x) / half * 1.2 + (x > 0) * 0.5) % 1
+    tread = smooth(0.06, 0.2, bars) * smooth(0.64, 0.5, bars) * smooth(half - 0.005, half - 0.014, abs(x)) * smooth(0.004, 0.010, abs(x))
+    crisp = clamp(0.8 + 0.6 * noise("crisp" + k, 4, octaves = 4))
+    press = 0.0062 * tread * crisp
+    h = mix(h, 0.3 * h - 0.0085 + press, inside) + 0.005 * bank * (0.8 + 0.4 * noise("bank", 30, octaves = 3))
+    col = mix(col, tint(color, 0.86 + 0.16 * tread * crisp + 0.06 * noise("fresh", 60, octaves = 3)), 0.8 * inside)
+  }
+}
+if extra == "rain" {
+  // Every drop has left a small pit with a rim.
+  for k in 0..3 {
+    n = k == 0 ? 26 : k == 1 ? 44 : 74
+    c = cells("drop" + k, n, jitter = 1)
+    r = per(c.id, "dr" + k, 0.20, 0.40)
+    is = per(c.id, "di" + k) < 0.75
+    pit = is * smooth(1.05, 0.55, c.near / r)
+    rim = is * exp(-((c.near / r - 1.12) / 0.17) ^ 2) * smooth(0, 0.08, c.edge)
+    h = h + (0.055 * rim - 0.13 * pit) * r / n
+    col = col * (1 - 0.20 * pit + 0.09 * rim)
+  }
+  col = col * (0.93 + 0.12 * smooth(-0.3, 0.5, noise("drying", 4, octaves = 5)))
+}
+if pebbles {
+  for k in 0..2 {
+    tag = "peb" + k
+    h, m, id = pebbles(tag, k ? 46 : 19, 0.28 * pebbles * (1 + k), 0.30, h)
+    tone = per(id, tag + "p") < 0.4 ? #e4ddd0 : #8d8378
+    col = mix(col, mix(tone, color, 0.35) * per(id, tag + "v", 0.7, 1.1) * (1 + 0.1 * lumps), m)
+    rough = mix(rough, 0.6, m)
+  }
+}
+if wet {
+  damp = wet * smooth(-0.9, 0.6, noise("damp", 3, octaves = 4) + 0.8 * (1 - wave))
+  col = col * (1 - 0.48 * damp)
+  rough = mix(rough, 0.22 + 0.05 * grain, damp)
+}
+if extra == "shells" {
+  // Scallops with ribs, and small turrets.
+  for j in 0..3 {
+    tag = "shell" + j
+    k = j == 0 ? 23 : j == 1 ? 13 : 7
+    c = cells(tag, k, jitter = 0.8)
+    is = per(c.id, tag + "is") < (j == 2 ? 0.45 : 0.62)
+    turn = per(c.id, tag + "t", 0, TAU)
+    r = per(c.id, tag + "r", 0.22, 0.32)
+    x = (c.x * cos(turn) + c.y * sin(turn)) / r
+    y = (c.y * cos(turn) - c.x * sin(turn)) / r
+    snail = per(c.id, tag + "k") < 0.28
+    ang = atan2(x, y + 0.95)
+    far = hypot(x, y + 0.95)
+    ribs = 0.5 + 0.5 * cos(ang * per(c.id, tag + "rb", 15, 24))
+    edge = 1.55 + 0.35 * cos(ang * 1.5) + 0.05 * ribs
+    fan = min((edge - far) * 1.6, (0.86 - abs(ang)) * far * 2.4 + 0.05)
+    arch = sqrt(clamp(1 - (far / edge * 1.35 - 0.62) ^ 2)) * smooth(0, 0.35, fan)
+    rings = 0.5 + 0.5 * sin(far * 22 + per(c.id, tag + "p", 0, 6))
+    wide = 0.46 * (0.5 - 0.5 * y)
+    cone = min((wide - abs(x)) * 2.6, 1 - abs(y))
+    turns = frac(y * 3.2 + 0.32 * x)
+    cone_h = sqrt(clamp(1 - (x / max(wide, 0.02)) ^ 2)) * wide * (0.75 + 0.45 * sqrt(clamp(1 - (2 * turns - 1) ^ 2)))
+    in_ = snail ? cone : fan
+    top = blur(h, 0.4 / k) + (snail ? cone_h * 1.1 : 0.52 * arch * (0.84 + 0.16 * ribs) + 0.02 * rings) * r * 0.8 / k + 0.0004
+    m = smooth(0, 0.10, in_) * is * (c.edge > 0.01)
+    tone = ramp(per(c.id, tag + "c"), 0, #efe6d6, 0.35, #e8cbb2, 0.6, #d99a80, 0.8, #a8785e, 1, #8c7f8a)
+    band = snail ? smooth(0.12, 0.02, abs(turns - 0.02)) : 0.55 * smooth(0.55, 1, rings) + 0.4 * (1 - ribs)
+    col = mix(col * (1 - 0.4 * is * smooth(-0.35, 0, in_)), tint(tone, per(c.id, tag + "v", 0.88, 1.08) * (1 + 0.05 * lumps)) * (1 - 0.42 * band), m)
+    rough = mix(rough, 0.34 + 0.12 * band, m)
+    h = mix(h, max(h, top), m)
+  }
+}
+if extra == "seaweed" {
+  // The tide has left it in heaps.
+  heap = cover(noise("heap", 3, octaves = 5, gain = 0.6), 0.26, 0.10)
+  scatter weed (34, each = 5) {
+    keep = same(tag = "is") < 0.03 + 0.9 * at(heap)
+    shape = "blade"
+    x += gauss(0.006)
+    y += gauss(0.006)
+    angle = same(0, TAU, tag = "a") + gauss(0.6)
+    length = rnd(0.05, 0.15)
+    width = rnd(0.0018, 0.0052)
+    bend = gauss(0.45)
+    rise = rnd(0, 0.25)
+    droop = rnd(0.05, 0.4)
+    z = at(h) + rnd(0.001, 0.010)
+    crease = 0.3
+    color = tint(mix(#39401f, #5f3f22, same(tag = "tone")), rnd(0.6, 1.35), gauss(0.05))
+    rough = 0.35
+  }
+  w = draw(weed)
+  col = mix(col * (1 - 0.5 * blur(w.cover, 0.008)), w.color, w.cover)
+  n = mix(normals(h), w.normal, w.cover)
+  rough = mix(rough, 0.33, w.cover)
+  h = mix(h, max(h, w.height), w.cover)
+  out normal = n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2)
+}
+if extra == "grass" {
+  // Lone tufts, each fanning out from one root.
+  scatter tuft (8, each = 34) {
+    keep = same(tag = "is") < 0.5
+    fan = rnd(0, TAU)
+    root = rnd(0, 0.010)
+    x += root * cos(fan)
+    y += root * sin(fan)
+    angle = fan + gauss(0.35)
+    length = same(0.045, 0.095, tag = "long") * rnd(0.5, 1.1)
+    width = rnd(0.0013, 0.0026)
+    bend = gauss(0.25)
+    rise = rnd(0.5, 1.25)
+    droop = rnd(0.5, 1.6)
+    z = at(h) - 0.001
+    crease = 0.5
+    color = tint(mix(#7f8a4e, #b9a765, rnd()), same(0.8, 1.15, tag = "tone") * rnd(0.75, 1.2), gauss(0.04))
+    tip = rnd() < 0.5 ? rnd(0.15, 0.4) : 0
+    tip_color = #a58a52
+    rough = 0.6
+  }
+  t = draw(tuft)
+  col = mix(col * (1 - 0.5 * blur(t.cover, 0.008)), t.color * (0.6 + 0.6 * smooth(0, 0.03, t.height - h)), t.cover)
+  n = mix(normals(h), t.normal, t.cover)
+  rough = mix(rough, 0.6, t.cover)
+  h = mix(h, max(h, h + 0.5 * (t.height - h)), t.cover)
+  out normal = n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2)
+}
+out color = col
+out rough = rough
+out height = h

@@ -1,0 +1,63 @@
+about "Woven cloth: every thread is modelled, over and under."
+group "Cloth and paper"
+color color = #5d7291 "Up-and-down threads."
+color color2 = #8696ab "Side-to-side threads."
+choice weave = plain | twill | denim "How the threads cross."
+count threads = 48 in 12..160 step 4 "Threads across the tile."
+dial fuzz = 0.4 "Loose fibres and uneven yarn."
+dial wrinkles = 0.25 "Soft folds."
+dial wear = 0.15 "Fading on the raised threads."
+look "Blue jeans": weave=denim, color=#2f4a78, color2=#b9bcc0, threads=88, wear=0.4
+look "Red wool": weave=twill, color=#8c2f2a, color2=#74241f, threads=32, fuzz=1
+look "Linen": color=#cfc3a8, color2=#d8cfb8, threads=64, fuzz=0.7, wrinkles=0.5
+
+k = threads
+a, b = warp("sag", 6, 0.0035, 3)
+a, b = warp("jit", floor(k / 2), 0.05 * (0.4 + fuzz) / k, 2, a, b)
+x = (a % 1) * k
+y = (b % 1) * k
+i = floor(x)
+j = floor(y)
+fx = x - i
+fy = y - j
+
+// 1 where the up-and-down thread is on top, else -1.
+fn over(i, j) {
+  if weave == "plain" { return (i + j) % 2 == 0 ? 1 : -1 }
+  if weave == "twill" { return (i + j) % 4 < 2 ? 1 : -1 }
+  return (i + j) % 4 < 3 ? 1 : -1
+}
+here = over(i, j)
+fn lift(frac, ahead, behind) {
+  t = frac - 0.5
+  other = t > 0 ? ahead : behind
+  return mix(here, 0.5 * (here + other), smooth(0.1, 1, abs(t) * 2))
+}
+warp_z = lift(fy, over(i, j + 1), over(i, j - 1))
+weft_z = -lift(fx, over(i + 1, j), over(i - 1, j))
+ax = (fx - 0.5) * 2 / (0.96 + noise("slub", k, 7, 3) * 0.16 * fuzz)
+ay = (fy - 0.5) * 2 / (0.96 + noise("slub2", 7, k, 3) * 0.16 * fuzz)
+warp_h = 0.5 * warp_z + 0.75 * sqrt(clamp(1 - ax * ax)) - 3 * (abs(ax) > 1)
+weft_h = 0.5 * weft_z + 0.75 * sqrt(clamp(1 - ay * ay)) - 3 * (abs(ay) > 1)
+is_warp = smooth(-0.05, 0.05, warp_h - weft_h)
+top = max(warp_h, weft_h, -0.6)
+
+// Twisted plies running diagonally across each thread.
+ply = mix(0.5 + 0.5 * sin(TAU * (x * 1.5 + ay * 0.75)), 0.5 + 0.5 * sin(TAU * (y * 1.5 + ax * 0.75)), is_warp)
+fibre = mix(noise("f1", k * 2, k * 5, 3, 0.8), noise("f2", k * 5, k * 2, 3, 0.8), is_warp)
+fa, fb = warp("fw", 2, 0.08)
+folds = noise("folds", 2, 3, 4, 0.45, fa, fb)
+
+one = color * (1 + (0.10 + 0.16 * fuzz) * per(i % k, "va", -1, 1))
+two = color2 * (1 + (0.10 + 0.16 * fuzz) * per(j % k, "vb", -1, 1))
+shade = mix(0.28, 1.05, smooth(-0.45, 1.1, top)) * (0.82 + 0.26 * ply) * (1 + 0.26 * fibre)
+col = mix(two, one, is_warp) * shade
+if wear {
+  thin = cover(0.5 * noise("thin", 4, octaves = 7, gain = 0.7) + 0.9 * smooth(0.5, 1.25, top), 0.9 * wear, 0.6)
+  faded = 0.5 * grey(col) + 0.5 * col
+  col = mix(col, faded * 1.3 + 0.03, 0.65 * thin * smooth(0.2, 1, top))
+}
+lint = strokes("lint", floor(160 * fuzz), 0.035, 0.0006, 0, PI, 0.012)
+out color = mix(col, col * 1.3 + 0.03, 0.55 * lint)
+out height = (0.30 * top + 0.045 * ply + 0.05 * fuzz * fibre) / k + 0.016 * wrinkles * folds + 0.0004 * lint
+out rough = 0.86 + 0.06 * fibre - 0.05 * ply

@@ -1,0 +1,85 @@
+about "Sword or blade cuts to put on wood, stone, metal or cloth."
+group "Stickers"
+on "wood_planks"
+choice cuts = one | cross | three "How many blows."
+dial size = 0.6 "How long the cuts are."
+dial deep = 0.55 "How deep and wide."
+dial curve = 0.35 "The arc of the swing."
+dial torn = 0.4 "Splinters and ragged edges."
+dial turn = 0.5 "Which way the blade went."
+color fresh = #c9a06c "Colour freshly cut open."
+look "Single blow": cuts=one, deep=0.7
+look "Crossed cuts": cuts=cross, size=0.65
+look "Three quick cuts": cuts=three, deep=0.35, size=0.5, curve=0.55
+look "On steel": fresh=#d4d7db, deep=0.3, torn=0.05, cuts=cross
+look "Axe bite": cuts=one, size=0.28, deep=1, torn=0.8, curve=0.15
+look "On stone": fresh=#b9b3a8, deep=0.3, torn=0.7, cuts=three
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+
+// A blade leaves a long narrow wedge: one wall steep and bright, the other sloping into shade.
+fn blow(way, ox, oy, scale_, tag) {
+  dx = x - ox
+  dy = y - oy
+  a = dx * cos(way) + dy * sin(way)
+  b0 = dy * cos(way) - dx * sin(way)
+  long = (0.24 + 0.56 * size) * scale_
+  t = a / long + 0.5
+  b = b0 - curve * 0.30 * ((2 * t - 1) ^ 2 - 0.4) * long + torn * 0.0022 * noise(tag + "wob", 30, octaves = 3)
+  // Deepest past the middle, where the swing was fastest.
+  w = (0.003 + 0.022 * deep) * clamp(sin(PI * clamp(t ^ 0.8))) ^ 0.8 * (t > 0) * (t < 1)
+  rag = torn * 0.0050 * noise(tag + "rag", 75, octaves = 3, gain = 0.65) * smooth(0.001, 0.006, w)
+  s = b + rag
+  inside = smooth(pixel * 0.7, -pixel * 0.7, abs(s) - w) * (w > 0.0004)
+  wall = inside * clamp(s / (w + 0.00001), -1, 1)
+  lip = smooth(w * 1.8 + 0.006, w, abs(s)) * (w > 0.0004) * (1 - inside)
+  return inside, wall, lip, w
+}
+
+way = -0.85 + (turn - 0.5) * 3.0
+first = blow(way, rand("ox", 0, -0.03, 0.03), rand("oy", 0, -0.03, 0.03), 1, "a")
+cut = first.x
+side = first.y
+lip = first.id
+wide = first.d
+extra = 0 * u
+if cuts == "cross" {
+  second = blow(way + 1.7, rand("ox", 1, -0.04, 0.04), rand("oy", 1, -0.04, 0.04), 0.9, "b")
+  side = second.x > 0.5 ? second.y : side
+  cut = max(cut, second.x)
+  lip = max(lip, second.id) * (1 - cut)
+  wide = max(wide, second.d)
+}
+if cuts == "three" {
+  for k in 0..2 {
+    shift = (k == 0 ? -1 : 1) * 0.13
+    nx = -sin(way)
+    ny = cos(way)
+    other = blow(way + rand("tilt", k, -0.28, 0.28), nx * shift + rand("ox", k + 2, -0.04, 0.04), ny * shift + rand("oy", k + 2, -0.04, 0.04), rand("sc", k, 0.55, 0.9), "c" + k)
+    side = other.x > 0.5 ? other.y : side
+    cut = max(cut, other.x)
+    lip = max(lip, other.id) * (1 - cut)
+    wide = max(wide, other.d)
+  }
+}
+
+grain = noise("grain", 10, 130, octaves = 3, gain = 0.6, u = u * cos(way) + v * sin(way), v = v * cos(way) - u * sin(way))
+splinter = strokes("splinter", 380, 0.026, 0.0021, angle = way, spread = 0.38) * smooth(0.1, 0.7, lip) * (1 - cut)
+splinter = clamp(splinter * 1.7) * torn
+face = tint(fresh, 1.08 + 0.10 * fine + 0.14 * grain + 0.06 * grit)
+col = side < 0 ? face : face * 0.55
+col = mix(col, fresh * 0.20, smooth(0.35, 0.0, abs(side - 0.05)) * deep)
+col = mix(fresh * 0.55, col, cut)
+col = mix(col, face * 1.05, clamp(splinter))
+press = lip * (0.12 + 0.20 * deep) * clamp(0.55 + fine)
+depth = 0.004 + 0.030 * deep
+vee = cut * clamp(1 - abs(side - 0.05) * 1.1)
+out color = col
+out alpha = clamp(max(cut, splinter * 0.95, press)) * free
+out height = (-depth * vee - 0.0012 * cut + lip * 0.0016 * torn + splinter * 0.004) * free
+out rough = clamp(mix(0.85, grey(fresh) > 0.55 ? 0.30 : 0.72, cut) + 0.10 * fine)
+out metal = (grey(fresh) > 0.55 && fresh.b >= fresh.r ? 1 : 0) * cut

@@ -1,0 +1,125 @@
+about "Real broken rock: sharp fracture faces, ledges, joints, weather stains and lichen."
+group "Rock"
+color color = #7f7c76 "Fresh rock."
+color weather_color = #6b6255 "Weathered skin."
+dial broken = 0.6 "How sharply it is broken."
+dial ledges = 0.35 "Ledges, as in layered rock."
+dial joints = 0.4 "Deep straight cracks."
+dial weather = 0.5 "Weathered skin, streaks and dirt."
+dial lichen = 0.35 "Lichen."
+dial moss = 0 "Moss on the ledges."
+dial wet = 0 "Wet from rain or seeping water."
+dial snow = 0 "Snow on the ledges."
+look "Granite mountain": color=#8d8984, weather_color=#746b60, ledges=0.1, broken=0.55, joints=0.55, lichen=0.6
+look "Limestone cliff": color=#b5ad9d, weather_color=#8b8272, ledges=0.7, broken=0.45, lichen=0.2, weather=0.7
+look "Wet cave": color=#65615b, weather_color=#4b443b, wet=0.9, lichen=0, broken=0.4, joints=0.25
+look "Mossy forest rock": moss=0.65, lichen=0.5, color=#74726b
+look "Snowy cliff": snow=0.6, color=#6a6c6e, weather_color=#55534f, broken=0.8, lichen=0.1
+look "Dark basalt": color=#4d4d4f, weather_color=#4a4139, broken=0.8, ledges=0.15, lichen=0.25
+look "Coast": color=#6d6860, weather_color=#4d4a3c, wet=0.5, lichen=0.3, ledges=0.5
+look "Sandstone": color=#b48a5e, weather_color=#8a5e3e, ledges=0.9, broken=0.25, joints=0.3, lichen=0.1
+
+a, b = warp("w1", 4, 0.022, 3)
+a, b = warp("w2", 24, 0.0022, 3, a, b)
+broad = noise("broad", 2, 3, octaves = 6, gain = 0.5)
+fine = noise("fine", 40, octaves = 6, gain = 0.68)
+grit = noise("grit", 200, octaves = 3, gain = 0.85)
+// Where a piece broke off it left a shallow bowl; the bowls meet in sharp ridges.
+fn bowls(tag, k, flat) {
+  c = cells(tag, k, max(2, round(k * flat)), jitter = 1, u = a, v = b)
+  lean = per(c.id, "lx", -1, 1) * c.x + per(c.id, "ly", -1, 1) * c.y
+  return c.near * c.near + 0.22 * lean * smooth(0, 0.10, c.edge), c.id, c.edge
+}
+flat = 1 + 1.3 * ledges
+b1, id1, e1 = bowls("b1", 3, flat)
+b2, id2, e2 = bowls("b2", 7, flat)
+b3, id3, e3 = bowls("b3", 17, flat)
+b4, id4, e4 = bowls("b4", 44, 1.2)
+calm = clamp(0.55 + 0.9 * noise("calm", 4, octaves = 4))
+h = 0.020 * broad + broken * (0.125 * b1 + 0.075 * b2 + 0.036 * b3 * calm + 0.0120 * b4 * calm) + 0.0015 * fine + 0.00045 * grit
+if ledges {
+  // Beds of uneven thickness; each breaks back a different way.
+  s = b * 7 + 0.55 * noise("sag", 2, 1, octaves = 4, gain = 0.4)
+  s2 = b * 23 + 1.5 * noise("sag", 2, 1, octaves = 4, gain = 0.4)
+  p1 = s % 1
+  p2 = s2 % 1
+  back = noise("back", 5, 7, octaves = 6, gain = 0.55)
+  bed = per(floor(s) % 7, "bed", -1, 1) + 0.9 * back
+  bed2 = per(floor(s2) % 23, "bed2", -1, 1) + 0.7 * back
+  h += ledges * (0.016 * bed * smooth(0, 0.07, min(p1, 1 - p1)) + 0.0062 * bed2 * smooth(0, 0.12, min(p2, 1 - p2)))
+  seam = smooth(0.035, 0.0, min(p1, 1 - p1)) * smooth(-0.3, 0.5, back)
+  h -= ledges * 0.009 * seam
+}
+crack = 0 * u
+if joints {
+  open_ = smooth(-0.15, 0.45, noise("open", 3, octaves = 3))
+  w1 = 0.0055 * joints * open_ * (1 + 0.5 * fine)
+  crack = smooth(w1, 0.25 * w1, e1 / 3) * (w1 > 0.0006)
+  hair = cracks("hair", 6, 0.0016, 0.55 * joints)
+  h -= 0.022 * crack + 0.0035 * hair
+  crack = max(crack, 0.7 * hair)
+}
+edge = worn(h, 0.010)
+fine_edge = worn(h, 0.0025)
+deep = clamp((blur(h, 0.016) - h) / 0.012)
+value = 0.94 + 0.07 * per(id2, "v", -1, 1) + 0.05 * per(id3, "v", -1, 1) + 0.13 * fine + 0.12 * grit + 0.12 * fine_edge
+col = tint(color, clamp(value, 0.3, 1.8), 0.03 * per(id2, "w", -1, 1) + 0.02 * broad)
+// Grains of other minerals.
+speck = cells("speck", 430, jitter = 1)
+mid = noise("mid", 95, octaves = 5, gain = 0.8)
+col = col * (1 + 0.14 * mid + 0.17 * (per(speck.id, "s") > 0.84) - 0.24 * (per(speck.id, "s") < 0.10))
+rough = 0.84 + 0.05 * grit - 0.04 * edge
+if weather {
+  skin = cover(noise("skin", 4, octaves = 7, gain = 0.62) + 0.35 * edge - 0.3 * per(id2, "new"), 0.75 * weather, 0.25)
+  col = mix(col, tint(weather_color, 0.92 + 0.18 * fine + 0.12 * grit + 0.15 * mid, 0.03 * broad), 0.68 * skin)
+  source = clamp(noise("source", 11, 4, 5, 0.6) - 0.15) + 0.5 * crack
+  run = clamp(drip(source, 0.16) * 1.3) * weather
+  col = col * mix(rgb(1, 1, 1), rgb(0.56, 0.52, 0.47), clamp(run))
+  rust = cover(noise("rust", 5, 3, 6, 0.6) + 0.5 * crack, 0.16 * weather, 0.35)
+  col = mix(col, tint(#8a5c38, 0.8 + 0.3 * fine), 0.35 * rust)
+}
+col = col * (1 - 0.42 * deep) * (1 - 0.72 * crack)
+if lichen {
+  la, lb = warp("lw", 26, 0.010, 4)
+  for k in 0..3 {
+    m = k == 0 ? 8 : k == 1 ? 19 : 46
+    c = cells("lichen" + k, m, jitter = 1, u = la, v = lb)
+    here = noise("lwhere" + k, 3, octaves = 5, gain = 0.6) + 0.35 * edge
+    size = per(c.id, "size", 0.08, 0.40) * (per(c.id, "on") + 0.45 * here < 0.15 + 0.60 * lichen)
+    spot = smooth(0.0, 0.05, size - c.near * (1 + 0.3 * fine)) * (size > 0.05)
+    ring = smooth(0.10, 0.02, size - c.near)
+    kind_ = per(c.id, "kind")
+    tone = kind_ < 0.50 ? #a3a596 : kind_ < 0.78 ? #7f8468 : kind_ < 0.93 ? #4b4a44 : #b08a3a
+    crust = noise("crust", 130, octaves = 3, gain = 0.8)
+    tone = tint(tone, 0.86 + 0.34 * crust + 0.20 * ring)
+    spot = spot * clamp(0.75 + 0.8 * crust + 0.35 * ring) * (1 - crack)
+    col = mix(col, tone, 0.80 * spot)
+    rough = mix(rough, 0.92, spot)
+    h += 0.0007 * spot * (1 + crust)
+  }
+}
+if moss {
+  up = clamp(slope(blur(h, 0.008)).y * 1.6, -1, 1)
+  m = cover(0.9 * up + 0.8 * noise("mosswhere", 4, octaves = 7, gain = 0.6) + 0.5 * deep, 0.85 * moss, 0.14)
+  tuft = noise("tuft", 100, octaves = 4, gain = 0.8)
+  pad = noise("pad", 24, octaves = 4)
+  col = mix(col, ramp(0.42 + 0.50 * tuft + 0.28 * pad, 0, #1d260c, 0.5, #465621, 1, #8b9446), 0.97 * m)
+  rough = mix(rough, 0.96, m)
+  h = mix(h, mix(h, blur(h, 0.007), 0.6) + 0.0045 * clamp(blur(m, 0.010) * m) * (1 + 0.5 * pad) + 0.0013 * tuft, m)
+}
+if wet {
+  damp = cover(noise("damp", 3, 2, 6, 0.55) + 0.6 * deep, 0.25 + 0.75 * wet, 0.4) * min(1, 1.5 * wet)
+  col = mix(col, saturate(col * 0.50, 1.15), damp)
+  rough = mix(rough, 0.24 + 0.14 * clamp(0.5 + fine), damp)
+}
+if snow {
+  soft_ = blur(h, 0.014)
+  up = clamp(slope(soft_).y * 1.7, -1, 1)
+  m = cover(0.95 * up + 0.8 * noise("snowwhere", 4, octaves = 7, gain = 0.6) - 0.2 * edge, 0.88 * snow, 0.08)
+  col = mix(col, #e4eaf1 * (0.95 + 0.05 * noise("snowtone", 9, octaves = 4) + 0.03 * grit), 0.97 * m)
+  rough = mix(rough, 0.78 + 0.05 * grit, m)
+  h = mix(h, blur(h, 0.007) + 0.011 * blur(m, 0.010) * m, m)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

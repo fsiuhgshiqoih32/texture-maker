@@ -1,0 +1,222 @@
+about "Panels for game menus: one framed panel with corner fittings, or the plain filling without a frame. The tile is one panel."
+group "Game"
+choice kind = wood | dark_wood | paper | leather | slot "What the panel is made of. Slot is the field for one thing in a bag."
+choice border = on | off "on: one panel with frame and corners. off: only the filling, which repeats."
+dial frame = 0.5 "Width of the frame. Corners always stay within the outer fifth of the picture."
+dial wear = 0.25 "Scratches, stains and worn edges."
+dial shading = 0.6 "Painted light and shadow, for menus that are drawn without light."
+look "Dark wood with brass": kind=dark_wood
+look "Old paper": kind=paper, wear=0.5
+look "Leather with stitches": kind=leather
+look "Bag slot": kind=slot, frame=0.4, wear=0.15
+look "Wood filling": kind=wood, border=off
+look "Paper filling": kind=paper, border=off, wear=0.4
+
+framed = border == "on"
+x = u - 0.5
+y = v - 0.5
+ax = abs(x)
+ay = abs(y)
+rim = 0.5 - max(ax, ay)                                 // distance to the edge of the panel
+cx = 0.5 - ax                                           // distances to the two edges of the nearest corner
+cy = 0.5 - ay
+upright = ax > ay                                       // on the left and right side of the frame
+wide = 0.035 + 0.055 * frame
+line = 0.0012
+soft = noise("soft", 3, octaves = 5)
+fine = noise("fine", 170, octaves = 3, gain = 0.8)
+paint = 0 * u                                           // painted light (above 0) and shadow (below 0)
+metal = 0 * u
+
+// Grain of a board: along it runs a, across it runs b.
+fn grain(tag, a, b, id) {
+  ring = noise(tag + "r", 2, 9, 4, 0.5, u = a, v = b + per(id, tag + "s"))
+  streak = noise(tag + "f", 5, 120, 4, 0.75, u = a, v = b + per(id, tag + "s"))
+  lines_ = 0.5 + 0.5 * cos(TAU * (3.2 * ring + 7 * (b + per(id, tag + "s"))))
+  return 0.55 * lines_ + 0.45 * (0.5 + 0.5 * streak), streak
+}
+
+if kind == "wood" || kind == "dark_wood" {
+  light = kind == "wood" ? #b98a55 : #5b3a26
+  deep = kind == "wood" ? #835731 : #331e14
+  t = bricks(1, 4, 0)
+  g, streak = grain("board", u, v, t.id)
+  edge_ = 0.125 - abs(t.y)
+  joint = smooth(0.0040, 0.0010, edge_)
+  round_ = smooth(0, 0.010, edge_)
+  col = mix(deep, light, clamp(0.25 + 0.75 * g + per(t.id, "v", -0.16, 0.16)))
+  col = col * (0.96 + 0.10 * streak + 0.06 * soft)
+  col = mix(col, deep * 0.22, 0.9 * joint)
+  h = 0.006 * round_ + 0.0012 * g - 0.004 * joint
+  paint = 0.35 * smooth(0.012, 0.002, t.y + 0.125) * (1 - joint) - 0.35 * smooth(0.014, 0.002, 0.125 - t.y)
+  rough = 0.68 + 0.10 * streak
+}
+if kind == "paper" {
+  fibre = noise("fibre", 70, octaves = 5, gain = 0.7)
+  cloud = noise("cloud", 4, octaves = 6, gain = 0.55)
+  col = tint(#dcc79c, 0.96 + 0.07 * cloud + 0.05 * fibre + 0.03 * fine, 0.05 * soft)
+  stain = cover(noise("stain", 3, octaves = 5, gain = 0.5), 0.45 * wear, 0.30)
+  col = mix(col, #b08c58, 0.38 * stain)
+  h = 0.0014 * cloud + 0.0008 * fibre
+  rough = 0.90 + 0.03 * fibre
+}
+if kind == "leather" {
+  c = cells("skin", 52, jitter = 1)
+  c2 = cells("skin2", 95, jitter = 1)
+  pad = smooth(0, 0.28, c.edge)
+  pad2 = smooth(0, 0.30, c2.edge)
+  crease = ridges("crease", 6, octaves = 5, gain = 0.6, sharp = 9)
+  col = tint(#7c4a2b, 0.82 + 0.16 * pad + 0.08 * pad2 + 0.12 * soft + 0.04 * fine, 0.05 * soft)
+  col = mix(col, #3d2314, 0.45 * crease)
+  h = 0.0022 * pad + 0.0010 * pad2 - 0.0016 * crease + 0.002 * soft
+  rough = 0.62 - 0.10 * pad + 0.10 * crease
+}
+if kind == "slot" {
+  c = noise("felt", 90, octaves = 4, gain = 0.75)
+  col = tint(#40372f, 0.94 + 0.12 * soft + 0.16 * c + 0.06 * fine, 0.03 * soft)
+  h = 0.0010 * c
+  rough = 0.90 + 0.05 * c
+}
+if wear {
+  scratch = strokes("scratch", 16, 0.14, 0.0016, 0.1, 0.5, 0.3)
+  if kind != "paper" && kind != "slot" {
+    col = mix(col, col * 1.5 + 0.01, 0.5 * wear * scratch)
+    h -= 0.0010 * wear * scratch
+  }
+  dirt_ = cover(soft + 0.3 * fine, 0.5 * wear, 0.5)
+  col = col * (1 - 0.16 * wear * dirt_)
+}
+
+if framed {
+  if kind == "wood" || kind == "dark_wood" {
+    light = kind == "wood" ? #94683c : #43291b
+    deep = kind == "wood" ? #5f3d22 : #24140d
+    g, streak = grain("beam", upright ? v : u, upright ? u : v, upright ? (x > 0 ? 11 : 12) : (y > 0 ? 13 : 14))
+    beam = smooth(-line, line, wide - rim)
+    miter = smooth(0.0022, 0.0006, abs(ax - ay)) * beam
+    bevel = min(rim, wide - rim)
+    wood_ = mix(deep, light, clamp(0.2 + 0.8 * g)) * (0.96 + 0.10 * streak)
+    // The frame throws a shadow on the boards.
+    paint = mix(paint - 1.1 * exp(-max(rim - wide, 0) / 0.016) * (y < 0 || x < 0 ? 1 : 0.55), 0 * u, beam)
+    lit = upright ? (x < 0 ? 1 : -1) : (y < 0 ? 1 : -1)
+    outer = smooth(0.012, 0.002, rim) - smooth(0.012, 0.002, wide - rim)
+    paint = mix(paint, 0.55 * lit * outer, beam)
+    col = mix(col, wood_, beam)
+    col = mix(col, deep * 0.3, 0.85 * miter)
+    h = mix(h, 0.018 + 0.0012 * g + 0.006 * smooth(0, 0.012, bevel) - 0.003 * miter, beam)
+    rough = mix(rough, 0.62 + 0.1 * streak, beam)
+    // Metal fittings on the corners: two arms with pointed ends and three nails.
+    arm = 0.185
+    thick = wide * 0.98
+    one = min(thick - cy, arm - cx - 0.45 * abs(cy - 0.5 * thick), cy - 0.003, cx - 0.003)
+    two = min(thick - cx, arm - cy - 0.45 * abs(cx - 0.5 * thick), cx - 0.003, cy - 0.003)
+    brace = max(one, two, min(0.036 - (cx + cy - 2 * thick) * 0.7071, cx - 0.003, cy - 0.003))
+    plate = smooth(-line, line, brace)
+    beaten = noise("beaten", 40, octaves = 3)
+    iron = kind == "wood" ? #6d6a68 : #c9994a
+    skin = tint(iron, 0.92 + 0.12 * beaten + 0.06 * fine, 0.03 * soft)
+    rust = kind == "wood" ? cover(noise("rust", 14, octaves = 6, gain = 0.65), 0.35 * wear, 0.15) : 0 * u
+    skin = mix(skin, #7a4526, 0.7 * rust)
+    near_ = 1.0 * exp(-max(-brace, 0) / 0.006) * (1 - plate)
+    paint = mix(paint - 0.9 * near_, 0.55 * smooth(0.008, 0.001, brace) * (x + y < 0 ? 1 : -0.7) + 0.18 * beaten, plate)
+    col = mix(col, skin, plate)
+    metal = plate * (1 - rust)
+    rough = mix(rough, 0.42 + 0.15 * beaten + 0.3 * rust, plate)
+    h = mix(h, 0.029 + 0.003 * smooth(0, 0.006, brace) + 0.0008 * beaten, plate)
+    nail_r = min(hypot(cx - 0.5 * thick, cy - 0.5 * thick), hypot(cx - 0.76 * arm, cy - 0.5 * thick), hypot(cx - 0.5 * thick, cy - 0.76 * arm))
+    nail = smooth(line, -line, nail_r - 0.0105)
+    dome = sqrt(clamp(1 - (nail_r / 0.0112) ^ 2))
+    paint = mix(paint - 0.9 * smooth(0.016, 0.010, nail_r) * (1 - nail), 0.8 * dome - 0.15, nail)
+    h += 0.006 * dome
+  }
+  if kind == "paper" {
+    // Burnt, uneven edge, a drawn double line and a curl in every corner.
+    ragged = rim + 0.0045 * noise("rag", 26, octaves = 5, gain = 0.65) - 0.004
+    burnt = smooth(0.055 + 0.05 * wear, 0.0, ragged)
+    col = mix(col, #8a5f34, 0.75 * burnt ^ 1.6)
+    col = mix(col, #3a2414, 0.85 * smooth(0.012, 0.001, ragged))
+    ink_ = 0.0024
+    at_ = wide * 1.05
+    pen = 0.0009 * noise("pen", 30, octaves = 4)
+    outer = ink_ - abs(rim - at_ + pen)
+    inner = 0.0013 - abs(rim - at_ - 0.014 + pen)
+    hollow = 0.050 - hypot(cx - at_, cy - at_)             // the lines leave room for the corner sign
+    lines_ = min(max(outer, inner), -hollow)
+    r = hypot(cx - at_ - 0.010, cy - at_ - 0.010)
+    a = atan2(cy - at_ - 0.010, cx - at_ - 0.010)
+    leaf = 0.026 * (0.42 + 0.58 * abs(cos(2 * a))) - r      // four small petals
+    knot = max(min(leaf, r - 0.0085), 0.0050 - r)
+    ring = 0.0016 - abs(r - 0.036)
+    ink = smooth(-0.0010, 0.0010, max(lines_, knot, min(ring, 1))) * (0.86 + 0.14 * fine)
+    col = mix(col, #4a2c1a, 0.85 * ink)
+    paint = -0.35 * smooth(0.03, 0, ragged)
+    out alpha = smooth(-0.0012, 0.0012, ragged)
+    h = h + 0.003 * smooth(0, 0.02, ragged)
+  }
+  if kind == "leather" {
+    // A turned and sewn edge, brass corners.
+    edge_ = smooth(-line, line, wide - rim)
+    col = mix(col, col * rgb(0.66, 0.62, 0.58), edge_)
+    along = upright ? v : u
+    n = 26
+    f = (along * n) % 1 - 0.5
+    at_ = 0.66 * wide
+    thread = box(f / n, rim - at_, 0.30 / n, 0.0036, 0.0034)
+    clear_ = smooth(0.105, 0.112, max(cx, cy))              // no seam below the corners
+    sew = smooth(-line, line, thread) * clear_
+    groove = smooth(0.009, 0.004, abs(rim - at_)) * clear_
+    bead = smooth(0, 0.012, min(rim, wide - rim))
+    lit = upright ? (x < 0 ? 1 : -1) : (y < 0 ? 1 : -1)
+    paint = 0.45 * lit * (smooth(0.010, 0.001, rim) - smooth(0.010, 0.001, wide - rim)) * edge_ - 0.9 * exp(-max(rim - wide, 0) / 0.010) * (1 - edge_) * (y < 0 || x < 0 ? 1 : 0.5)
+    paint = paint - 0.45 * groove * (1 - sew)
+    col = mix(col, tint(#d8bd8a, 0.92 + 0.10 * cos(TAU * (f * 5 + (rim - at_) * 160))), sew)
+    h = h + edge_ * 0.007 * bead - 0.003 * groove * (1 - sew) + 0.003 * sew
+    rough = mix(rough, 0.80, sew)
+    corner = min(0.100 - max(cx, cy), 0.126 - (cx + cy) * 0.88, min(cx, cy) - 0.002)
+    corner = max(corner, min(0.018 - hypot(cx - 0.071, cy - 0.071), 1))
+    plate = smooth(-line, line, corner)
+    beaten = noise("beaten", 36, octaves = 3)
+    col = mix(col, tint(#c8984c, 0.92 + 0.10 * beaten + 0.05 * fine), plate)
+    paint = mix(paint - 0.8 * exp(-max(-corner, 0) / 0.006), 0.6 * smooth(0.008, 0.001, corner) * (x + y < 0 ? 1 : -0.7) + 0.18 * beaten, plate)
+    metal = plate
+    rough = mix(rough, 0.36 + 0.14 * beaten, plate)
+    h = mix(h, 0.013 + 0.003 * smooth(0, 0.007, corner) + 0.0006 * beaten, plate)
+    nail_r = hypot(cx - 0.040, cy - 0.040)
+    nail = smooth(line, -line, nail_r - 0.0125)
+    dome = sqrt(clamp(1 - (nail_r / 0.0130) ^ 2))
+    paint = mix(paint - 0.9 * smooth(0.019, 0.012, nail_r) * (1 - nail), 0.8 * dome - 0.15, nail)
+    h += 0.006 * dome
+  }
+  if kind == "slot" {
+    // A sunken field in a wooden rim: dark above, light below, so that it looks hollow.
+    r_ = box(x, y, 0.5 - wide, 0.5 - wide, 0.030)            // above 0 inside the field
+    body = smooth(-line, line, r_)
+    out_ = box(x, y, 0.497, 0.497, 0.045)
+    g, streak = grain("beam", upright ? v : u, upright ? u : v, 5)
+    wood_ = mix(#4d3322, #86603a, clamp(0.15 + 0.85 * g)) * (0.96 + 0.10 * streak)
+    side = clamp((-x - y) * 3, -1, 1)
+    bevel = smooth(0.012, 0.001, out_) * side - smooth(0.012, 0.001, -r_) * side
+    col = mix(wood_, col, body)
+    paint = mix(0.75 * bevel, -1.1 * exp(-max(r_, 0) / 0.030) * clamp(0.55 + 0.8 * side) + 0.35 * exp(-max(r_, 0) / 0.012) * clamp(-side), body)
+    h = mix(0.016 + 0.004 * smooth(0, 0.012, min(-r_, out_)) + 0.001 * g, h, body)
+    rough = mix(0.62 + 0.1 * streak, rough, body)
+    out alpha = smooth(-line, line, out_)
+  }
+}
+if framed {
+  // A dark outline all around, so that the panel stands out from any picture behind it.
+  outline = smooth(0.0042, 0.0022, rim)
+  col = mix(col, #1c120c, 0.9 * outline)
+  paint = paint * (1 - outline)
+  metal = metal * (1 - outline)
+  rough = mix(rough, 0.8, outline)
+  h = mix(h, 0.008, outline)
+}
+shine_ = clamp(paint, 0, 1) * shading
+shadow = clamp(-paint, 0, 1) * shading
+col = mix(col * (1 - 0.72 * shadow), mix(col * 1.5, #fff4dc, 0.22), 0.60 * shine_)
+
+out color = col
+out height = h
+out rough = clamp(rough, 0.2, 1)
+out metal = metal

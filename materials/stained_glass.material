@@ -1,0 +1,146 @@
+about "Stained glass in lead, with light falling through it."
+group "Walls"
+color color = #b3282d "First glass colour."
+color color2 = #1f4fa8 "Second glass colour."
+color color3 = #e0a52a "Third glass colour."
+choice pattern = diamonds | rose | shards | scales | panes "How the window is divided."
+count across = 6 in 1..16 "Pieces, or whole roses, across the tile."
+dial light = 0.45 "Light from behind."
+dial variety = 0.35 "How different the pieces are."
+dial texture = 0.45 "Waves, streaks and bubbles in the glass."
+look "Church rose": pattern=rose, across=1, light=0.6, color=#a8232f, color2=#1f3f9a, color3=#e3b23c
+look "Tavern window": pattern=diamonds, across=7, color=#8f9c5a, color2=#a8a878, color3=#b88a3a, light=0.2, texture=1, variety=0.2
+look "Broken rainbow": pattern=shards, across=6, color=#d8362f, color2=#1f8fc0, color3=#f0b428, variety=1, light=0.55
+look "Mermaid scales": pattern=scales, across=7, color=#1f9c93, color2=#2b5fb5, color3=#8a5fc0, light=0.4, variety=0.4
+look "Modern panes": pattern=panes, across=3, color=#e8e2d0, color2=#2f6f9f, color3=#d9582b, light=0.3, texture=0.1, variety=0.1
+look "Midnight chapel": pattern=rose, across=2, color=#3a1f7a, color2=#123a7a, color3=#8fd0e8, light=1, texture=0.6
+look "Autumn leaves": pattern=scales, across=5, color=#b5441f, color2=#8f7a1f, color3=#e8b040, light=0.5, variety=0.3, texture=0.7
+
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+a, b = warp("hand", 6, 0.05 / (across + 3), 2)
+k = across
+pick = 0
+if pattern == "diamonds" {
+  // Leaning panes, a little taller than wide.
+  s = (a + b) * k
+  t = (a - b) * k
+  i = floor(s)
+  j = floor(t)
+  id = (i - j) % (2 * k) + 2 * k * ((i + j) % (2 * k))
+  e = min(0.5 - abs(s - i - 0.5), 0.5 - abs(t - j - 0.5)) / k * 0.7071
+  pick = per(id, "pick") < 0.5 ? 0 : per(id, "pick") < 0.82 ? 1 : 2
+  lx = (s - i - 0.5 + t - j - 0.5) / 2
+  ly = (s - i - 0.5 - t + j + 0.5) / 2
+}
+if pattern == "rose" {
+  t = tiles(k, k, a, b)
+  x = t.x * k
+  y = t.y * k
+  r = hypot(x, y)
+  w = atan2(y, x) / TAU
+  // Rings of petals: each ring has its own number of pieces and a scalloped rim.
+  arch8 = abs(cos(PI * 8 * w))
+  arch16 = abs(cos(PI * 16 * (w + 1 / 32)))
+  r1 = 0.075
+  r2 = 0.150 + 0.030 * arch8
+  r3 = 0.265 + 0.050 * sqrt(abs(cos(PI * 8 * (w + 1 / 16))))
+  r4 = 0.390 + 0.030 * sqrt(arch16)
+  r5 = 0.478
+  ring = (r > r1) + (r > r2) + (r > r3) + (r > r4) + (r > r5)
+  n = ring == 0 ? 1 : ring <= 2 ? 8 : ring <= 4 ? 16 : 8
+  off = ring == 2 ? 1 / 16 : ring == 4 ? 1 / 32 : 0
+  sw = (w + off) * n + 0.5
+  sec = floor(sw) % n
+  spoke = ring == 0 ? 1 : (0.5 - abs(frac(sw) - 0.5)) / n * TAU * r
+  corner_ = ring == 5 ? min(hypot(0.5 - abs(x), 0.5 - abs(y)) - 0.10, 1) : 1
+  e = min(abs(r - r1), abs(r - r2), abs(r - r3), abs(r - r4), abs(r - r5), spoke, abs(corner_), min(0.5 - abs(x), 0.5 - abs(y))) / k
+  star = ring == 5 && corner_ < 0
+  id = t.id * 200 + ring * 20 + sec + 7 * star
+  even = sec % 2
+  pick = ring == 0 ? 2 : ring == 1 ? 0 : ring == 2 ? 1 : ring == 3 ? (even ? 0 : 2) : ring == 4 ? 1 : star ? 2 : 0
+  lx = frac(sw) - 0.5
+  ly = r * 3 % 1 - 0.5
+}
+if pattern == "shards" {
+  c = cells("shard", k, jitter = 1, u = a, v = b)
+  id = c.id
+  e = c.edge / k
+  pick = floor(per(id, "pick", 0, 2.999))
+  lx = c.x
+  ly = c.y
+}
+if pattern == "scales" {
+  rows_ = 2 * max(1, round(k * 0.8))
+  t = scales(k, rows_, 1, a, b)
+  id = t.id
+  mid = abs(t.x)
+  e = min(t.d, 0.5 * t.w - abs(t.x) + 1)
+  // Every scale is split once along its middle or across.
+  half = per(id, "split") < 0.45
+  e = half ? min(e, mid) : e
+  id = id * 2 + half * (t.x > 0)
+  wave = noise("wave", 2, octaves = 2)
+  zone = wave + per(id, "stray", -0.5, 0.5)
+  pick = zone < -0.15 ? 0 : zone < 0.35 ? 1 : 2
+  lx = t.x * k
+  ly = t.y - 0.5
+}
+if pattern == "panes" {
+  // Upright and lying panes of very different size.
+  fn cut(x, y, w, h, id, tag, chance) {
+    across_ = per(id, tag + "dir") < (w > h ? 0.15 : 0.85)
+    spot = per(id, tag + "at", 0.25, 0.75)
+    whole = per(id, tag + "keep") >= chance
+    p = across_ ? y / h + 0.5 : x / w + 0.5
+    second = p >= spot
+    part = second ? 1 - spot : spot
+    mid = (second ? 0.5 + spot / 2 : spot / 2) - 0.5
+    return whole || across_ ? x : x - mid * w, whole || !across_ ? y : y - mid * h, id * 2 + (whole ? 0 : second), 0, whole || across_ ? w : w * part, whole || !across_ ? h : h * part
+  }
+  t = tiles(k)
+  x, y, id, z, w, h_ = cut(t.x, t.y, t.w, t.h, t.id + 1, "a", 1)
+  x, y, id, z, w, h_ = cut(x, y, w, h_, id, "b", 0.75)
+  x, y, id, z, w, h_ = cut(x, y, w, h_, id, "c", 0.5)
+  e = min(w / 2 - abs(x), h_ / 2 - abs(y))
+  pick = per(id, "pick") < 0.58 ? 0 : per(id, "pick") < 0.8 ? 1 : 2
+  lx = x / w
+  ly = y / h_
+}
+unit_ = 1 / (pattern == "rose" ? 6 * k : pattern == "panes" ? 2 * k : k)
+half_w = max(0.0042, 0.045 * unit_)
+
+// Lead: a rounded strip with solder where strips meet.
+q = e - half_w * (1 + 0.10 * noise("leadw", 30, octaves = 3))
+glass = smooth(-0.6 * pixel, 0.6 * pixel + 0.0004, q)
+lead_h = half_w * (0.55 * sqrt(clamp(1 - (e / half_w) ^ 2)) + 0.45)
+lead_n = noise("lead", 40, octaves = 5, gain = 0.65)
+
+// The glass was poured by hand: thick and thin, with streaks of colour and bubbles.
+one = pick == 0 ? color : pick == 1 ? color2 : color3
+turn = per(id, "turn", 0, TAU)
+su = lx * cos(turn) - ly * sin(turn)
+base = hue(one, per(id, "hue", -55, 55) * variety ^ 1.5)
+base = base * per(id, "v", 1 - 0.55 * variety - 0.12, 1 + 0.35 * variety + 0.08)
+wavy = noise("wavy", 9, octaves = 3)
+wa, wb = warp("sw", 5, 0.05, 3)
+swirl = noise("swirl", 7, 22, 4, 0.55, wa, wb)
+ripple = noise("ripple", 34, octaves = 2)
+o = cells("bubble", 44, jitter = 1)
+br = (0.06 + 0.24 * per(o.id, "br") ^ 2.5) * (per(o.id, "bis") < 0.30 * texture)
+bub = smooth(br, br * 0.8, o.near) * (br > 0)
+bub_rim = bub * smooth(br * 0.45, br, o.near)
+thick = 0.5 + 0.35 * wavy + 0.35 * swirl + 0.25 * ripple
+deep = clamp(0.5 + texture * (thick - 0.5) * 1.1)
+near_lead = exp(-max(q, 0) / (0.16 * unit_))
+tone = mix(tint(base, 1.55, 0.02), base * 0.55, deep) * (1 - 0.45 * near_lead)
+tone = tone * (1 - 0.35 * bub_rim) + 0.05 * bub * (1 - bub_rim)
+grime = cover(noise("grime", 5, octaves = 7, gain = 0.6) + 0.9 * near_lead, 0.20, 0.5)
+glass_h = 0.0010 + texture * (0.0016 * wavy + 0.0006 * swirl + 0.0004 * ripple + 0.0012 * bub * (1 - (o.near / max(br, 0.001)) ^ 2)) + (per(id, "tx", -1, 1) * lx + per(id, "ty", -1, 1) * ly) * 0.05 * unit_
+
+lead_c = tint(#5a5c60, 0.85 + 0.25 * lead_n + 0.25 * smooth(half_w, 0, e))
+out color = mix(lead_c, tone * mix(rgb(1, 1, 1), rgb(0.72, 0.68, 0.60), 0.6 * grime), glass)
+out rough = mix(0.48 + 0.12 * lead_n, 0.07 + 0.08 * texture * clamp(0.5 + ripple) + 0.30 * grime, glass)
+out metal = 0.9 * (1 - glass)
+out height = mix(lead_h + 0.0002 * lead_n, glass_h, glass)
+sky = 0.75 + 0.35 * noise("sky", 2, octaves = 4)
+out glow = tone * glass * light * 1.5 * sky * (1 - 0.5 * grime)

@@ -1,0 +1,135 @@
+about "A workbench as one block: marks for 3 x 3 pieces on top, tools at the side. One tile is one side of the block, 1 x 1 m."
+group "Game"
+choice face = top | side "Which side of the block."
+color color = #b07b45 "Colour of the bench."
+color dark_color = #5d3c24 "Colour of the marks and of the boards behind the tools."
+color metal_color = #b9bdc2 "Colour of the metal."
+count boards = 4 in 2..7 "Boards on the bench."
+dial age = 0.2 "Scratches, splits and rust."
+look "Workbench, side": face=side
+look "Dark workbench": color=#6e4529, dark_color=#e0b060, metal_color=#d8b35a, boards=3
+look "Dark workbench, side": face=side, color=#6e4529, dark_color=#33221a, metal_color=#d8b35a, boards=3
+look "Old workbench": color=#978874, dark_color=#4a4036, metal_color=#8f8a84, boards=6, age=1
+look "Old workbench, side": face=side, color=#978874, dark_color=#4a4036, metal_color=#8f8a84, boards=6, age=1
+
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 5)
+x = u - 0.5
+y = v - 0.5
+to_side = 0.5 - abs(x)
+to_top = 0.5 - abs(y)
+to_edge = min(to_side, to_top)
+
+// Wood: fibres and year rings along every board, some long splits. a runs along the board, s across it.
+fn timber(a, s, k, base) {
+  g = s + per(k, "gv")
+  fibre = noise("fibre", 3, 100, 5, 0.6, a, g)
+  rings = noise("rings", 1, 22, 4, 0.5, a, g + 0.005 * noise("rb", 4, octaves = 3))
+  split = noise("split", 2, 34, 3, 0.5, a + 0.010 * fibre, g)
+  split = smooth(0.024 + 0.030 * age, 0.004, abs(split)) * smooth(0.10, 0.5, noise("where", 3, 14, 3, 0.5, a, g) + 0.40 * age)
+  c = tint(base, 1 + per(k, "v", -0.13, 0.12) + 0.20 * fibre + 0.17 * rings + 0.05 * grit, per(k, "t", -0.03, 0.04))
+  c = mix(c, tint(#928c80, 0.95 + 0.35 * fibre + 0.2 * rings), 0.55 * age * smooth(-0.5, 0.5, cloud + age - 0.4))
+  return c * (1 - 0.60 * split), 0.0009 * fibre - 0.0035 * split, 0.70 + 0.08 * fibre
+}
+
+// Iron: hammered, with rust where the weather gets at it.
+fn iron(base, h) {
+  dents = noise("dents", 22, octaves = 3)
+  r = cover(noise("rust", 9, octaves = 7, gain = 0.62) - 0.35 * worn(h, 0.008), 0.60 * max(0, age - 0.20), 0.10)
+  c = tint(base, 1 + 0.10 * fine + 0.10 * dents + 0.08 * cloud + 0.22 * worn(h, 0.006))
+  return mix(c, tint(#80431f, 0.85 + 0.4 * fine + 0.2 * grit), r), 0.42 + 0.08 * dents + 0.40 * r, 1 - r
+}
+
+if face == "top" {
+  F = 0.105
+  rail = to_top < F
+  post = !rail && to_side < F
+  inner = 1 - 2 * F
+  b = floor((v - F) / inner * boards)
+  bs = ((v - F) / inner * boards - b - 0.5) * inner / boards
+  bd = 0.5 * inner / boards - abs(bs) - 0.0016
+  k = rail ? 1 + (y > 0) : post ? 3 + (x > 0) : 10 + b
+  c, dh, r = timber(post ? v : u, rail ? to_top : post ? to_side : bs, k, k >= 10 ? color * 1.0 : color * 0.80)
+  d = rail ? F - to_top : post ? min(F - to_side, to_top - F) : bd
+  on = smooth(0, 0.003, d)
+  h = on * (k >= 10 ? 0.018 : 0.022) + dh - 0.004 * smooth(0.006, 0, to_edge)
+  c = c * mix(0.40, 1, on)
+  // The marks: lines burnt into the wood, 3 x 3 fields.
+  G = 0.345
+  q = 2 * G / 3
+  gx = min(abs(abs(x) - q / 2), abs(abs(x) - G))
+  gy = min(abs(abs(y) - q / 2), abs(abs(y) - G))
+  inside = max(abs(x), abs(y)) < G + 0.012
+  line = min(gx, gy) + 0.0012 * fine
+  mark = smooth(0.0135, 0.0100, line) * inside
+  c = mix(c, tint(dark_color, 0.92 + 0.15 * fine), 0.92 * mark)
+  h -= 0.0045 * mark
+  r = mix(r, 0.8, mark)
+  // Cuts of knife and saw.
+  cuts = strokes("cuts", 40, 0.12, 0.0016) * (0.25 + 0.75 * age)
+  c = c * (1 - 0.40 * cuts)
+  h -= 0.0016 * cuts
+  // Corner plates with screws.
+  plate = min(0.150 - to_side, 0.150 - to_top, 0.215 - to_side - to_top)
+  pm = smooth(0, 0.003, plate)
+  rv = hypot(to_side - 0.052, to_top - 0.052)
+  screw = smooth(0.0170, 0.0140, rv)
+  slot = screw * smooth(0.0040, 0.0020, abs(to_side - to_top))
+  h = mix(h, 0.027 + 0.004 * smooth(0, 0.007, plate) - 0.005 * smooth(0.008, 0, to_edge) + 0.005 * screw - 0.005 * slot + 0.0005 * fine, pm)
+  ic, ir, im = iron(metal_color, h)
+  out color = mix(c, ic * (1 - 0.6 * slot), pm)
+  out rough = mix(r, ir - 0.08, pm)
+  out metal = im * pm
+  out height = h
+} else {
+  // Side: a thick top, two legs, a rail below, boards behind, and tools that hang on them.
+  T = 0.170
+  F = 0.115
+  low = 0.110
+  slab = v < T
+  foot = !slab && v > 1 - low
+  leg = !slab && !foot && to_side < F
+  b = floor((u - F) / (1 - 2 * F) * boards)
+  bs = ((u - F) / (1 - 2 * F) * boards - b - 0.5) * (1 - 2 * F) / boards
+  bd = 0.5 * (1 - 2 * F) / boards - abs(bs) - 0.0024
+  k = slab ? 1 : foot ? 2 : leg ? 3 + (x > 0) : 10 + b
+  d = slab ? min(T - v, v + 0.003) : foot ? min(v - 1 + low, 1.003 - v) : leg ? min(F - to_side, v - T, 1 - low - v) : bd
+  c, dh, r = timber(slab || foot ? u : v, slab ? v : foot ? 1 - v : leg ? to_side : bs, k, k == 1 ? color * 1.08 : k >= 10 ? dark_color * 1.0 : color * 0.86)
+  on = smooth(0, 0.003, d)
+  h = on * (slab ? 0.040 : k < 10 ? 0.030 : 0.006) + dh + on * 0.004 * smooth(0, 0.010, d)
+  c = c * mix(0.35, 1, on)
+  c = c * (1 - 0.45 * smooth(0.055, 0, v - T) * (v > T)) * (1 - 0.30 * smooth(0.025, 0, min(to_side - F, 1 - low - v)) * (k >= 10))
+  // Hammer on the right.
+  hx = x - 0.185
+  hy = y - 0.060
+  shaft = box(hx, hy - 0.045, 0.021 + 0.006 * smooth(0, 0.2, hy), 0.200, 0.012)
+  head = max(box(hx + 0.012, hy + 0.130, 0.078, 0.042, 0.008), box(hx - 0.080, hy + 0.130, 0.018, 0.054, 0.008))
+  // Saw on the left: its blade gets narrower downward, teeth on the outside.
+  sx = x + 0.165
+  sy = y - 0.085
+  low_ = clamp((sy + 0.115) / 0.330)
+  right = 0.075 - 0.010 * low_
+  left = 0.075 - 0.075 * low_ - 0.010 * abs(frac(sy * 26) - 0.5) * 2
+  blade = min(right - sx, sx + left, 0.215 - sy, sy + 0.120)
+  grip = max(-9, min(box(sx, sy + 0.165, 0.080, 0.062, 0.028), -box(sx, sy + 0.172, 0.046, 0.026, 0.020)))
+  tools = max(shaft, head, blade, grip)
+  c = c * (1 - 0.50 * smooth(0.022, 0, -tools) * (tools < 0) * (k >= 10))
+  wm = smooth(0, 0.003, max(shaft, grip))
+  wc, wh, wr = timber(v, x, 60 + (x > 0), mix(color, #d8a868, 0.6))
+  c = mix(c, wc, wm)
+  r = mix(r, wr - 0.12, wm)
+  h = mix(h, 0.018 + 0.014 * smooth(0, 0.016, max(shaft, grip)) + wh, wm)
+  mm = max(smooth(0, 0.003, head), smooth(0, 0.003, blade) * (1 - smooth(0, 0.003, grip)))
+  h = mix(h, head > 0 ? 0.034 + 0.010 * smooth(0, 0.012, head) : 0.017 + 0.002 * smooth(0, 0.004, blade), mm)
+  // Screws on legs and top.
+  rv = min(hypot(to_side - F / 2, v - T / 2), hypot(to_side - F / 2, 1 - v - low / 2))
+  screw = smooth(0.0180, 0.0150, rv)
+  h += 0.005 * screw
+  pm = max(mm, screw)
+  ic, ir, im = iron(metal_color, h)
+  out color = mix(c, ic, pm)
+  out rough = mix(r, ir - 0.10, pm)
+  out metal = im * pm
+  out height = h
+}

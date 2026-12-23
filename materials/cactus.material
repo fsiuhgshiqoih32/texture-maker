@@ -1,0 +1,220 @@
+about "Cactus skin with ribs, knobs or flat pads, spines and flowers."
+group "Nature"
+color color = #55793f "Colour of the skin."
+color spine_color = #e6d7ae "Colour of the spines."
+color flower_color = #d8407c "Colour of the flowers."
+choice form = ribs | knobs | pads "Tall ribs, round knobs or flat pads."
+count size = 6 in 3..12 "Ribs, knobs or pads across the tile."
+dial spines = 0.5 "How many spines and how long."
+dial flowers = 0.2 "How many flowers."
+dial dry = 0.15 "Corky brown, shrivelled skin."
+look "Golden barrel": size=9, spines=0.85, spine_color=#f0c23a, color=#4f7a3a, flowers=0, dry=0.05
+look "Prickly pear": form=pads, size=3, spines=0.35, flowers=0.35, color=#6f9a58, flower_color=#e8a81e
+look "Pincushion": form=knobs, size=8, spines=0.6, spine_color=#f6f2ea, flowers=0.35, color=#4a7048
+look "Old man cactus": size=11, spines=1, spine_color=#f4f3f0, color=#6f8a66, flowers=0
+look "Blue torch": size=4, spines=0.15, color=#4f8a96, spine_color=#d9a23a, flowers=0, dry=0
+look "Dried out": size=5, dry=1, color=#8a8450, spines=0.45, spine_color=#e2d8c2, flowers=0
+look "Desert bloom": form=knobs, size=5, flowers=1, spines=0.2, flower_color=#f0607a, color=#5f8a4a
+
+k = size
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 5)
+// Spines grow in tufts on a regular grid: every second row is shifted by half a step.
+rows = form == "pads" ? 4 * round(k * 1.25) : k * 2
+near_ = 1 + 0 * u                                           // distance to the nearest tuft, in tile widths
+if form == "ribs" {
+  sway = 0.05 / k * noise("sway", 2, 3, 2)
+  a = u + sway
+  x = a * k
+  i = floor(x) % k
+  f = x - floor(x) - 0.5                                    // 0 on the crest, 0.5 in the valley
+  y = v * k + 0.5 * (i % 2)
+  yy = y - floor(y) - 0.5
+  id = i * 64 + floor(y) % k
+  // The crest swells around each tuft.
+  swell = 0.5 + 0.5 * cos(TAU * yy)
+  across_ = abs(f) * 2
+  wide = 1.35 + 0.35 * swell
+  hump = max(1 - across_ ^ wide, 0) ^ 0.75
+  h = (0.36 * hump * (0.86 + 0.14 * swell)) / k * (k < 5 ? 0.8 : 1)
+  place = hump
+  near_ = hypot(f, yy) / k
+  crest = smooth(0.35, 0.0, across_)
+  shade = 0.42 + 0.62 * smooth(0, 0.75, hump)
+  gap = smooth(0.30, 0.0, hump)
+}
+if form == "knobs" {
+  // Knobs in staggered rows.
+  a, b = warp("w", k, 0.05 / k, 2)
+  t_ = hexes(k, a, b)
+  id = t_.id
+  fx = t_.x * k
+  fy = t_.y * k
+  // Six-sided at the foot, round at the top.
+  r1 = hypot(fx, fy) / 0.60
+  r2 = 1 - 2 * k * t_.d
+  q = mix(r1, r2, smooth(0.25, 0.85, r2))
+  hump = sqrt(clamp(1 - q * q))
+  h = 0.34 * hump / k
+  place = hump
+  near_ = hypot(fx, fy) / k
+  crest = smooth(0.5, 0.0, q)
+  shade = 0.40 + 0.64 * smooth(0, 0.8, hump)
+  gap = smooth(0.35, 0.0, hump)
+}
+if form == "pads" {
+  // Flat oval pads that hide one another.
+  h = -0.09 / k + 0 * u
+  hump = 0 * u
+  id = 0 * u
+  crest = 0 * u
+  for j in 0..4 {
+    tag = "pad" + j
+    n = round(k * (j == 0 ? 1.6 : j == 1 ? 1.3 : 1))
+    c = cells(tag, n, jitter = j == 0 ? 0.5 : 0.7)
+    is = per(c.id, tag + "is") < (j < 3 ? 1 : 0.7)
+    turn = per(c.id, tag + "t", -0.8, 0.8)
+    px = c.x * cos(turn) + c.y * sin(turn)
+    py = c.y * cos(turn) - c.x * sin(turn)
+    // Egg-shaped, broad end up.
+    px = px / (1 - 0.35 * py) 
+    r = per(c.id, tag + "r", 0.44, 0.56)
+    q = hypot(px * 1.28, py) / r + 0.02 * noise(tag + "e", n * 3, octaves = 2)
+    in_ = min(1 - q, 4 * c.edge)
+    body = sqrt(clamp(1 - (1 - clamp(in_ / 0.30)) ^ 2))
+    lean = (per(c.id, tag + "lx", -1, 1) * c.x + per(c.id, tag + "ly", -1, 1) * c.y) * 0.10
+    m = smooth(0, 0.02, in_) * is
+    dark = smooth(-0.35, 0.0, in_) * is * (1 - m)
+    hump = hump * (1 - 0.6 * dark)
+    h = mix(h, (0.034 * j + 0.085 * body + 0.4 * lean) / k, m)
+    hump = mix(hump, 0.35 + 0.65 * body, m)
+    id = mix(id, c.id + 512 * j, smooth(0.45, 0.55, m))
+    id = floor(id + 0.5)
+    crest = mix(crest, smooth(0.10, 0.0, in_), m)
+  }
+  place = hump
+  yy = v * rows / 2
+  row = floor(yy)
+  xx = u * rows / 2 + 0.5 * (row % 2)
+  near_ = hypot(xx - floor(xx) - 0.5, yy - row - 0.5) * 2 / rows
+  shade = 0.32 + 0.72 * hump
+  gap = smooth(0.35, 0.05, hump)
+}
+
+// Skin: waxy, with fine pores and pale bloom; dry skin turns corky from the valleys and the foot.
+pores = cells("pores", 130, jitter = 1)
+dot = smooth(0.40, 0.16, pores.near) * (per(pores.id, "p") < 0.5)
+wrinkle = ridges("wrinkle", form == "ribs" ? k * 3 : k * 4, form == "ribs" ? 34 : k * 6, octaves = 3, sharp = 4)
+col = tint(color, clamp(shade * (1 + 0.10 * per(id, "v", -1, 1) + 0.10 * cloud + 0.07 * fine + 0.05 * grit), 0.05, 2), 0.05 * per(id, "w", -1, 1) + 0.04 * cloud)
+col = mix(col, mix(color, #cfe0c4, 0.55), 0.22 * crest + 0.30 * dot * place)
+bloom = smooth(-0.2, 0.8, noise("bloom", 6, octaves = 6, gain = 0.6))
+col = mix(col, mix(color, #c8d8d0, 0.6) * shade, 0.30 * bloom)
+rough = 0.46 + 0.10 * fine + 0.14 * bloom + 0.10 * gap
+h += 0.0006 * fine + 0.0003 * grit - 0.0006 * dot
+if dry {
+  cork = cover(noise("cork", 6, octaves = 7, gain = 0.62) + 0.45 * gap - 0.15 * place, 0.05 + 0.62 * dry * dry + 0.12 * dry, 0.14)
+  bark_ = tint(#94805f, 0.70 + 0.35 * fine + 0.25 * grit + 0.35 * wrinkle)
+  col = mix(col, col * rgb(1.18, 0.98, 0.72), 0.5 * dry)
+  col = mix(col, bark_ * (0.45 + 0.55 * shade), 0.88 * cork)
+  h += 0.0010 * cork * (1 + fine) - 0.0045 * dry * wrinkle
+  rough = mix(rough, 0.92, max(cork, 0.4 * dry))
+}
+// The woolly cushion each tuft grows from.
+size_w = form == "pads" ? 0.028 / k : 0.080 / k
+wool = smooth(size_w * 1.25, size_w * 0.7, near_ * (1 + 0.25 * fine)) * smooth(0.25, 0.45, place)
+fuzz = noise("fuzz", 150, octaves = 2, gain = 0.8)
+col = mix(col, tint(mix(#cdbf9f, spine_color, 0.35), 0.80 + 0.35 * fuzz), 0.95 * wool)
+rough = mix(rough, 0.95, wool)
+h += wool * (0.018 / k + 0.0006 * fuzz)
+base = h
+
+// Spines: a flat star and a few long ones that stand up. Only every second place of the scatter
+// grid carries a tuft, so that the tufts sit exactly on the crests.
+long = (form == "pads" ? 0.10 : 0.26) / k * (0.45 + 0.75 * spines + 1.1 * spines ^ 4)
+n_flat = round(5 + 8 * spines + 14 * spines ^ 4)
+n_all = n_flat + round(1 + 4 * spines)
+half_ = floor(rows / 2)
+if form == "knobs" { half_ = 2 * max(1, round(k * 0.57735)) }    // as many rows as hexes() has
+scatter thorns (max(k, half_), each = n_all) {
+  gx = floor(x * max(k, half_))
+  gy = floor(y * max(k, half_))
+  down_ = form == "ribs" ? k : half_
+  odd = form == "ribs" ? gx % 2 : gy % 2
+  x = form == "ribs" ? (gx + 0.5) / k : (gx + 0.5 - 0.5 * odd) / (form == "knobs" ? k : half_)
+  y = form == "ribs" ? (gy + 0.5 - 0.5 * odd) / down_ : (gy + (form == "knobs" ? 0 : 0.5)) / down_
+  keep = gx < (form == "pads" ? half_ : k) && gy < down_ && at(place) > (form == "pads" ? 0.55 : 0.3) && spines > 0.02 && same() < 0.35 + 1.4 * spines
+  flat_ = i < n_flat
+  way = flat_ ? (i + same()) / n_flat * TAU + gauss(0.10) : rnd(0, TAU)
+  angle = way
+  x += 0.012 / k * cos(way)
+  y += 0.012 / k * sin(way)
+  length = long * (flat_ ? rnd(0.65, 1.0) : rnd(0.9, 1.5)) * same(0.85, 1.12)
+  width = max((form == "pads" ? 0.0042 : 0.0085) / k, 0.0009) * (flat_ ? 1 : 1.35)
+  shape = "leaf"
+  bend = gauss(0.10) + gauss(0.45) * spines ^ 4
+  rise = flat_ ? rnd(0.08, 0.30) : rnd(0.75, 1.15)
+  droop = flat_ ? rnd(0.15, 0.5) : rnd(-0.1, 0.35)
+  z = at(base) + 0.006 / k
+  crease = -0.5
+  color = tint(spine_color, rnd(0.80, 1.15) * (flat_ ? 1 : 0.92), gauss(0.03))
+  tip = 0.35
+  tip_color = mix(spine_color, #5a2c1a, 0.65)
+  rough = 0.5
+}
+t = draw(thorns)
+shadow = blur(t.cover, 0.02 / k)
+col = col * (1 - 0.30 * shadow * (1 - t.cover))
+col = mix(col, t.color, t.cover)
+rough = mix(rough, t.rough, t.cover)
+h2 = mix(h, max(h, h + 0.5 * (t.height - h)), t.cover)
+n_ = mix(normals(h), t.normal, t.cover)
+
+if flowers {
+  // Flowers open beside the tufts: two rings of petals and a yellow heart.
+  across_f = max(k, half_)
+  grow = (form == "pads" ? 0.30 : 0.42) / k
+  scatter bloom_ (across_f, each = 60) {
+    gx = floor(x * across_f)
+    gy = floor(y * across_f)
+    down_ = form == "ribs" ? k : half_
+    odd = form == "ribs" ? gx % 2 : gy % 2
+    x = form == "ribs" ? (gx + 0.5) / k : (gx + 0.5 - 0.5 * odd) / (form == "knobs" ? k : half_)
+    y = form == "ribs" ? (gy + 0.5 - 0.5 * odd) / down_ : (gy + (form == "knobs" ? 0 : 0.5)) / down_
+    x += same(-0.06, 0.06) / k
+    y += same(-0.06, 0.06) / k
+    share = form == "pads" ? 0.16 : 0.55
+    keep = gx < (form == "pads" ? half_ : k) && gy < down_ && at(place) > (form == "pads" ? 0.55 : 0.3) && same() < share * flowers
+    petal_ = i < 28
+    ring_ = i < 16 ? 0 : 1
+    way = petal_ ? (i + 0.5 * ring_) / (ring_ == 0 ? 16 : 12) * TAU + same(0, TAU) + gauss(0.05) : i * 2.39996
+    far = petal_ ? 0.05 * grow : 0.20 * grow * sqrt((i - 28) / 32)
+    big = same(0.70, 1.08)
+    x += far * big * cos(way)
+    y += far * big * sin(way)
+    angle = way
+    length = petal_ ? grow * big * (ring_ == 0 ? 1 : 0.74) * rnd(0.92, 1.06) : 0.10 * grow * big
+    width = petal_ ? length * 0.17 : length * 0.32
+    shape = "leaf"
+    bend = gauss(0.05)
+    rise = petal_ ? 0.45 + 0.35 * ring_ : 1.2
+    droop = petal_ ? 0.9 : 0.1
+    z = at(base) + (petal_ ? 0.05 + 0.03 * ring_ : 0.16) / k
+    crease = petal_ ? 0.4 : 0
+    own = tint(flower_color, rnd(0.82, 1.12) * same(0.9, 1.08), same_gauss(0.03))
+    color = petal_ ? mix(own, #fff0dc, 0.30) : tint(#f0c23a, rnd(0.7, 1.2))
+    tip = 0.65
+    tip_color = petal_ ? own : #f6dc7a
+    rough = 0.5
+  }
+  b_ = draw(bloom_)
+  col = col * (1 - 0.40 * blur(b_.cover, 0.03 / k) * (1 - b_.cover))
+  col = mix(col, b_.color, b_.cover)
+  rough = mix(rough, b_.rough, b_.cover)
+  h2 = mix(h2, max(h2, h + 0.4 * (b_.height - h)), b_.cover)
+  n_ = mix(n_, b_.normal, b_.cover)
+}
+out color = col
+out rough = rough
+out height = h2
+out normal = n_

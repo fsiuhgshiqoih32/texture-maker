@@ -1,0 +1,94 @@
+about "Cartoon sand: soft dunes with bright wave lines, shells and pebbles."
+group "Cartoon"
+color color = #ecc477 "Sand."
+color light_color = #fbe6a8 "Bright side of the waves."
+color shadow_color = #c98f4c "Dark side of the waves."
+count waves = 7 in 3..16 "Waves across the tile."
+dial ripples = 0.7 "How long and strong the waves are."
+dial pebbles = 0.25 "Pebbles."
+dial shells = 0 "Shells and starfish."
+color shell_color = #f08a6a "Starfish and shells."
+look "Beach": shells=0.7, pebbles=0.3, ripples=0.45
+look "Orange desert": color=#e08a45, light_color=#ffc07a, shadow_color=#a8522e, pebbles=0, ripples=1, waves=5
+look "Snow drifts": color=#d5e6f4, light_color=#ffffff, shadow_color=#93b6d8, pebbles=0, waves=5, ripples=0.6
+look "Pink candy sand": color=#f3a6c0, light_color=#ffd9e2, shadow_color=#cf6f9a, waves=10, shells=0.35, shell_color=#fff2a8
+look "Night desert": color=#4a5590, light_color=#8f9fe0, shadow_color=#2b3063, waves=6, ripples=0.9, pebbles=0.1
+look "Volcano ash": color=#5b5560, light_color=#8b838f, shadow_color=#39343e, pebbles=0.8, waves=8, ripples=0.35
+
+k = waves
+soft_ = noise("soft", 3, octaves = 2)
+// Waves: bent, almost level lines that begin and end.
+bend = 0.55 * noise("bend", 2, octaves = 2) + 0.22 * noise("bend2", 5, octaves = 1)
+y = v * k + bend * k * 0.30
+row = floor(y)
+s = y - row
+where = smooth(0.72 - 1.0 * ripples, 1.0 - 1.0 * ripples, 0.5 + 0.55 * noise("where", 4, k, 2, 0.4))
+crest = 0.30
+up = smooth(0, crest, s)
+down = 1 - smooth(crest, 1, s)
+form = min(up, down)
+h = where * 0.16 * form / k + 0.010 * soft_ / 2
+soft_edge = 0.03
+light = smooth(crest - soft_edge, crest + soft_edge, s) * smooth(crest + 0.34, crest + 0.16, s) * where
+dark = smooth(crest - 0.20 - 0.10 * where, crest - 0.12, s) * smooth(crest + soft_edge, crest - soft_edge, s) * where
+col = tint(color, 1 + 0.05 * soft_)
+col = mix(col, light_color, 0.30 * smooth(0.05, 0.25, soft_))
+col = mix(col, shadow_color, 0.80 * smooth(0.15, 0.6, dark))
+col = mix(col, light_color, 0.92 * smooth(0.25, 0.75, light))
+// A few drawn dots, as painters use them for grains.
+d = cells("dots", 34, jitter = 1)
+kind_ = per(d.id, "dk")
+size_ = per(d.id, "ds", 0.07, 0.15)
+dots = smooth(size_ + 0.03, size_ - 0.03, d.near) * (kind_ < 0.16)
+col = mix(col, per(d.id, "dl") < 0.5 ? shadow_color : light_color, 0.75 * dots)
+
+if pebbles {
+  a, b = warp("pw", 14, 0.008, 2)
+  c = cells("peb", 11, jitter = 0.85, u = a, v = b)
+  r = per(c.id, "r", 0.14, 0.34)
+  is_ = per(c.id, "p") < 0.55 * pebbles
+  q = 1 - hypot(c.x, c.y * 1.25) / r
+  on = is_ * smooth(0, 0.06, q)
+  shade_ = is_ * smooth(0, 0.25, 1 - hypot(c.x - 0.05, (c.y - 0.07) * 1.25) / r) * (1 - on)
+  dome = sqrt(clamp(1 - (1 - clamp(q)) ^ 2)) * is_
+  col = mix(col, shadow_color * 0.8, 0.7 * shade_)
+  stone = mix(mix(color, #7d86a0, 0.72), light_color, per(c.id, "pv", 0, 0.30))
+  lit = smooth(0.06, -0.06, (c.x + c.y * 1.3) / r * 0.3 + 0.10) 
+  stone = mix(stone * 0.74, mix(stone, #ffffff, 0.22), lit)
+  col = mix(col, stone, on)
+  h = mix(h, h + 0.04 * r * dome, on)
+}
+if shells {
+  c = cells("shell", 5, jitter = 0.7)
+  is_ = per(c.id, "s") < 0.85 * shells
+  turn = per(c.id, "t", 0, TAU)
+  ang = atan2(c.y, c.x) + turn
+  r = c.near
+  star = per(c.id, "k") < 0.5
+  arm = 0.5 + 0.5 * cos(5 * ang)
+  size2 = per(c.id, "z", 0.8, 1.15)
+  star_r = (0.105 + 0.155 * arm ^ 1.6) * size2
+  // A fan shell: half round, with ribs that run to one point.
+  sx = c.x * cos(turn) + c.y * sin(turn)
+  sy = c.y * cos(turn) - c.x * sin(turn) + 0.14 * size2
+  fan = atan2(sx, sy)
+  fan_r = 0.30 * size2 * (1 - 0.05 * abs(sin(fan * 5.5))) * smooth(1.25, 1.05, abs(fan))
+  inside = star ? (star_r - r) / 0.10 : (fan_r - hypot(sx, sy)) / 0.10
+  on = is_ * smooth(0, 0.10, inside)
+  rim = on * smooth(0.42, 0.25, inside)
+  puff = sqrt(clamp(inside)) * is_
+  ribs = star ? 0 : 0.5 + 0.5 * cos(fan * 11)
+  tone = star ? shell_color : mix(shell_color, #fff4e6, 0.62)
+  tone = mix(tone, tone * 0.72, star ? 0 : 0.8 * (1 - ribs))
+  bumps = star ? smooth(0.40, 0.25, cells("bump", 60).near) * smooth(0.25, 0.6, inside) : 0
+  tone = mix(tone, mix(tone, #ffffff, 0.55), 0.8 * bumps)
+  tone = mix(tone, tone * 0.66, rim * (c.x + c.y > 0))
+  tone = mix(tone, mix(tone, #ffffff, 0.45), rim * (c.x + c.y <= 0))
+  shade_ = is_ * smooth(-0.35, 0.1, inside) * (1 - on)
+  col = mix(col, shadow_color * 0.85, 0.55 * shade_)
+  col = mix(col, tone, on)
+  h = mix(h, h + 0.018 * puff + 0.002 * ribs + 0.001 * bumps, on)
+}
+out color = col
+out rough = 0.85
+out height = h

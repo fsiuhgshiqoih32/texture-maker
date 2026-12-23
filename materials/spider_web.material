@@ -1,0 +1,168 @@
+about "Spider webs you can see through: neat round webs or a dusty old cobweb."
+group "Nature"
+color color = #dfe3e6 "Colour of the silk."
+choice form = round | cobweb "A neat round web, or a tangle."
+count webs = 2 in 1..4 "Webs across the tile."
+count threads = 15 in 6..24 "Turns of the spiral, or how dense the tangle is."
+dial torn = 0.2 "Holes and broken threads."
+dial dew = 0.35 "Drops of water on the threads."
+dial dust = 0.1 "Dust and fluff."
+dial glow = 0 "Makes the silk shine."
+look "Morning dew": dew=1, threads=11, torn=0.05, dust=0, webs=1
+look "Old cobweb": form=cobweb, dust=0.9, dew=0, color=#b9b3a8, threads=14
+look "Torn web": torn=0.95, webs=2, threads=18, dust=0.4, dew=0
+look "Golden silk": color=#f0b93a, webs=3, threads=10, dew=0, glow=0.25, torn=0
+look "Magic web": color=#6ad8ff, glow=1, dew=0.7, webs=2, threads=8, dust=0, torn=0.1
+look "Giant spider nest": form=cobweb, threads=24, dust=0.35, webs=1, color=#e8ecec, dew=0.15
+look "Poison strands": form=cobweb, color=#a4e04a, glow=0.6, threads=7, dew=0.8, dust=0
+
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+fluff = noise("fluff", 12, octaves = 7, gain = 0.65)
+a, b = warp("w", 3, 0.012, 2)
+n = webs
+w = 0.0016
+hole = noise("hole", 3 + webs, octaves = 4)
+silk = 0 * u                                                // how much thread there is, 0..1
+line_d = 1 + 0 * u                                          // distance to the nearest thread
+film = 0 * u
+
+if form == "round" {
+  // Every web hangs in a frame of anchor threads that it shares with its neighbours.
+  c = cells("web", n, jitter = 0.85, u = a, v = b)
+  id = c.id
+  r = hypot(c.x, c.y)
+  ang = atan2(c.y, c.x) / TAU + 0.5
+  m = floor(per(id, "spokes", 15, 21.99))
+  f = ang * m
+  i = floor(f)
+  fn lean(k_) { return per(((k_ + 64) % 64) + 64 * id, "lean", -0.28, 0.28) }
+  p0 = i + 0.5 + per(i + 64 * id, "lean", -0.28, 0.28)
+  pa = i - 0.5 + per((i + m - 1) % m + 64 * id, "lean", -0.28, 0.28)
+  pb = i + 1.5 + per((i + 1) % m + 64 * id, "lean", -0.28, 0.28)
+  lo = f < p0 ? pa : p0
+  hi = f < p0 ? p0 : pb
+  seg = f < p0 ? (i + m - 1) % m : i
+  t = (f - lo) / (hi - lo)
+  spoke = min(f - lo, hi - f) / m * TAU * r / n
+  near_seg = t < 0.5 ? seg : (seg + 1) % m
+  // The threads of the spiral hang a little toward the middle between two spokes.
+  sag = 1 - 0.36 * (hi - lo) / m * TAU * t * (1 - t) * per(seg + 64 * id, "sag", 0.7, 1.6)
+  turns = min(threads, 44 / n) / 0.46
+  g = (r / sag + 0.010 * noise("uneven", 6 * n, octaves = 2)) * turns + f / m
+  gi = floor(g)
+  ring = abs(g - gi - 0.5) / turns * sag / n
+  key = seg + 32 * gi + 2048 * id
+  gone = per(key, "gone") < 0.30 * torn || at(hole, u, v) > 1.05 - 1.15 * torn
+  outer = per(id, "outer", 0.40, 0.60)
+  zone = r > 0.085 && r < outer && c.edge > 0.045
+  ring = zone && !gone ? ring : 1
+  // A small tangle in the hub.
+  hub = abs(r * 34 - floor(r * 34) - 0.5) / 34 / n
+  ring = r < 0.055 ? min(ring, hub) : ring
+  lost = per(near_seg + 64 * id, "lost") < 0.35 * torn && r > per(near_seg + 64 * id, "till", 0.1, 0.5)
+  spoke = lost ? 1 : spoke
+  frame_ = c.edge / n
+  silk = max(smooth(1.7 * w, 0.6 * w, frame_), 0.95 * smooth(1.5 * w, 0.5 * w, spoke), 0.80 * smooth(1.35 * w, 0.4 * w, ring))
+  line_d = min(frame_, spoke, ring)
+  if torn {
+    // Loose ends hang down.
+    scatter loose (round(7 + 3 * n)) {
+      keep = rnd() < 0.55 * torn
+      shape = "strand"
+      angle = PI / 2 + gauss(0.35)
+      length = rnd(0.03, 0.14)
+      width = 0.0015
+      bend = gauss(0.5)
+      rise = 0
+      droop = 0.05
+      z = 0
+      color = #ffffff
+    }
+    l = draw(loose)
+    silk = max(silk, 0.8 * l.cover)
+  }
+} else {
+  // Threads of all lengths, pulled between far points, and finer nets between them.
+  scatter pulled (round(4 + 0.45 * threads), each = 2) {
+    shape = "strand"
+    angle = same(0, TAU) + gauss(0.5)
+    length = rnd(0.25, 0.75)
+    width = rnd(0.0014, 0.0024)
+    bend = gauss(0.10)
+    rise = 0
+    droop = 0.05
+    z = rnd(0, 0.01)
+    color = #ffffff
+  }
+  scatter pulled (round(5 + threads), each = 1) {
+    keep = rnd() < 0.85
+    shape = "strand"
+    angle = rnd(0, TAU)
+    length = rnd(0.06, 0.26)
+    width = 0.0015
+    bend = gauss(0.25)
+    rise = 0
+    droop = 0.05
+    z = rnd(0, 0.01)
+    color = #ffffff
+  }
+  p = draw(pulled)
+  silk = p.cover
+  for j in 0..3 {
+    tag = "net" + j
+    q = round((n + 1) * (j == 0 ? 1.4 : j == 1 ? 2.6 : 4.5) * (0.6 + threads / 24))
+    a2, b2 = warp(tag + "w", q, 0.10 / q, 2)
+    c = cells(tag, q, jitter = 1, u = a2, v = b2)
+    where = smooth(-0.30, 0.25, noise(tag + "z", 3, octaves = 3) + 0.030 * threads - 0.35 - 0.12 * j - 0.7 * torn * smooth(0, 0.5, hole))
+    silk = max(silk, (0.95 - 0.13 * j) * where * smooth(1.6 * w, 0.5 * w, c.edge / q))
+  }
+  line_d = silk > 0.4 ? 0 * u : 1
+  film = cover(fluff + 0.5 * noise("veil", 4, 3, 4), 0.10 + 0.35 * dust, 0.5) * (0.10 + 0.30 * dust)
+}
+cover_ = silk
+col = tint(color, 0.88 + 0.16 * fine)
+rough = 0.45 + 0.14 * fine + 0.10 * fluff
+h = 0.004 * silk
+
+if dust {
+  // Fluff clings to the threads and hangs in the corners.
+  lint = blur(silk, 0.006)
+  clump = smooth(0.15, 0.9, lint * (1.2 + 1.6 * fluff) + 0.4 * dust - 0.25)
+  cover_ = max(cover_, dust * clump * (0.62 + 0.4 * fine))
+  specks = cells("specks", 70, jitter = 1)
+  bit = smooth(per(specks.id, "r", 0.08, 0.30), 0.05, specks.near) * (per(specks.id, "s") < 0.55 * dust) * smooth(0.12, 0.30, at(lint, u - specks.x / 70, v - specks.y / 70))
+  cover_ = max(cover_, bit)
+  grime = mix(color, #8d8476, 0.55)
+  col = mix(col, grime * (0.9 + 0.25 * fine), clamp(0.75 * dust * clump * (1 - 0.5 * silk) + 0.8 * bit))
+  rough = mix(rough, 0.95, dust * clump)
+  h += 0.003 * dust * clump + 0.003 * bit
+}
+cover_ = max(cover_, film)
+drop = 0 * u
+if dew {
+  // Drops sit on the threads like beads.
+  for j in 0..2 {
+    q = j == 0 ? 74 : 40
+    d = cells("dew" + j, q, jitter = 1)
+    on = at(silk, u - d.x / q, v - d.y / q) > 0.35 && per(d.id, "on" + j) < (j == 0 ? 0.25 + 0.75 * dew : 0.65 * dew - 0.1)
+    rr = per(d.id, "size" + j, 0.17, 0.40)
+    e = d.near / rr
+    m = smooth(1.0, 0.82, e) * on * (0 * u + 1)
+    lens = 0.55 + 0.45 * smooth(-0.6, 0.9, (d.x + d.y) / rr)
+    shine = smooth(0.34, 0.12, hypot(d.x / rr + 0.35, d.y / rr + 0.38))
+    tone = mix(mix(color, #9fb4c0, 0.45) * lens, #ffffff, shine)
+    col = mix(col, tone, m)
+    rough = mix(rough, 0.04, m)
+    h = mix(h, 0.004 + 0.8 * rr / q * sqrt(clamp(1 - e * e)), m)
+    drop = max(drop * (1 - m), m * (0.35 + 0.65 * shine))
+    cover_ = max(cover_, m)
+  }
+}
+if glow {
+  out glow = glow * color * (0.85 * silk + 0.30 * blur(silk, 0.004) + 0.5 * drop)
+  cover_ = max(cover_, 0.45 * glow * smooth(0.05, 0.5, blur(silk, 0.005)))
+}
+out color = col
+out alpha = clamp(cover_)
+out rough = rough
+out height = h

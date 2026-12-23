@@ -1,0 +1,155 @@
+about "Real tree bark: thick plates that flake in layers, with deep furrows, lichen and moss."
+group "Wood"
+color color = #7b6a5a "Outer bark."
+color deep_color = #4a382b "Bark deep in the furrows."
+choice tree = oak | pine | spruce | birch | beech "Kind of tree."
+dial furrows = 0.65 "How deep the furrows are."
+dial flakes = 0.5 "Layers that flake off."
+dial lichen = 0.35 "Pale lichen."
+dial moss = 0.15 "Moss, mostly in the furrows."
+dial wet = 0 "Wet from rain."
+dial burnt = 0 "Charred by fire."
+look "Old pine": tree=pine, color=#8c705e, deep_color=#4b3022, flakes=1, moss=0, lichen=0.25, furrows=0.6
+look "Spruce": tree=spruce, color=#7d6a5d, deep_color=#5a4133, furrows=0.4, flakes=0.75, moss=0.05
+look "Birch": tree=birch, color=#cfc9bd, deep_color=#2e2622, furrows=0.4, flakes=0.35, lichen=0.1, moss=0.01
+look "Beech": tree=beech, color=#8f8c82, deep_color=#5f5a50, furrows=0.2, flakes=0.1, lichen=0.6, moss=0.03
+look "Mossy oak": moss=0.7, lichen=0.4, color=#6f6253
+look "Rainy forest": wet=0.9, moss=0.35
+look "Dead tree": color=#968c80, deep_color=#5d5348, flakes=0.9, moss=0, lichen=0.25, furrows=0.5
+look "Forest fire": burnt=0.9, moss=0, lichen=0, furrows=0.8
+
+fine = noise("fine", 70, 26, octaves = 5, gain = 0.68)
+grit = noise("grit", 210, octaves = 3, gain = 0.85)
+broad = noise("broad", 3, 2, octaves = 5)
+mid = noise("mid", 22, 9, octaves = 5, gain = 0.6)
+oak = tree == "oak"
+pine = tree == "pine"
+spruce = tree == "spruce"
+smooth_ = tree == "birch" || tree == "beech"
+gap = 0 * u
+plate = 0 * u
+if !smooth_ {
+  // Long plates that run together, cut by furrows that wind upward.
+  a, b = warp("w1", 5, oak ? 0.030 : 0.016, 4)
+  a, b = warp("w2", 30, 0.0035, 3, a, b)
+  nx = oak ? 12 : pine ? 9 : 24
+  ny = oak ? 4 : pine ? 4 : 19
+  c = cells("plate", nx, ny, jitter = 1, u = a, v = b)
+  c2 = cells("plate2", oak ? 26 : pine ? 16 : 44, oak ? 11 : pine ? 11 : 36, jitter = 1, u = a, v = b)
+  // The distance to the furrow in tile widths, the same along and across the trunk.
+  way = slope(c.edge)
+  far = c.edge / max(hypot(way.x, way.y), 0.7 * min(nx, ny))
+  wide = (oak ? 0.021 : pine ? 0.017 : 0.0078) * (0.45 + 0.9 * furrows) * (1 + 0.55 * mid)
+  up_ = smooth(0.0, wide, far)
+  round_ = 1 - (1 - up_) ^ 2.2
+  gap = 1 - up_
+  split = smooth(pine ? 0.05 : 0.10, 0.0, c2.edge) * (0.35 + 0.65 * smooth(-0.3, 0.4, noise("split", 6, 4, 4)))
+  plate = per(c.id, "v", -1, 1)
+  h = furrows * (oak ? 0.040 : pine ? 0.034 : 0.016) * round_ + 0.006 * (per(c.id, "tall", -1, 1) + 0.6 * per(c2.id, "tall", -1, 1)) * up_
+  h -= (oak ? 0.0075 : 0.0045) * split * up_ * (0.4 + furrows)
+  // Flakes: the plate is a stack of thin sheets with ragged rims.
+  if flakes {
+    field = noise("sheet", oak ? 13 : 9, oak ? 6 : 8, octaves = 6, gain = 0.55, u = a, v = b) + 0.5 * round_
+    sheets = field * (pine ? 11 : 6)
+    rim = frac(sheets)
+    step = floor(sheets) + smooth(0, 0.16, rim)
+    h += flakes * (pine ? 0.0034 : 0.0026) * step * up_
+    under = smooth(0.18, 0.0, rim) * up_ * flakes
+  }
+  else { under = 0 * u }
+  h += 0.0022 * fine + 0.0012 * mid + 0.0004 * grit
+  col = mix(deep_color * (0.75 + 0.35 * fine), tint(color, 0.95 + 0.10 * plate + 0.16 * fine + 0.14 * grit + 0.08 * per(c2.id, "v", -1, 1), 0.04 * per(c2.id, "w", -1, 1)), smooth(0.15, 0.95, up_))
+  if flakes {
+    fresh = per(floor(sheets) + 40, "fresh") * up_ * flakes
+    col = mix(col, tint(mix(color, deep_color, 0.45), 1.1 + 0.2 * fine, 0.05), 0.5 * smooth(0.55, 0.9, fresh))
+    col = col * (1 - 0.42 * under)
+  }
+  col = col * (1 - 0.35 * split * up_)
+}
+else {
+  birch = tree == "birch"
+  a, b = warp("w1", 4, 0.010, 4)
+  wrink = noise("wrink", 5, 46, octaves = 5, gain = 0.6, u = a, v = b)
+  h = 0.007 * broad + 0.0022 * wrink + 0.0007 * fine + 0.0003 * grit
+  col = tint(color, 0.95 + 0.08 * wrink + 0.07 * fine + 0.08 * grit + 0.10 * broad, 0.03 * noise("warm", 4, octaves = 5))
+  if birch {
+    // Breathing marks lie across the trunk, paper-thin sheets curl off, black scars split it.
+    n1 = noise("pore", 16, 64, octaves = 3, gain = 0.5, u = a, v = b)
+    pore = smooth(0.34, 0.50, n1)
+    h += 0.0016 * pore
+    col = mix(col, tint(#5b4a3e, 0.8 + 0.4 * fine), 0.85 * pore)
+    s = cells("scar", 4, 5, jitter = 1, u = a, v = b)
+    on = per(s.id, "on") < 0.30 + 0.45 * furrows
+    y = s.y * (1.7 + 0.8 * per(s.id, "slim")) - 0.16 * cos(s.x * 7)
+    r = hypot(s.x * 1.05, y * 2.6) + 0.10 * noise("ragged", 22, octaves = 5, gain = 0.65)
+    scar = smooth(0.40, 0.30, r) * on
+    h += 0.012 * smooth(0.62, 0.30, r) * on * (0.6 + 0.5 * mid) - 0.004 * scar * (0.5 + fine)
+    col = mix(col, tint(deep_color, 0.7 + 0.7 * clamp(0.5 + fine)), 0.94 * scar)
+    col = col * (1 - 0.28 * smooth(0.60, 0.40, r) * on * (1 - scar))
+    if flakes {
+      f = noise("peel", 3, 13, octaves = 6, gain = 0.55, u = a, v = b)
+      peel = smooth(0.0, 0.02, f - 0.42 + 0.35 * flakes)
+      lip = smooth(0.05, 0.0, abs(f - 0.42 + 0.35 * flakes))
+      col = mix(col, tint(#c79f7c, 0.95 + 0.15 * wrink + 0.1 * grit), 0.62 * peel)
+      col = col * (1 - 0.45 * lip * smooth(-0.02, 0.01, f - 0.42 + 0.35 * flakes))
+      h += 0.0022 * lip - 0.0015 * peel
+    }
+  }
+  else {
+    s = cells("eye", 3, 5, jitter = 1, u = a, v = b)
+    on = per(s.id, "on") < 0.35
+    r = hypot(s.x * 1.3, s.y * 2.8)
+    ring = (0.5 + 0.5 * cos(r * 42 + 2 * fine)) * smooth(0.55, 0.2, r) * on
+    h += 0.0035 * ring + 0.005 * smooth(0.5, 0.1, r) * on
+    col = col * (1 - 0.25 * ring)
+    net = cracks("net", 14, 0.0016, 0.5 * furrows)
+    h -= 0.0028 * net
+    col = col * (1 - 0.5 * net)
+  }
+  gap = clamp((blur(h, 0.012) - h) / 0.004)
+}
+rough = 0.88 + 0.05 * grit - 0.04 * fine
+deep = clamp((blur(h, 0.010) - h) / 0.010)
+high = clamp((h - blur(h, 0.012)) / 0.008)
+col = col * (1 - 0.40 * deep) * (1 + 0.08 * high)
+if burnt {
+  char_ = cover(noise("char", 4, octaves = 6, gain = 0.6) + 0.5 * high, 0.35 + 0.65 * burnt, 0.35) * burnt
+  crisp = cells("crisp", 42, 30, jitter = 1)
+  cut = smooth(0.09, 0.02, crisp.edge) * char_
+  h -= 0.0030 * cut
+  col = mix(col, tint(#211f1e, 0.75 + 0.35 * per(crisp.id, "v") + 0.45 * high + 0.3 * grit), 0.96 * char_)
+  ash = cover(noise("ash", 6, octaves = 7, gain = 0.65) + 0.8 * high, 0.14 * burnt, 0.3)
+  col = mix(col, #8c8883, 0.5 * ash)
+  rough = mix(rough, 0.62 + 0.2 * grit, char_ * (1 - ash))
+}
+if lichen {
+  la, lb = warp("lw", 24, 0.009, 4)
+  crust = noise("crust", 120, octaves = 4, gain = 0.8)
+  for k in 0..3 {
+    m = k == 0 ? 9 : k == 1 ? 22 : 50
+    c = cells("lichen" + k, m, jitter = 1, u = la, v = lb)
+    where = noise("lwhere" + k, 3, octaves = 5, gain = 0.6) + 0.5 * high - 0.8 * deep
+    size = per(c.id, "size", 0.10, 0.44) * (per(c.id, "on") + 0.5 * where < 0.12 + 0.60 * lichen)
+    spot = smooth(0.0, 0.05, size - c.near * (1 + 0.35 * fine)) * (size > 0.05)
+    tone = per(c.id, "kind") < 0.6 ? #9ea596 : per(c.id, "kind2") < 0.7 ? #7d8a62 : #b0a04c
+    spot = spot * clamp(0.65 + 0.9 * crust) * (1 - 0.8 * gap)
+    col = mix(col, tint(tone, 0.85 + 0.35 * crust), 0.78 * spot)
+    h += 0.0008 * spot * (1 + crust)
+  }
+}
+if moss {
+  tuft = noise("tuft", 110, octaves = 4, gain = 0.8)
+  pad = noise("pad", 26, octaves = 4)
+  m = cover(0.8 * noise("mosswhere", 4, 3, 7, 0.6) + 0.45 * deep + 0.25 * gap, 0.8 * moss, 0.16)
+  col = mix(col, ramp(0.42 + 0.50 * tuft + 0.28 * pad, 0, #1d260c, 0.5, #485823, 1, #8f9849), 0.96 * m)
+  rough = mix(rough, 0.96, m)
+  h = mix(h, mix(h, blur(h, 0.006), 0.5) + 0.0040 * clamp(blur(m, 0.008) * m) * (1 + 0.5 * pad) + 0.0013 * tuft, m)
+}
+if wet {
+  damp = cover(noise("damp", 5, 2, 6, 0.55) + 0.4 * deep, 0.25 + 0.75 * wet, 0.45) * min(1, 1.4 * wet)
+  col = mix(col, saturate(col * 0.52, 1.12), damp)
+  rough = mix(rough, 0.38 + 0.12 * clamp(0.5 + fine), 0.85 * damp)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

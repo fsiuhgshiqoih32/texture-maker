@@ -1,0 +1,67 @@
+about "Cast concrete with air holes, stains, cracks and optional form panels."
+group "Walls"
+color color = #9b9a95 "Concrete colour."
+dial pores = 0.4 "Air bubble holes."
+dial cracks = 0.25 "Cracks."
+dial stains = 0.4 "Water stains and discolouring."
+dial polish = 0.15 "0 = rough pour, 1 = polished floor."
+count panels = 0 in 0..4 "Form panels across, with tie holes. 0 = one plain surface."
+look "Polished floor": polish=1, cracks=0, pores=0.1, stains=0.3
+look "Bunker wall": panels=2, cracks=0.7, stains=0.8
+look "Clean white": color=#d2d0cb, cracks=0, stains=0.1, pores=0.25
+
+cloud = noise("cloud", 3, octaves = 7, gain = 0.58)
+blotch = noise("blotch", 9, octaves = 5)
+sand = noise("sand", 160, octaves = 3, gain = 0.8)
+a, b = warp("tw", 3, 0.05)
+trowel = noise("trowel", 3, 26, 4, 0.5, a, b)
+raw = 1 - polish
+
+fn bubbles(tag, k, share) {
+  a, b = warp(tag + "w", k * 2, 0.10 / k, 2)
+  c = cells(tag, k, jitter = 0.75, u = a, v = b)
+  radius = per(c.id, tag + "pick") < share * pores ? 0.06 + 0.20 * per(c.id, tag + "r") ^ 4 : 0
+  bowl = clamp(1 - (c.near / max(radius, 0.0001)) ^ 2) * (radius > 0)
+  return sqrt(bowl) * min(1, radius * 12 / k * 3)
+}
+holes = max(bubbles("big", 17, 0.30), bubbles("mid", 40, 0.34), bubbles("tiny", 90, 0.4))
+hole = smooth(0.05, 0.35, holes)
+crack = cracks("crack", 3, 0.0019, cracks)
+
+value = 1 + 0.26 * cloud + 0.13 * blotch + 0.11 * sand * (0.4 + raw) + 0.08 * trowel
+col = tint(color, value, 0.035 * blotch)
+if stains {
+  a, b = warp("sw", 4, 0.07, 5)
+  field = noise("stain", 3, octaves = 5, gain = 0.5, u = a, v = b)
+  spot = cover(field, 0.6 * stains, 0.05)
+  rim = spot * (1 - cover(field, 0.52 * stains, 0.16))
+  runs = smooth(0.1, 0.9, noise("runs", 34, 2, 4) + 0.5 * cloud)
+  col = mix(col, col * rgb(0.68, 0.64, 0.57), clamp(0.55 * spot + 0.6 * rim))
+  col = mix(col, col * rgb(0.60, 0.58, 0.54), 0.6 * stains * runs)
+}
+col = mix(col, color * 0.30, 0.55 * hole * smooth(0.1, 0.9, holes))
+col = mix(col, color * 0.55, 0.45 * smooth(0, 0.5, blur(crack, 0.004) * 2.2))
+col = mix(col, color * 0.05, 0.92 * crack)
+
+h = 0.0011 * raw * cloud + 0.0004 * raw * blotch + 0.00024 * (0.12 + raw) * sand + 0.0003 * raw * trowel
+h -= 0.0052 * holes + 0.0042 * crack
+rough = mix(0.88, 0.26, polish) + 0.06 * blotch + 0.05 * sand * raw + 0.2 * hole + 0.3 * crack
+
+if panels {
+  k = panels
+  fu = u * k % 1
+  fv = v * k % 1
+  d = min(fu, 1 - fu, fv, 1 - fv) / k - 0.0005 * (1 + noise("pedge", 40, octaves = 3))
+  groove = 1 - smooth(0.0018, 0.0042, d)
+  id = floor(v * k) * k + floor(u * k)
+  hx = min(abs(fu - 0.2), abs(fu - 0.8))
+  hy = min(abs(fv - 0.2), abs(fv - 0.8))
+  tie = 1 - smooth(0.0085, 0.0105, hypot(hx, hy) / k)
+  col = tint(col, per(id, "pval", 0.86, 1.1)) * (1 - 0.3 * exp(-d / 0.012))
+  col = mix(col, color * 0.13, max(groove, 0.85 * tie))
+  h += per(id, "plevel", -0.0008, 0.0008) - 0.007 * groove - 0.009 * tie
+  rough = mix(rough, 0.95, max(groove, tie))
+}
+out color = col
+out rough = rough
+out height = h

@@ -1,0 +1,110 @@
+about "Wall of round logs with filled joints: cabin, stable or palisade."
+group "Walls"
+color color = #96683f "Wood colour."
+color chink_color = #b9ad98 "Filling between the logs."
+choice lay = lying | upright "Lying logs of a cabin, or an upright palisade."
+count logs = 5 in 3..14 "Logs across the tile."
+dial bark = 0 "How much bark is left on the logs."
+dial weather = 0.35 "Grey, sun-bleached wood."
+dial splits = 0.5 "Long drying cracks and knots."
+dial moss = 0 "Moss and algae in the joints."
+look "Mountain cabin": color=#80451a, chink_color=#e6dfd0, logs=3, weather=0, splits=1
+look "Old grey barn": color=#8f8371, chink_color=#7d7467, weather=1, splits=1, logs=7, moss=0.1
+look "Palisade": lay=upright, color=#7b5c3d, chink_color=#2f271f, logs=8, bark=0.35, weather=0.5, moss=0.1
+look "Logs with bark": bark=1, color=#a57c50, chink_color=#4a3f32, logs=4, weather=0.1, moss=0.08
+look "Mossy hut": logs=4, moss=0.85, weather=0.6, chink_color=#5f5340, bark=0.2
+look "Red log house": color=#8c2f22, chink_color=#e0d8c8, logs=9, weather=0.05, splits=0.3
+look "Birch logs": color=#d9cfbb, chink_color=#4d4234, bark=0.6, weather=0, logs=7, lay=upright
+
+flip = lay == "upright"
+x0 = flip ? v : u
+y0 = flip ? u : v
+// Logs are never quite straight.
+sway = noise("sway", flip ? logs : 2, flip ? 2 : logs, 2)
+y = y0 + 0.05 / logs * sway
+t = y * logs
+i = floor(t) % logs
+f = t - floor(t) - 0.5
+S = 1 / logs
+thick = per(i, "thick", 0.90, 1.0)
+shift = per(i, "shift", 0, 1)
+along = x0 + shift
+fn grain(tag, long, thin, oct, gain) = flip ? noise(tag, thin, long, oct, gain, y0, x0 + shift) : noise(tag, long, thin, oct, gain, x0 + shift, y0)
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+fibre = grain("fibre", 5, 150, 4, 0.8)
+streak = grain("streak", 2, 40, 5, 0.6)
+bumps = grain("bumps", 5, logs * 2, 4, 0.5)
+
+r = f / (0.5 * thick)
+round_ = sqrt(clamp(1 - (0.97 * r) ^ 2))
+log_h = S * (0.40 * round_ + 0.018 * bumps) + 0.0006 * streak + 0.0004 * fibre
+
+// Branch stubs, cut flush.
+kc = cells("knot", flip ? logs : 3, flip ? 3 : logs, jitter = 0.4, u = flip ? y0 : x0, v = flip ? x0 : y0)
+kr = hypot(flip ? kc.x * 1.0 : kc.x * 1.0 * logs / 3, flip ? kc.y * logs / 3 : kc.y)
+ksize = per(kc.id, "ks", 0.07, 0.16)
+knot = (per(kc.id, "kis") < 0.55 * splits) * smooth(ksize, ksize * 0.75, kr + 0.02 * fine)
+kring = 0.5 + 0.5 * sin(TAU * 4.5 * (kr / ksize + 0.10 * fine))
+swell = (per(kc.id, "kis") < 0.55 * splits) * exp(-(kr / ksize / 1.5) ^ 2)
+log_h += S * 0.05 * swell
+
+// Growth rings show as long wavy lines that bend round the knots.
+phase = 7 * r + 2.2 * grain("wave", 2, logs, 3, 0.45) + 1.6 * swell
+line = frac(phase) ^ 2
+light_wood = tint(color, 1 + 0.18 * streak + 0.14 * fibre - 0.22 * line + 0.05 * grit, 0.02 * streak)
+wood = light_wood * per(i, "v", 0.80, 1.14)
+wood = mix(wood, color * rgb(0.34, 0.28, 0.25) * (0.5 + 1.0 * kring), 0.85 * knot)
+rough = 0.72 + 0.06 * fibre + 0.05 * streak
+
+if splits {
+  // Drying cracks follow the log.
+  sf = grain("split", 2, logs * 5, 3, 0.5)
+  where = smooth(-0.25, 0.45, grain("splitwhere", 3, logs * 2, 3, 0.5) + splits - 0.75) * smooth(1, 0.7, abs(r))
+  w = (0.012 + 0.045 * splits) * where
+  crack = smooth(w, w * 0.25, abs(sf)) * (where > 0.02)
+  wood = mix(wood, color * 0.10, 0.92 * crack)
+  log_h -= S * 0.09 * crack
+  rough = mix(rough, 0.9, crack)
+}
+if weather {
+  silver = mix(color * 0.5 + 0.5 * grey(color), rgb(0.33, 0.31, 0.28), 0.65) * (1 + 0.28 * fibre + 0.25 * streak - 0.25 * line)
+  gone = cover(grain("old", 2, logs * 2, 6, 0.6) + 0.5 * (1 - abs(r)) - 0.25 * f * 2, weather, 0.6)
+  wood = mix(wood, silver, 0.85 * gone * (1 - 0.5 * knot))
+  log_h += (0.0009 * fibre + 0.0008 * streak) * gone
+  rough = mix(rough, 0.86, gone)
+}
+if bark {
+  // Bark comes off in long sheets with torn edges.
+  sheet = grain("sheet", 3, logs, 6, 0.55) + per(i, "bk", -0.35, 0.35)
+  on = cover(sheet, bark, 0.03)
+  fa, fb = warp("bw", 9, 0.010, 4)
+  furrow = abs(flip ? noise("furrow", logs * 5, 7, 3, 0.45, fa, fb) : noise("furrow", 7, logs * 5, 3, 0.45, fa, fb))
+  plate = smooth(0.02, 0.30, furrow)
+  pale_bark = grey(color) > 0.45
+  dash = smooth(0.35, 0.6, flip ? noise("dash", logs * 3, 70, 3, 0.5) : noise("dash", 70, logs * 3, 3, 0.5))
+  bc = pale_bark ? mix(#d6d0c4 * (1 + 0.08 * fine), #35302b, clamp(0.9 * dash + smooth(0.10, 0.02, furrow) * 0.35)) : tint(#665040, 0.45 + 0.75 * plate + 0.22 * fine + 0.10 * grit, 0.02 * streak)
+  edge_ = smooth(0.0, 0.6, on) * smooth(1, 0.6, blur(on, 0.006))
+  wood = mix(wood, bc * per(i, "bv", 0.85, 1.12) * (1 - 0.3 * edge_), on)
+  log_h += on * S * (pale_bark ? 0.012 + 0.012 * dash * -1 : 0.030 + 0.055 * plate + 0.012 * fine)
+  rough = mix(rough, (pale_bark ? 0.7 : 0.84) + 0.10 * fibre + 0.08 * streak, on)
+}
+// The filling lies in the valley between two logs, smeared and cracked.
+fill = noise("fill", 14, octaves = 6, gain = 0.6)
+side = S * (0.150 + 0.014 * fill) + 0.0004 * grit
+gap = smooth(0, 0.0035, side - log_h)
+cracked = smooth(0.030, 0.008, cells("fillcrack", logs * 4, jitter = 1).edge) * smooth(0, 0.4, noise("fillwhere", 5, octaves = 3) + 0.3)
+smear = cover(noise("smear", 12, octaves = 6, gain = 0.6) - 5 * max(log_h - side, 0) / S, 0.10, 0.1) * (1 - gap)
+col = mix(wood * (0.62 + 0.42 * smooth(0.1, 0.8, round_)), chink_color * (0.88 + 0.12 * fill + 0.10 * grit) * (1 - 0.6 * cracked), max(gap, 0.55 * smear))
+h = max(log_h, side - 0.003 * cracked)
+rough = mix(rough, 0.95, gap)
+if moss {
+  m = cover(noise("moss", 5, octaves = 7, gain = 0.6) + 0.9 * (1 - round_) - (flip ? 0 : 0.5 * r), 0.75 * moss, 0.12)
+  tuft = noise("tuft", 100, octaves = 3, gain = 0.8)
+  col = mix(col, ramp(0.5 + 0.6 * tuft + 0.2 * fill, 0, #28310f, 0.5, #55692a, 1, #93a04f), 0.95 * m)
+  h += m * 0.0035 * (1 + 0.8 * tuft)
+  rough = mix(rough, 0.96, m)
+}
+out color = col
+out rough = rough
+out height = h

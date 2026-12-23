@@ -1,0 +1,103 @@
+about "The boiling surface of a star: glowing grains, dark spots and burning arcs."
+group "Magic"
+color color = #f07a14 "Colour of the star."
+count grains = 26 in 8..50 "Boiling grains across the tile. Higher seems larger and farther away."
+dial storm = 0.5 "How strongly the surface is stirred."
+dial spots = 0.25 "Dark, cooler star spots."
+dial flares = 0.4 "Bright arcs of fire."
+dial crust = 0 "Dark crust of a dying star."
+dial glow = 0.8 "Brightness."
+look "Blue giant": color=#1c66e8, grains=22, storm=0.9, spots=0, flares=0.7, glow=0.85
+look "Red dwarf": color=#d8301a, grains=14, storm=0.3, spots=0.6, flares=0.15, glow=0.65
+look "White star": color=#a9bcf0, grains=34, storm=0.15, spots=0.12, flares=0.15, glow=0.75
+look "Dying star": color=#f0541a, grains=10, storm=0.6, spots=0.1, flares=0.1, crust=0.85, glow=0.7
+look "Sun spots": color=#f0a02a, grains=48, storm=0.2, spots=0.85, flares=0.1
+look "Solar storm": color=#f05a10, grains=30, storm=1, spots=0.15, flares=1, glow=0.9
+look "Green sun": color=#3ad05a, grains=18, storm=0.75, spots=0.3, flares=0.3
+
+n = grains
+a, b = warp("stir", 3, 0.10 * storm, 5)
+a, b = warp("stir2", 9, 0.030 * storm + 0.004, 4, a, b)
+fine = noise("fine", 70, octaves = 4, gain = 0.65)
+big = noise("big", 3, octaves = 6, gain = 0.55, u = a, v = b)
+mid = noise("mid", 9, octaves = 5, gain = 0.6, u = a, v = b)
+soft = noise("soft", 2, octaves = 3)
+
+// Grains: hot in the middle, with darker lanes between.
+g = cells("grain", n, jitter = 0.95, u = a, v = b)
+small = cells("small", 2 * n + 1, jitter = 1, u = a, v = b)
+grain = smooth(0.02, 0.30, g.edge)
+heat = 0.30 + 0.30 * grain + 0.10 * smooth(0, 0.3, small.edge) + per(g.id, "hot", -0.09, 0.09)
+heat += 0.16 * big + 0.12 * mid + 0.05 * fine
+h = 0.10 / n * grain + 0.006 * big + 0.02 / n * fine
+
+// Streaks where the fields of force pull the fire along.
+if storm {
+  pull = ridges("pull", 7, octaves = 5, sharp = 2.5, u = a, v = b)
+  heat += storm * (0.34 * pull ^ 1.5 - 0.10)
+  h += 0.006 * storm * pull
+}
+
+// Spots: a black heart and a rim of threads that point outward.
+shadow = 0 * u
+if spots {
+  for k in 0..2 {
+    m = k == 0 ? 3 : 7
+    c = cells("spot" + k, m, jitter = 0.8)
+    size = per(c.id, "size" + k, 0.14, 0.34) * (0.6 + 0.5 * spots)
+    is = per(c.id, "is" + k) < (k == 0 ? 0.85 : 0.40) * spots
+    r = (c.near + 0.05 * noise("rag", 14, octaves = 4) + 0.03 * mid) / size
+    turn = atan2(c.y, c.x) / TAU + 0.5
+    threads = noise("thr" + k, 46, 3, 3, 0.6, turn, 0.4 * r + per(c.id, "o" + k))
+    half_ = smooth(1.05, 0.80, r + 0.12 * threads) * is
+    heart = smooth(0.58, 0.44, r + 0.05 * threads) * is
+    ring = smooth(1.5, 1.05, r) * (1 - half_) * is
+    heat = mix(heat, 0.24 + 0.13 * threads + 0.06 * r, half_)
+    heat = mix(heat, 0.035 + 0.02 * fine, heart)
+    heat += 0.10 * ring
+    shadow = max(shadow, half_)
+    h -= (0.25 * half_ + 0.35 * heart) * size / m * 0.25
+  }
+}
+
+// Arcs: thin bright threads in bundles, near a few restless places.
+arc = 0 * u
+if flares {
+  where = cover(soft + 0.7 * big, 0.50 * flares, 0.55)
+  for k in 0..3 {
+    fa, fb = warp("fw" + k, 4 + k, 0.08, 3)
+    f = noise("arc" + k, 3 + 2 * k, octaves = 2, gain = 0.35, u = fa, v = fb)
+    s = slope(f)
+    steep = hypot(s.x, s.y) + 2
+    for q in 0..3 {
+      dist = abs(f - 0.11 * (q - 1)) / steep
+      arc = max(arc, (0.60 + 0.40 * (q == 1)) * (smooth(0.0036, 0.0006, dist) + 0.30 * exp(-dist / 0.008)) * where)
+    }
+  }
+  heat = mix(heat, heat * 0.72, where) + arc * 0.72
+  h += 0.006 * arc
+}
+
+// A crust that has cooled on top and broken into floes.
+cold = 0 * u
+if crust {
+  p = cells("floe", 7, jitter = 1, u = a, v = b)
+  p2 = cells("floe2", 17, jitter = 1, u = a, v = b)
+  open_ = per(p.id, "open") * 0.12
+  edge = min(p.edge / 7 - 0.010 * open_ * 8, p2.edge / 17 + 0.006 + 0.012 * per(p2.id, "crack"))
+  solid = cover(noise("cool", 3, octaves = 5) + 0.25 * mid, 0.25 + 0.75 * crust, 0.18)
+  cold = smooth(0.002, 0.011, edge + 0.002 * fine) * solid
+  rock = noise("rock", 26, octaves = 5, gain = 0.65)
+  heat = mix(heat + 0.10 * solid, 0.05 + 0.07 * rock + 0.24 * smooth(0.030, 0.008, edge), cold)
+  h = mix(h, 0.012 + 0.006 * rock + 0.004 * per(p.id, "z"), cold)
+}
+
+heat = clamp(heat, 0, 1.25)
+dark = hue(color, -14) * rgb(0.30, 0.22, 0.22)
+hot = mix(hue(color, 16), rgb(1, 1, 1), 0.22)
+fire = ramp(heat, 0, dark * 0.10, 0.22, dark * 0.9, 0.42, hue(color, -6) * 0.55, 0.68, color, 0.95, hot, 1.25, mix(hot, rgb(1, 1, 1), 0.65))
+ash = rgb(0.075, 0.066, 0.062) * (1 + 0.5 * fine)
+out color = mix(fire * 0.35, ash + fire * 0.10, cold)
+out rough = mix(0.75, 0.90, cold) + 0.06 * fine
+out height = h
+out glow = fire * (1 - 0.55 * cold) * mix(0.30, 1.10, glow)

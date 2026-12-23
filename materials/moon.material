@@ -1,0 +1,108 @@
+about "Dusty ground of a moon or planet with craters of every size."
+group "Rock"
+color color = #8f8c88 "Colour of the dust."
+color sea_color = #5d5b5b "Colour of the dark plains."
+count size = 3 in 1..8 "Large craters across the tile."
+dial craters = 0.6 "How many craters."
+dial rays = 0.35 "Bright splashes around young craters."
+dial seas = 0.4 "Dark plains."
+dial rocks = 0.3 "Boulders and rubble."
+dial cracks = 0 "Long cracks in the ground."
+look "Red planet": color=#a8603a, sea_color=#6b3c2c, craters=0.35, rays=0, seas=0.6, rocks=0.85, size=2
+look "Ice moon": color=#c9d6de, sea_color=#8a6a58, cracks=1, craters=0.18, rays=0.2, seas=0.25, rocks=0
+look "Asteroid": color=#6b6058, sea_color=#4b433e, craters=1, size=6, rays=0, rocks=0.9, seas=0.2
+look "Fresh impact": rays=1, craters=0.4, size=2, color=#7d7b7c, sea_color=#5b595b, seas=0.7, rocks=0.15
+look "Sulphur moon": color=#d3b552, sea_color=#8a4a24, craters=0.25, seas=0.75, rays=0.7, rocks=0.1, size=3
+look "Blue alien moon": color=#5a7fa0, sea_color=#3a3f7a, craters=0.8, size=4, rays=0.6, cracks=0.4, seas=0.5
+look "Boulder field": craters=0.1, rays=0, seas=0.05, rocks=1, color=#b0a797, sea_color=#6f675d, size=2
+
+fine = noise("fine", 40, octaves = 6, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+hills = noise("hills", 3, octaves = 6, gain = 0.5)
+rolling = noise("rolling", 12, octaves = 5, gain = 0.5)
+a, b = warp("w1", 6, 0.010, 4)
+a, b = warp("w2", 22, 0.0030, 3, a, b)
+
+sea = cover(noise("sea", 3, octaves = 6, gain = 0.52), 0.75 * seas, 0.25)
+h = 0.014 * hills * (1 - 0.7 * sea) + 0.0030 * rolling * (1 - 0.5 * sea) + 0.0012 * fine
+bright = 0 * u
+floor_ = 0 * u
+wall_ = 0 * u
+
+// Craters from small to large. A larger, younger one wipes out what was there before.
+for j in 0..6 {
+  tag = "crater" + j
+  n = round(size * (j == 0 ? 13 : j == 1 ? 8 : j == 2 ? 5 : j == 3 ? 3 : j == 4 ? 1.8 : 1))
+  c = cells(tag, n, jitter = 0.9, u = a, v = b)
+  is = per(c.id, tag + "is") < craters * (j > 3 ? 0.80 : 0.95) * 0.9 + 0.05
+  r = per(c.id, tag + "r", 0.14, 0.34)
+  q = c.near / r                                            // 1 on the rim
+  age = per(c.id, tag + "age")                              // 0 = fresh, 1 = worn down
+  ang = atan2(c.y, c.x)
+  stay = smooth(0, 0.10, c.edge)
+  young = is * (age < 0.25 + 0.35 * rays)
+  shape = mix(1, 0.45, age)
+  bowl = -0.36 * (1 - min(q, 1) ^ 2.6)
+  flat = max(bowl, -0.25 - 0.05 * age)                      // a level floor
+  rim = 0.105 * exp(-((q - 1.02) / 0.17) ^ 2) + 0.060 * smooth(2.0, 1.0, q) * (q > 1)
+  peak = 0.10 * exp(-(q / 0.16) ^ 2) * (j > 3) * (per(c.id, tag + "pk") < 0.6)
+  // Slumped terraces on the inner wall of the big ones.
+  ledge = 0.018 * sin(TAU * q * 5 + 2 * rolling) * smooth(0.5, 0.7, q) * smooth(1.0, 0.9, q) * (j > 3)
+  apron = smooth(2.1, 1.0, q) * (q > 1)
+  lumps = apron * noise(tag + "ej", n * 9, octaves = 4) * 0.022
+  inside = smooth(1.05, 0.90, q) * is
+  h = mix(h, blur(h, 0.25 * 0.3 / n), inside * 0.85)
+  h += is * stay * shape * r / n * (flat + rim + peak + ledge + lumps)
+  // Splashes of pale dust thrown far out.
+  streaks = smooth(-0.15, 0.55, at(noise(tag + "ry", 28, 2, 3, 0.6), ang / TAU + per(c.id, tag + "rt"), 0.3 * q + per(c.id, tag + "rv")))
+  throw = young * (0.42 * exp(-max(q - 1, 0) / 0.5) * (0.8 + 0.5 * lumps * 20) + streaks * smooth(0.95, 1.25, q) * exp(-max(q - 1, 0) / 1.6)) * smooth(0, 0.20, c.edge)
+  bright = max(bright * (1 - 0.6 * inside), throw * (0.55 + 0.45 * (j > 2)))
+  floor_ = mix(floor_, smooth(0.75, 0.55, q), inside)
+  wall_ = max(wall_ * (1 - inside), (j < 2 ? 0.35 : j < 4 ? 0.7 : 1) * is * exp(-((q - 0.93) / 0.12) ^ 2) * (1 - 0.6 * age))
+}
+if cracks {
+  // Pairs of ridges with a stained groove between them.
+  for j in 0..3 {
+    n = j == 0 ? 2 : j == 1 ? 3 : 6
+    f = noise("line" + j, n, n + 1, octaves = 3, gain = 0.28)
+    s = slope(f)
+    d = abs(f) / max(hypot(s.x, s.y), 0.9 * n)
+    w = (j == 0 ? 0.0075 : j == 1 ? 0.0055 : 0.0032) * (0.7 + 0.4 * noise("lw" + j, 9, octaves = 3))
+    where = smooth(-0.5, 0.3, noise("lwh" + j, n + 1, octaves = 2) + 1.5 * cracks - 0.75)
+    groove = smooth(w, 0.2 * w, d) * where
+    ridge = exp(-((d - 1.9 * w) / (0.8 * w)) ^ 2) * where
+    h += 0.45 * w * ridge - 0.7 * w * groove
+    sea = max(sea * (1 - groove), 0.95 * groove, 0.5 * smooth(5 * w, w, d) * where)
+    bright = max(bright * (1 - groove), 0.35 * ridge)
+  }
+}
+rubble = 0 * u
+if rocks {
+  for j in 0..3 {
+    tag = "rock" + j
+    n = j == 0 ? 74 : j == 1 ? 40 : 19
+    a2, b2 = warp(tag + "w", n * 2, 0.16 / n, 2)
+    c = cells(tag, n, jitter = 1, u = a2, v = b2)
+    zone = at(noise("rubblezone", 4, octaves = 4), a2 - c.x / n, b2 - c.y / n)
+    is = per(c.id, tag + "is") + 0.45 * zone < rocks * (0.62 - 0.16 * j)
+    r = per(c.id, tag + "r", 0.18, 0.42)
+    in_ = min(1 - c.near / r, 3 * c.edge)
+    body = min(sqrt(clamp(1 - (1 - clamp(in_)) ^ 2)), 0.72 + 0.8 * (per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y) / r * 0.5)
+    m = smooth(0, 0.18, in_) * is
+    h = mix(h, blur(h, 0.3 / n) + 0.75 * r * body / n, m)
+    rubble = mix(rubble, 0.6 + 0.4 * per(c.id, tag + "v"), m)
+    wall_ = wall_ * (1 - m)
+    bright = bright * (1 - 0.7 * m)
+  }
+}
+h += 0.0004 * grit
+low = worn(h, 0.010)
+col = tint(color, 0.90 + 0.09 * hills + 0.10 * rolling + 0.10 * fine + 0.10 * grit + 0.14 * low, 0.03 * noise("hue", 4, octaves = 4))
+col = mix(col, sea_color * (0.92 + 0.14 * rolling + 0.12 * fine + 0.10 * grit + 0.12 * low), 0.88 * sea)
+col = mix(col, mix(color, sea_color, 0.45) * (0.9 + 0.1 * grit), 0.40 * floor_)
+col = mix(col, mix(color, #ffffff, 0.30), 0.40 * wall_)
+if rays { col = mix(col, mix(color, #ffffff, 0.45) * (0.95 + 0.1 * grit), clamp(1.05 * bright * (0.35 + 0.65 * rays))) }
+col = mix(col, mix(color, sea_color, 0.35) * rubble * (1.05 + 0.2 * grit + 0.15 * fine), 0.8 * smooth(0, 0.3, rubble))
+out color = col
+out rough = 0.92 + 0.05 * grit - 0.10 * sea - 0.12 * smooth(0, 0.3, rubble)
+out height = h

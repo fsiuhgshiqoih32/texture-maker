@@ -1,0 +1,100 @@
+about "A bullet hole to put on a wall: chipped stone, dented metal, splintered wood or cracked glass."
+group "Stickers"
+on "concrete"
+choice hit = stone | metal | wood | glass "What was hit."
+dial size = 0.5 "How large the hole is."
+dial damage = 0.5 "How far the damage around it reaches."
+dial cracks = 0.4 "Cracks around the hole."
+dial dust = 0.4 "Dust or soot around it."
+color inside = #14110f "Colour in the depth of the hole."
+color fresh = #b9b2a6 "Colour of the freshly broken material."
+look "Shotgun crater": size=0.8, damage=1, cracks=0.7, dust=0.8
+look "Clean shot": size=0.35, damage=0.2, cracks=0.1, dust=0.2
+look "Metal dent": hit=metal, fresh=#b8bbbf, cracks=0, dust=0.5
+look "Rusty hole": hit=metal, fresh=#8a4b26, inside=#1a0f0a, cracks=0, damage=0.7, dust=0.7
+look "Splintered wood": hit=wood, fresh=#c79a63, inside=#1c120a, damage=0.6, cracks=0.6
+look "Cracked glass": hit=glass, fresh=#dfe9ea, inside=#0c1011, cracks=1, dust=0, damage=0.6
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y)
+ang = atan2(y, x)
+rough_edge = noise("edge", 9, octaves = 5, gain = 0.6)
+grain = noise("grain", 60, octaves = 4, gain = 0.7)
+free = smooth(0.49, 0.42, max(abs(x), abs(y)))
+
+hole = 0.035 + 0.055 * size
+reach = hole * (1.5 + 2.2 * damage)
+// Wood breaks along its grain, everything else evenly around.
+q = hit == "wood" ? hypot(x * 0.42, y * 1.25) : r
+
+// A crack of straight pieces that runs outward and gets thinner.
+fn crack(id, long, wide) {
+  turn = rand("turn", id, 0, TAU)
+  t = x * cos(turn) + y * sin(turn)
+  s = y * cos(turn) - x * sin(turn)
+  k = floor(t * 11)
+  f = t * 11 - k
+  a = per(id * 64 + k, "kink", -0.018, 0.018) * (k > 0)
+  b = per(id * 64 + k + 1, "kink", -0.018, 0.018)
+  off = abs(s - mix(a, b, f))
+  return smooth(1, 0.4, off / (wide * clamp((long - t) / long) ^ 0.5 + 0.0001)) * (t > 0) * (t < long)
+}
+lines = 0 * u
+many = round(4 + 14 * cracks)
+if cracks {
+  for k in 0..18 {
+    if k < many {
+      long = (reach + 0.08 + 0.36 * cracks * rand("long", k, 0.35, 1)) * (hit == "glass" ? 1.25 : 1)
+      lines = max(lines, crack(k, min(long, 0.47), hit == "glass" ? 0.0035 : 0.0050))
+    }
+  }
+}
+if hit == "glass" && cracks {
+  // Rings between the cracks.
+  for k in 1..4 {
+    at_ = reach * (0.75 + 0.62 * k) + 0.012 * noise("ring" + k, 5, octaves = 2)
+    part = smooth(-0.1, 0.2, noise("part" + k, 4, octaves = 2) + 0.35 * cracks)
+    lines = max(lines, part * smooth(0.0032, 0.0012, abs(r - at_)))
+  }
+}
+
+pit = smooth(1, 0.72, (q + 0.012 * rough_edge) / hole)
+bowl = smooth(1, 0.55, (q + 0.045 * rough_edge * (0.4 + damage)) / reach)
+halo = dust * smooth(reach * 3.1, reach * 0.8, r + 0.05 * noise("halo", 5, octaves = 5)) * 0.62
+
+col = tint(fresh, 0.86 + 0.28 * grain)
+h = 0
+rough = 0.88 + 0.08 * grain
+metal = 0
+if hit == "metal" {
+  // Pressed in around the hole, bright where the paint came off.
+  rim = smooth(1.35, 1.0, r / hole) * smooth(0.8, 1.0, r / hole)
+  h = 0.035 * hole / 0.06 * (rim * 0.5 - bowl * 0.7) - 0.05 * pit
+  metal = bowl * (1 - pit)
+  rough = 0.38 + 0.2 * grain
+} else {
+  if hit == "wood" {
+    fibre = noise("fibre", 7, 90, octaves = 4)
+    col = tint(fresh, 0.75 + 0.45 * fibre)
+    h = -0.03 * bowl * (0.6 + 0.6 * fibre) - 0.05 * pit
+  } else {
+    // Flat chips broke away, one above the other.
+    chip = cells("chip", 13, jitter = 1)
+    h = -0.045 * bowl * (0.55 + 0.45 * per(chip.id, "deep", 0.2, 1)) - 0.045 * pit + 0.004 * grain * bowl
+    col = tint(col, per(chip.id, "tone", 0.86, 1.1))
+  }
+}
+soot = hit == "metal" ? #2a2725 : mix(fresh, #ffffff, 0.15)
+solid = max(bowl, pit)
+if hit == "glass" { solid = max(pit, 0.75 * bowl) }
+all = max(solid, 0.92 * lines)
+c = mix(soot, col, clamp(bowl / max(all, 0.01)))
+c = mix(c, hit == "glass" ? fresh : inside * 1.5, lines * (1 - bowl))
+c = mix(c, inside, pit)
+
+out color = c
+out alpha = clamp(max(all, halo * (1 - all) + all)) * free
+out height = h - 0.010 * lines * (1 - bowl)
+out rough = mix(rough, 1, pit)
+out metal = metal

@@ -1,0 +1,94 @@
+about "A wooden crate as one block: frame, boards, nails. One tile is one side, 1 x 1 m, the same on all six."
+group "Game"
+color color = #b98a55 "Colour of the boards."
+color frame_color = #a87542 "Colour of the frame."
+choice brace = diagonal | cross | none "Board nailed across the crate."
+choice corners = none | iron "Iron on the corners."
+count boards = 5 in 3..8 "Boards inside the frame."
+dial age = 0.2 "Grey wood, splits and rust."
+look "Shipping crate": brace=cross, color=#c39a62, frame_color=#8a5a33, boards=4
+look "Iron corner crate": corners=iron, brace=none, color=#7a5232, frame_color=#5e3d26, boards=4
+look "Old crate": color=#8d7d68, frame_color=#7c6d5a, boards=6, age=1
+look "Blue crate": color=#5c87a3, frame_color=#c9b48a, brace=diagonal, boards=5, age=0.35
+
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 5)
+x = u - 0.5
+y = v - 0.5
+to_side = 0.5 - abs(x)
+to_top = 0.5 - abs(y)
+to_edge = min(to_side, to_top)
+
+// Wood: fibres and year rings along every board, some long splits. a runs along the board, s across it.
+fn timber(a, s, k, base) {
+  g = s + per(k, "gv")
+  fibre = noise("fibre", 3, 100, 5, 0.6, a, g)
+  rings = noise("rings", 1, 22, 4, 0.5, a, g + 0.005 * noise("rb", 4, octaves = 3))
+  split = noise("split", 2, 34, 3, 0.5, a + 0.010 * fibre, g)
+  split = smooth(0.024 + 0.030 * age, 0.004, abs(split)) * smooth(0.10, 0.5, noise("where", 3, 14, 3, 0.5, a, g) + 0.40 * age)
+  c = tint(base, 1 + per(k, "v", -0.13, 0.12) + 0.20 * fibre + 0.17 * rings + 0.05 * grit, per(k, "t", -0.03, 0.04))
+  c = mix(c, tint(#928c80, 0.95 + 0.35 * fibre + 0.2 * rings), 0.55 * age * smooth(-0.5, 0.5, cloud + age - 0.4))
+  return c * (1 - 0.60 * split), 0.0009 * fibre - 0.0035 * split, 0.70 + 0.08 * fibre
+}
+
+// Iron: hammered, with rust where the weather gets at it.
+fn iron(base, h) {
+  dents = noise("dents", 22, octaves = 3)
+  r = cover(noise("rust", 9, octaves = 7, gain = 0.62) - 0.35 * worn(h, 0.008), 0.60 * max(0, age - 0.20), 0.10)
+  c = tint(base, 1 + 0.10 * fine + 0.10 * dents + 0.08 * cloud + 0.22 * worn(h, 0.006))
+  return mix(c, tint(#80431f, 0.85 + 0.4 * fine + 0.2 * grit), r), 0.42 + 0.08 * dents + 0.40 * r, 1 - r
+}
+
+F = 0.135
+// Rails above and below run through, the posts stand between them.
+rail = to_top < F
+post = !rail && to_side < F
+inner = 1 - 2 * F
+b = floor((u - F) / inner * boards)
+bs = ((u - F) / inner * boards - b - 0.5) * inner / boards
+bd = 0.5 * inner / boards - abs(bs) - 0.0030
+s1 = (x - y) / sqrt(2)
+s2 = (x + y) / sqrt(2)
+W = 0.068
+in1 = brace != "none" && abs(s1) < W
+in2 = brace == "cross" && !in1 && abs(s2) < W
+diag = !rail && !post && (in1 || in2)
+ds = in1 ? s1 : s2
+da = in1 ? s2 : s1
+k = rail ? 1 + (y > 0) : post ? 3 + (x > 0) : diag ? 5 + in2 : 10 + b
+a = rail ? u : post ? v : diag ? da : v
+s = rail ? to_top : post ? to_side : diag ? ds : bs
+d = rail ? min(F - to_top, to_top + 0.002) : post ? min(F - to_side, to_side + 0.002, to_top - F) : diag ? min(W - abs(ds), to_side - F, to_top - F) : bd
+if brace == "cross" { d = in2 && diag ? min(d, abs(s1) - W) : d }
+c, dh, r = timber(a, s, k, k >= 10 ? color : frame_color)
+on = smooth(0, 0.003, d)
+z = rail ? 0.034 : post ? 0.033 : diag ? 0.027 : 0.008
+h = on * (z + 0.004 * (1 - (1 - smooth(0, 0.012, d)) ^ 2)) + dh - 0.004 * smooth(0.006, 0, to_edge)
+c = c * mix(0.30, 1, on)
+// What stands out throws dirt and shade on the boards behind it.
+near = min(to_side - F, to_top - F, brace == "none" ? 1 : abs(s1) - W, brace == "cross" ? abs(s2) - W : 1)
+c = c * (1 - 0.38 * smooth(0.035, 0, near) * (k >= 10))
+// Nails.
+nd = min(hypot(abs(to_side - F / 2) - 0.030, to_top - F / 2 + (to_side - F / 2) * 0.5), brace == "none" ? 9 : hypot(abs(ds) - 0.034, abs(da) - 0.46))
+nd = min(nd, k >= 10 || rail ? hypot(rail ? bs : 9, to_top - 0.75 * F) : 9)
+nail = smooth(0.0115, 0.0085, nd)
+h += 0.0035 * nail
+c = c * (1 - 0.45 * smooth(0.020, 0.010, nd) * (1 - nail))
+metal_on = nail
+if corners == "iron" {
+  // Plates that grip every corner.
+  L = max(0.31 - (to_side + to_top) , 0) * (to_edge < 0.5)
+  plate = min(F + 0.012 - to_edge, 0.30 - max(to_side, to_top))
+  pd = smooth(0, 0.003, plate)
+  rv = min(hypot(to_side - 0.045, to_top - 0.045), hypot(max(to_side, to_top) - 0.245, to_edge - 0.075), hypot(max(to_side, to_top) - 0.165, to_edge - 0.045))
+  rivet = smooth(0.0150, 0.0120, rv)
+  h = mix(h, 0.042 + 0.004 * smooth(0, 0.007, plate) - 0.006 * smooth(0.008, 0, to_edge) + 0.0006 * fine + 0.007 * rivet * sqrt(clamp(1 - (rv / 0.015) ^ 2)), pd)
+  c = c * (1 - 0.35 * smooth(0.016, 0, -plate) * (plate < 0))
+  metal_on = max(nail * (1 - pd), pd)
+}
+ic, ir, im = iron(#74777c * 1.0, h)
+out color = mix(c, ic, metal_on)
+out rough = mix(r, ir, metal_on)
+out metal = im * metal_on
+out height = h

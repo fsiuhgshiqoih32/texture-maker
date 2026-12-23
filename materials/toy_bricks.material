@@ -1,0 +1,81 @@
+about "Plastic building bricks with round studs, seen from above or as a wall."
+group "Food and toys"
+color color = #c8262b "First colour."
+color color2 = #f0b91c "Second colour."
+color color3 = #1f63b5 "Third colour."
+color color4 = #2f8f41 "Fourth colour."
+choice view = top | wall | plate "Bricks from above, a wall from the side, or one large plate."
+count studs = 8 in 4..24 step 4 "Studs across the tile."
+dial mixed = 1 "How many bricks have the other colours."
+dial wear = 0.2 "Scratches and dust of a long time in the toy box."
+look "Green plate": view=plate, color=#3a8f3f, studs=16, mixed=0
+look "Toy wall": view=wall, wear=0.1
+look "Castle wall": view=wall, color=#8d9095, color2=#74777d, color3=#a3a6aa, color4=#5f6368, studs=12
+look "Pastel": color=#f2b8c6, color2=#bfe0d2, color3=#c9c2ea, color4=#f7e3b0, wear=0
+look "Old toy box": wear=1, color=#b8453e, color2=#d6ae48, color3=#4a6d96, color4=#d9d5c8, studs=12
+look "Grey space plate": view=plate, color=#9aa0a6, studs=8, wear=0.5
+look "Black and white": color=#26272a, color2=#e9e8e4, color3=#26272a, color4=#e9e8e4, view=wall, studs=8
+
+k = studs
+fine = noise("fine", 50, octaves = 5, gain = 0.6)
+soft_ = noise("soft", 3, octaves = 4)
+gap = 0.018 / k
+round_ = 0.045 / k
+
+if view == "wall" {
+  // Bricks from the side: 4 studs long and 1.2 studs high, every row shifted by half a brick.
+  rows = max(2, 2 * round(k * 0.833 / 2))
+  t = bricks(k / 4, rows)
+  d = box(t.x, t.y, t.w / 2 - gap, t.h / 2 - gap, 0.02 / k)
+  id = t.id
+  stud = 0
+  top = 0
+  wall_ = 0
+  mold = 0
+} else {
+  t = bricks(k / 4, k / 2, 0.5)
+  if view == "plate" { t = tiles(1) }
+  d = view == "plate" ? 1 : box(t.x, t.y, t.w / 2 - gap, t.h / 2 - gap, 0.02 / k)
+  id = t.id
+  s = tiles(k)
+  r = hypot(s.x, s.y) * k
+  stud = smooth(0.315, 0.285, r)
+  top = smooth(0.30, 0.24, r)
+  wall_ = smooth(0.36, 0.315, r) * (1 - stud)
+  // A small mark in the middle of the stud, as moulds leave them.
+  mold = smooth(0.018, 0.0, abs(r - 0.15)) * 0.6 + smooth(0.03, 0.01, abs(s.x * k)) * smooth(0.10, 0.08, abs(s.y * k))
+}
+plate_ = smooth(0, round_, d)
+lift = view == "plate" ? 0 : per(id, "z", 0, 0.03)
+h = (0.20 * plate_ + lift * plate_ + 0.20 * stud * (0.94 + 0.06 * top) - 0.006 * mold * top) / k + 0.0002 * soft_
+
+g = per(id, "pick")
+other = per(id, "is") < mixed
+c = !other ? color : g < 0.25 ? color : g < 0.5 ? color2 : g < 0.75 ? color3 : color4
+if view == "plate" {
+  // On a plate the other colours are single round pieces.
+  pick = per(s.id, "loose")
+  c = pick < 0.14 * mixed && r < 0.36 ? (pick < 0.05 * mixed ? color3 : pick < 0.09 * mixed ? color4 : color2) : color
+}
+col = tint(c, 1 + 0.02 * soft_ + 0.03 * per(id, "v", -1, 1))
+col = col * (1 - 0.23 * wall_) * (1 + 0.05 * top * stud)
+col = mix(#141416, col, smooth(0, 0.6 * round_, d))
+rough = 0.16 + 0.03 * soft_ + 0.02 * fine
+if wear {
+  a = strokes("s1", floor(260 * wear), 0.10, 0.0008, 0, PI, 0.03)
+  b = strokes("s2", floor(700 * wear), 0.035, 0.0006, 0, PI, 0.01)
+  sc = clamp(max(a, 0.7 * b))
+  h -= 0.00012 * sc
+  col = mix(col, col * 0.75 + 0.10, 0.45 * sc)
+  rough += 0.30 * sc + 0.22 * wear * smooth(-0.3, 0.6, noise("scuff", 6, octaves = 6, gain = 0.65))
+  edge = clamp(worn(h, 0.006))
+  bitten = cover(noise("bite", 14, octaves = 5) + 0.9 * edge, 0.05 * wear, 0.05)
+  col = mix(col, col * 0.6 + 0.16, 0.7 * bitten)
+  low = 1 - smooth(-0.6, 0.35, worn(h, 0.02))
+  dust = cover(noise("dust", 7, octaves = 7, gain = 0.65) + 1.0 * low, 0.40 * wear ^ 1.5, 0.4)
+  col = mix(col, #8f8577 * (0.9 + 0.2 * fine), 0.55 * dust)
+  rough = mix(rough, 0.85, 0.8 * dust)
+}
+out color = col
+out rough = rough
+out height = h

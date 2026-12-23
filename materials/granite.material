@@ -1,0 +1,66 @@
+about "Granite: hard rock made of pale, dark and coloured grains, broken as in the mountains or polished as on a kitchen counter."
+group "Rock"
+color color = #b09a8e "Colour of the large grains."
+color light_color = #d9d4cb "Colour of the pale quartz."
+color dark_color = #2e2c2e "Colour of the dark grains."
+count grain = 70 in 20..120 step 2 "Grains across the tile. Higher is finer."
+dial dark = 0.35 "How many dark grains."
+dial light = 0.35 "How many pale grains."
+dial rugged = 0.6 "How broken and rough the rock is."
+dial polish = 0 "1 = cut flat and polished to a shine."
+dial glint = 0.2 "Grains that sparkle or shimmer blue."
+look "Grey granite": color=#93928f, light_color=#d6d5d1, dark=0.5, light=0.45, grain=84
+look "Red mountain granite": color=#a5604c, light_color=#cfa993, dark=0.3, light=0.2, rugged=0.9, grain=56
+look "White kitchen counter": color=#cfcac0, light_color=#e6e3dc, dark=0.28, light=0.6, polish=1, grain=62
+look "Black polished granite": color=#2b2c2f, light_color=#75787d, dark_color=#141416, dark=0.6, light=0.12, polish=1, grain=96, glint=0.45
+look "Blue pearl": color=#3d4654, light_color=#7f93ad, dark_color=#15171b, dark=0.4, light=0.3, polish=1, grain=32, glint=1
+look "Speckled green": color=#66745c, light_color=#c3c6ab, dark_color=#232b23, dark=0.45, light=0.25, polish=0.7, grain=48
+look "Coarse pink crystals": color=#c98f80, light_color=#e2d7cb, dark=0.3, light=0.4, grain=24, rugged=0.35, polish=0.15
+
+flat = polish
+wild = rugged * (1 - flat)
+a, b = warp("w", 5, 0.035, 5)
+// Large rounded forms, then broken faces, then the grains standing out of the surface.
+fn faces(tag, n) {
+  c = cells(tag, n, jitter = 1, u = a, v = b)
+  tilt = per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y
+  return (per(c.id, tag + "z", -0.5, 0.5) + 0.9 * tilt) * smooth(0, 0.14, c.edge)
+}
+form = noise("form", 3, octaves = 6, gain = 0.5, u = a, v = b)
+f1 = faces("f1", 4)
+f2 = faces("f2", 9)
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+
+// Grains: two sizes of cells with crooked borders.
+gu, gv = warp("gw", grain * 2, 0.30 / grain, 3)
+g = cells("grain", grain, jitter = 1, u = gu, v = gv)
+s = cells("small", round(grain * 2.2), jitter = 1, u = gu, v = gv)
+drift = at(noise("drift", 4, octaves = 4), a, b)
+pick = per(g.id, "pick") + 0.12 * drift
+pick2 = per(s.id, "pick") - 0.12 * drift
+pale = pick < 0.62 * light
+black = max(pick2 < 0.42 * dark, (pick > 1 - 0.32 * dark) * (pick2 < 0.8))
+own = tint(color, per(g.id, "tone", 0.78, 1.20) * (0.94 + 0.12 * fine), per(g.id, "hue", -0.045, 0.045))
+milk = tint(light_color, per(g.id, "tone", 0.84, 1.08) * (0.96 + 0.08 * fine))
+col = mix(own, milk, pale)
+col = mix(col, tint(dark_color, per(s.id, "tone", 0.7, 1.5)), black)
+
+raise = per(g.id, "up", -1, 1) * 0.6 + pale * 0.6 - black * 0.8
+h = wild * (0.028 * form + 0.026 * f1 + 0.013 * f2 + 0.0022 * fine) + (1 - flat) * (0.0011 * raise * smooth(0, 0.2, g.edge) + 0.0030 * noise("skin", 18, octaves = 5, gain = 0.6))
+crack = cracks("crack", 4, 0.0030, 0.20 + 0.25 * rugged) * (wild > 0.2)
+h -= 0.007 * crack
+edge = worn(h, 0.010) * (1 - flat)
+col = col * clamp(1 + 0.14 * edge + 0.10 * form * wild, 0.4, 1.5) * (1 - 0.75 * crack)
+rough = mix(0.80 - 0.10 * edge + 0.06 * fine - 0.12 * black, 0.10 + 0.05 * per(g.id, "gloss") + 0.03 * fine, flat)
+
+// Flat crystals that catch the light, bluish on the polished stones.
+if glint {
+  q = per(g.id, "glint") < 0.30 * glint
+  flash = q * smooth(0, 0.12, g.edge)
+  stripes = 0.5 + 0.5 * noise("fl", 160, 60, 2)
+  col = mix(col, mix(mix(light_color, #7fb4ff, 0.7 * flat) * 0.9, color, 0.25 * stripes), 0.55 * flash * (0.5 + 0.5 * per(g.id, "gg")))
+  rough = mix(rough, 0.16, 0.8 * flash)
+}
+out color = col
+out rough = rough
+out height = h

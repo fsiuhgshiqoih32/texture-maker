@@ -1,0 +1,85 @@
+about "Wooden floor or wall boards with growth rings, knots, pores and nails."
+group "Wood"
+color color = #9b6b43 "Main wood colour."
+count planks = 5 in 1..12 "Boards across the tile."
+dial grain = 0.6 "How strongly the growth rings show."
+dial knots = 0.4 "How many knots."
+dial wear = 0.25 "Greying, splits and worn edges."
+dial gloss = 0.25 "0 = raw wood, 1 = varnished."
+look "Varnished walnut": color=#5a3a26, planks=8, gloss=0.9, wear=0
+look "Pale oak floor": color=#c49a6c, planks=7, gloss=0.5, wear=0.05, knots=0.15
+look "Driftwood": color=#8a7a66, wear=1, grain=1
+
+rows = planks
+width = 1 / rows
+row = min(floor(v * rows), rows - 1)
+across = v * rows - row
+start = row * 0.381966 + per(row, "layout", 0, 0.25)
+second = per(row, "layout", skip = rows) < 0.55 ? per(row, "layout", 0.36, 0.64, skip = 2 * rows) : 1
+x = (u - start) % 1
+id = row * 2 + (x >= second)
+
+to_join = min(x, 1 - x, abs(x - second))
+to_side = min(across, 1 - across) * width
+d = min(to_join, to_side) - 0.0007 * (1 + noise("edge", 30, octaves = 3))
+gap = 1 - smooth(0.0008, 0.0024, d)
+lip = 1 - smooth(0.001, 0.0045 + 0.006 * wear, d)
+
+// Every board looks at its own spot of one large grain pattern.
+flip = per(id, "flip") < 0.5 ? -1 : 1
+bu = u * flip + per(id, "bu")
+bv = v + per(id, "bv")
+
+rings = max(24, rows * 9)
+phase = rings * bv + 3.4 * noise("swirl", 1, max(2, rows * 1.2), 3, 0.3, bu, bv)
+phase += 0.30 * noise("wobble", 5, max(9, rows * 8), 4, 0.6, bu, bv)
+knot = 0
+knotedge = noise("knotedge", 24, octaves = 2, u = bu, v = bv)
+for k in 0..round(knots * rows * 1.5) {
+  kx = rand("layout", 3 * rows + 3 * k)
+  ky = rand("layout", 3 * rows + 3 * k + 1)
+  size = width * rand("layout", 3 * rows + 3 * k + 2, 0.09, 0.2)
+  dist = (wrap(bu - kx) / (1.7 * size)) ^ 2 + (wrap(bv - ky) / size) ^ 2
+  phase += 6 * exp(-dist * 0.45)
+  core = dist * (1 + 0.5 * knotedge)
+  knot = max(knot, 0.8 * smooth(0.62, 0.30, core) + 0.2 * exp(-dist))
+}
+x = phase % 1
+ring = x ^ 2.4 * (1 - smooth(0.90, 1, x))
+ring = ring * (0.75 + 0.5 * noise("ringfade", 3, rows * 4, 4, 0.6, bu, bv))
+
+fibre = noise("fibre", 6, 130, 4, 0.85, bu, bv)
+streak = noise("streak", 2, 46, 3, 0.6, bu, bv)
+pores = smooth(0.22, 0.6, noise("pores", 16, 400, 1, 0.5, bu, bv)) * smooth(-0.5, 0.5, streak)
+
+dark = color * rgb(0.40, 0.365, 0.345)
+depth = clamp(0.16 + grain * 0.95 * ring + 0.15 * streak + 0.24 * fibre)
+col = mix(color * 1.30, dark, depth)
+col = mix(col, dark * (0.45 + 0.75 * (1 - ring) * smooth(-0.6, 0.6, fibre)), clamp(knot) * 0.9)
+col = mix(col, dark * 0.7, pores * 0.5)
+col = tint(col, per(id, "val", 0.74, 1.18), per(id, "warm", -0.05, 0.05))
+
+weather = noise("old", 3, rows * 5, 6, 0.65, bu, bv) + 0.35 * fibre + 0.3 * streak
+weather += 0.7 * lip + per(id, "oldboard", -0.35, 0.35)
+old = cover(weather, 0.95 * wear, 0.55) * min(1, 0.15 + 1.1 * wear)
+silver = rgb(0.31, 0.285, 0.245) * (0.55 + 0.9 * (1 - depth))
+col = mix(col, 0.65 * silver + 0.35 * grey(col), 0.8 * old)
+splits = strokes("splits", floor(46 * wear * rows / 5), 0.26, 0.0011, 0, 0.03)
+col = mix(col, dark * 0.12, 0.9 * splits)
+
+// Two nails at each end of each board.
+nail_y = min(abs(across - 0.2), abs(across - 0.8)) * width
+nd = hypot(to_join - 0.016, nail_y)
+size = min(0.0038, 0.03 * width)
+nail = 1 - smooth(size * 0.8, size * 1.15, nd)
+col = mix(col, dark * 0.35, 0.6 * (1 - smooth(size, size * 2.6, nd)))
+col = mix(col, rgb(0.10, 0.09, 0.085), nail)
+out color = mix(col, dark * 0.05, gap)
+
+h = per(id, "level", -0.0007, 0.0007) + (across - 0.5) * per(id, "tilt", -0.0012, 0.0012) - 0.0011 * lip ^ 2
+h += (0.00022 + 0.00065 * old) * (ring - 0.5) * grain + 0.00016 * fibre * (1 + old) - 0.0003 * pores
+out height = h - 0.0022 * splits - 0.0009 * knot * (0.4 + ring) - 0.0008 * nail - 0.0075 * gap
+rough = mix(0.74, 0.27, gloss) + 0.07 * (0.5 - ring) + 0.05 * fibre + 0.1 * pores + 0.22 * old
+rough = mix(rough, 0.95, max(gap, splits))
+out rough = mix(rough, 0.5, nail)
+out metal = 0.85 * nail * (1 - gap)

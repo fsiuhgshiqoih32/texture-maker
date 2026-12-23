@@ -1,0 +1,237 @@
+about "Fired clay: flower pots, painted vases, glazed relief tiles, patio tiles and shards."
+group "Walls"
+color color = #b9673f "Clay colour."
+color paint_color = #2a211d "Colour of the painted ornament or the glaze."
+choice style = turned | painted | relief | pavers | shards "Turned on the wheel, painted bands, moulded tiles, floor tiles or broken pieces."
+count rows = 6 in 2..14 step 2 "Bands, tiles or grooves."
+dial glaze = 0 "Shiny glaze over the clay."
+dial fire = 0.4 "Dark and pale marks from the kiln."
+dial age = 0.2 "White lime bloom, chips and wear."
+look "Greek vase": style=painted, color=#c26a38, paint_color=#1f1a18, rows=6, glaze=0.35, fire=0.15, age=0.1
+look "Glazed relief tiles": style=relief, paint_color=#2f7f78, glaze=1, rows=4, fire=0.3, age=0.1
+look "Patio tiles": style=pavers, color=#b5623f, rows=6, fire=0.8, age=0.45
+look "Broken pots": style=shards, color=#b2653f, paint_color=#3f5f6a, rows=10, age=0.5, fire=0.6
+look "Old flower pot": style=turned, color=#a9643f, rows=4, age=1, fire=0.2
+look "Temple rosettes": style=relief, color=#c08a5e, glaze=0, rows=2, age=0.6, fire=0.3
+look "Raku": style=turned, color=#4a3a33, paint_color=#c9bfa8, glaze=0.9, fire=1, rows=2, age=0
+
+k = rows
+S = 1 / k
+fine = noise("fine", 48, octaves = 5, gain = 0.62)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 6)
+swipe = noise("swipe", 3, 60, 4, 0.6)
+mark = 0          // painted or glazed places
+piece = 0         // one number per piece
+low = 0           // hollows where dirt and glaze gather
+joint = 0
+h = 0
+
+if style == "turned" {
+  // Grooves left by the fingers of the potter, never quite level.
+  a, b = warp("wob", 2, 0.010, 2)
+  g = b * k * 2
+  j = floor(g) % (2 * k)
+  t = g % 1
+  deepness = per(j, "gd", 0.35, 1)
+  groove = (1 - (2 * abs(t - 0.5)) ^ 2.2)
+  rim = per(j, "rim") < 0.18 ? 1 : 0
+  h = S * (0.062 * groove * deepness + 0.045 * rim * smooth(0, 0.25, min(t, 1 - t)))
+  h += S * 0.010 * noise("fingers", 2, k * 9, 3, 0.6, a, b)
+  low = 1 - groove
+  piece = j
+  mark = glaze > 0 ? cover(noise("pour", 5, 3, 6, 0.5) + 0.7 * drip(noise("lane", 9, 3, octaves = 2) > 0.1, 0.12), 0.50 + 0.62 * glaze, 0.05) : 0
+}
+if style == "painted" {
+  // Every band has its own ornament.
+  a, b = warp("hand", 8, 0.0012, 3)
+  t = b * k
+  j = floor(t) % k
+  y = t - floor(t) - 0.5
+  sort = (j * 5 + floor(rand("first", 0, 0, 5.99))) % 6
+  x = a * k
+  soft = 2.0 * pixel * k + 0.012
+  fn band(x, y, sort) {
+    // Greek key
+    q = x * 1.5 % 1
+    p = y + 0.5
+    qx = floor(q * 7)
+    qy = floor((y + 0.35) / 0.70 * 7)
+    key_ = (qy == 0 || qy == 6) * 1 + (qx == 0) + (qy == 6) * 0
+    spiral = max((qx == 0) * (qy >= 0 && qy <= 6), (qy == 0) * (qx <= 5), (qx == 5) * (qy <= 4) * (qy >= 0), (qy == 4) * (qx >= 2 && qx <= 5), (qx == 2) * (qy >= 2 && qy <= 4), (qy == 2) * (qx >= 2 && qx <= 3), (qy == 6) * 1)
+    greek = spiral * (abs(y) < 0.35)
+    // Running wave
+    wx = x * 2 % 1 - 0.5
+    ang = atan2(y + 0.02, wx)
+    r = hypot(wx, y + 0.02)
+    curl = sin(ang + 9 * r) 
+    wave = max(smooth(-0.1, 0.1, curl) * (r < 0.42), y > 0.22 + 0.06 * cos(TAU * x * 2)) * (abs(y) < 0.36)
+    // Zigzag, twice
+    z = abs(x * 2 % 1 - 0.5) * 2
+    zig = abs(y - (z - 0.5) * 0.5) < 0.085 || abs(y - (z - 0.5) * 0.5 - 0.22) < 0.03 || abs(y - (z - 0.5) * 0.5 + 0.22) < 0.03
+    // Leaves on a stem
+    lx = x * 3 % 1 - 0.5
+    ly = abs(y) - 0.17 - 0.25 * lx
+    leaf = 1 - (lx / 0.44) ^ 2 - (ly / (0.115 * (1.15 - lx))) ^ 2
+    leaves_ = leaf > 0 || abs(y) < 0.022
+    // Dots between lines
+    dx = x * 2.5 % 1 - 0.5
+    dots = hypot(dx / 2.5, y) < 0.13 && hypot(dx / 2.5, y) > 0.065 || hypot(dx / 2.5, y) < 0.03 || abs(abs(y) - 0.24) < 0.022
+    // Tongues
+    tx = x * 4 % 1 - 0.5
+    tongue = abs(tx) < 0.30 * sqrt(clamp((0.33 - y) / 0.5)) && y > -0.30
+    tongue2 = tongue && !(abs(tx) < 0.10 && y < 0.05)
+    m = sort == 0 ? greek : sort == 1 ? wave : sort == 2 ? zig : sort == 3 ? leaves_ : sort == 4 ? dots : tongue2
+    line = abs(abs(y) - 0.455) < 0.022
+    return max(m, line)
+  }
+  // Soft edges from a few looks around the pixel.
+  s = 0.35 * pixel * k
+  mark = (band(x - s, y - s, sort) + band(x + s, y - s, sort) + band(x - s, y + s, sort) + band(x + s, y + s, sort)) / 4
+  mark = mark * (1 - 0.55 * smooth(0.45, 0.8, noise("thin", 14, octaves = 5, gain = 0.6) + 0.5 * age))
+  turned = noise("fingers", 2, k * 9, 3, 0.6)
+  h = S * (0.010 * turned + 0.012 * smooth(0.5, 0.44, abs(y)))
+  low = smooth(0.44, 0.5, abs(y))
+  piece = j
+}
+if style == "relief" {
+  t = tiles(k)
+  gap = t.d - 0.018 * S - 0.0006
+  joint = 1 - smooth(-0.0006, 0.0008, gap)
+  x = t.x / S
+  y = t.y / S
+  r = hypot(x, y)
+  turn = per(t.id, "turn") < 0.5 ? 0 : PI / 8
+  w = atan2(y, x)
+  // Two rings of petals round a studded button, leaves in the corners.
+  fn petals(r, w, n, from, to, off) {
+    q = abs(((w + off) / TAU * n) % 1 - 0.5) * 2
+    s = (r - from) / (to - from)
+    wide_ = 0.92 * sqrt(clamp(4 * s * (1 - s) * (0.55 + 0.75 * s)))
+    f = clamp(wide_ - q)
+    return sqrt(f) * (s > 0) * (s < 1) * (0.75 + 0.25 * smooth(0, 0.18, q))
+  }
+  big = petals(r, w, 8, 0.07, 0.405, 0)
+  small_ = petals(r, w, 8, 0.05, 0.25, PI / 8)
+  knob = sqrt(clamp(1 - (r / 0.085) ^ 2))
+  cx = 0.5 - abs(x)
+  cy = 0.5 - abs(y)
+  cw = atan2(cy, cx)
+  cr = hypot(cx, cy)
+  corner_ = petals(cr, cw, 12, 0.05, 0.225, TAU / 24)
+  dots = sqrt(clamp(1 - (hypot((w / TAU * 24 % 1 - 0.5) * TAU * 0.44 / 24, r - 0.44) / 0.021) ^ 2)) * (cr > 0.235)
+  frame = smooth(0.030, 0.050, 0.5 - max(abs(x), abs(y))) * smooth(0.085, 0.062, 0.5 - max(abs(x), abs(y)))
+  orn = max(0.60 * big, 0.95 * small_, 1.25 * knob, 0.55 * corner_, 0.35 * dots, 0.55 * frame)
+  soft = noise("soft", k * 5, octaves = 3)
+  edge_ = smooth(0, 0.05 * S, gap)
+  h = S * (0.030 * edge_ + 0.075 * orn * (1 + 0.10 * soft) + 0.006 * soft) + (per(t.id, "tx", -1, 1) * t.x + per(t.id, "ty", -1, 1) * t.y) * 0.02
+  h = mix(h, -0.02 * S, joint)
+  low = clamp(1 - 1.6 * orn) * 0.8 + 0.2 * (1 - edge_)
+  piece = t.id
+  mark = glaze > 0 ? 1 - joint : 0
+}
+if style == "pavers" {
+  a, b = warp("hand", k * 2, 0.012 * S, 3)
+  t = hexes(k, a, b)
+  gap = t.d - S * (0.045 + 0.012 * noise("rag", k * 4, octaves = 4))
+  joint = 1 - smooth(0, 0.012 * S, gap)
+  round_ = 1 - (1 - smooth(0, 0.12 * S, gap)) ^ 2
+  hollow = noise("trodden", k * 1.5, octaves = 3)
+  h = S * (0.075 * round_ + 0.020 * hollow) + (per(t.id, "tx", -1, 1) * t.x + per(t.id, "ty", -1, 1) * t.y) * 0.035
+  h = mix(h, 0.012 * S + 0.0006 * grit, joint)
+  low = 1 - round_
+  piece = t.id
+  mark = glaze > 0 ? 1 - joint : 0
+}
+if style == "shards" {
+  h = -0.3 * S + 0.02 * S * cloud
+  low = 1
+  joint = 1
+  for i in 0..3 {
+    tag = "sh" + i
+    n = round(k * (i == 0 ? 1.5 : i == 1 ? 1.2 : 0.9))
+    a, b = warp(tag + "w", n * 3, 0.03 / n, 3)
+    c = cells(tag, n, jitter = 1, u = a, v = b)
+    here = per(c.id, tag + "is") < (i == 0 ? 1 : 0.72)
+    e = c.edge - 0.03
+    on = smooth(0, 0.02, e) * here
+    // A bent wall of the pot, with the marks of the wheel and a painted line on some.
+    turn = per(c.id, tag + "t", 0, TAU)
+    ex = c.x * cos(turn) + c.y * sin(turn)
+    ey = c.y * cos(turn) - c.x * sin(turn)
+    top = (0.12 * i + per(c.id, tag + "z", 0, 0.14) - 0.42 * ex ^ 2 + 0.22 * (per(c.id, tag + "a", -1, 1) * c.x + per(c.id, tag + "b", -1, 1) * c.y) + 0.010 * sin(26 * ey)) / n
+    top -= (1 - smooth(0, 0.05, e)) * 0.035 / n
+    up = on * (top > h)
+    h = mix(h, top, up)
+    has = per(c.id, tag + "p") < 0.45
+    stripe = smooth(0.10, 0.08, abs(ey - 0.12)) + smooth(0.035, 0.02, abs(ey + 0.12)) + smooth(0.02, 0.0, abs(ey + 0.21))
+    mark = mix(mark, has * clamp(stripe) + (per(c.id, tag + "p") > 0.86), up)
+    piece = up > 0.5 ? c.id + 1000 * i : piece
+    low = mix(low, 0.6 * (1 - smooth(0, 0.08, e)), up)
+    joint = mix(joint, 0, up)
+  }
+  mark = mark * (0.75 + 0.25 * noise("thin", 14, octaves = 5))
+}
+
+// The clay itself: sandy, with lime specks and little holes.
+p = cells("speck", 80, jitter = 1)
+speck = smooth(1, 0.6, p.near / per(p.id, "r", 0.08, 0.30)) * (per(p.id, "is") < 0.16)
+dark_speck = speck * (per(p.id, "c") < 0.6)
+col = tint(color, (1 + per(piece, "v", -0.20, 0.16) * (style == "turned" ? 0.3 : 1)) * (1 + 0.08 * cloud + 0.07 * fine + 0.06 * grit + 0.06 * swipe), per(piece, "w", -0.05, 0.05))
+col = mix(col, col * 0.45, 0.6 * dark_speck)
+col = mix(col, #e0c8a8, 0.6 * speck * (1 - (dark_speck > 0)))
+if fire {
+  a, b = warp("fw", 3, 0.06, 4)
+  smoke = cover(noise("smoke", 3, octaves = 6, u = a, v = b) + 0.9 * per(piece, "sm", -0.6, 0.6) * (style != "turned" && style != "painted"), 0.40 * fire, 0.5)
+  pale = cover(noise("pale", 4, octaves = 5, u = a, v = b), 0.40 * fire, 0.5)
+  col = mix(col, tint(color, 1.35, 0.06), 0.55 * pale)
+  col = mix(col, color * rgb(0.32, 0.30, 0.33), 0.75 * smoke * (0.4 + 0.6 * fire))
+}
+rough = 0.86 + 0.05 * grit + 0.03 * fine
+h += 0.0005 * fine + 0.00035 * grit - 0.0010 * dark_speck + 0.0004 * swipe
+pooled = clamp(low)
+if style == "painted" || style == "shards" {
+  col = mix(col, paint_color * (1 + 0.10 * fine + 0.12 * cloud), clamp(mark) * 0.94)
+  rough = mix(rough, 0.52, clamp(mark))
+}
+if glaze {
+  if style == "painted" || style == "shards" {
+    rough = mix(rough, 0.16 + 0.05 * cloud, glaze * (1 - joint))
+  } else {
+    coat = smooth(0, 0.5, mark * 1.0) * min(1, 2 * glaze)
+    glassy = mix(tint(paint_color, 1.55, 0.03), paint_color * 0.42, clamp(pooled + 0.18 * cloud))
+    // Crackle: a few long cracks, smaller ones between them, and here and there a fine net.
+    ca, cb = warp("cw", 11, 0.011, 5)
+    fn net(tag, n, width) = smooth(width * n, 0.25 * width * n, cells(tag, n, jitter = 1, u = ca, v = cb).edge)
+    uneven = noise("uneven", 13, octaves = 4)
+    long_ = net("craze", 7, 0.0019) * (0.75 + 0.25 * uneven)
+    mid = net("craze2", 17, 0.0016) * smooth(-0.35, 0.35, uneven)
+    tiny = net("craze3", 39, 0.0014) * smooth(0.0, 0.6, noise("tiny", 6, octaves = 4))
+    crackle = clamp(max(long_, 0.75 * mid, 0.5 * tiny))
+    glassy = glassy * (1 + 0.07 * fine + per(piece, "gv", -0.12, 0.12)) * (1 - (style == "turned" ? 0.80 : 0.35) * crackle * glaze)
+    if style == "turned" && fire > 0 {
+      // Smoke that crept into the glaze: soft clouds, darker along the cracks.
+      cloudy = noise("smoky", 2, 3, 6, 0.48, ca, cb) + 0.35 * noise("smoky2", 7, octaves = 5, gain = 0.5) + 0.25 * crackle
+      soot = smooth(0.05, 0.95, cloudy + 0.55 * fire - 0.15) * fire
+      glassy = mix(glassy, color * rgb(0.62, 0.60, 0.64), 0.86 * soot)
+    }
+    col = mix(col, glassy, 0.95 * coat)
+    rough = mix(rough, mix(0.45, 0.07, glaze) + 0.05 * cloud + 0.15 * crackle, coat)
+    h += 0.0008 * coat * (1 - joint)
+  }
+}
+mortar = #a3917a * (0.8 + 0.25 * grit + 0.15 * fine)
+col = mix(col, style == "shards" ? color * 0.16 : mortar * (1 - 0.35 * fire), joint * 0.95)
+rough = mix(rough, 0.95, joint)
+if age {
+  edge = worn(h, 0.004)
+  bloom = cover(noise("bloom", 4, octaves = 8, gain = 0.66) + 0.18 * pooled + 0.15 * grit, 0.6 * age, 0.5) * (1 - 0.8 * glaze * (1 - joint))
+  col = mix(col, #d8c9b4 * (0.92 + 0.12 * grit), 0.62 * bloom * (0.35 + 0.65 * age))
+  chip = cover(noise("chip", 26, octaves = 5, gain = 0.6) + 0.9 * edge, 0.05 * age, 0.03) * (1 - joint)
+  col = mix(col, tint(color, 1.25 + 0.1 * grit), 0.8 * chip)
+  rough = mix(rough, 0.92, max(bloom * 0.8, chip))
+  h -= 0.0009 * chip
+}
+out color = col
+out rough = rough
+out height = h

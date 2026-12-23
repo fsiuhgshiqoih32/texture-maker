@@ -1,0 +1,109 @@
+about "Hanging drips on a wall: cave stone, icicles, candle wax or slime running down."
+group "Rock"
+color color = #b89873 "Main colour."
+color stain_color = #7a4d30 "Colour of the darker streaks."
+count drips = 9 in 4..20 "Large drips across the tile."
+dial length = 0.55 "How long they hang."
+dial rings = 0.5 "Fine growth rings and terraces."
+dial wet = 0.45 "Water film and drops on the tips."
+dial clear = 0 "1 = clear like ice, 0 = solid stone."
+dial glow = 0 "Light from inside."
+look "Icicles": color=#e2f1f8, stain_color=#3d6f92, clear=1, rings=0, wet=1, drips=8, length=1
+look "Candle wax": color=#e2d2ae, stain_color=#d3b984, rings=0, wet=0.25, drips=5, length=0.5
+look "Salt cave": color=#dccfc8, stain_color=#c48e80, rings=0.9, wet=0.2, drips=13, length=0.3
+look "Rusty flowstone": color=#a8592f, stain_color=#4a2a20, rings=1, wet=0.8, drips=15, length=0.75
+look "Green slime": color=#8fc62e, stain_color=#2f5a12, rings=0, wet=1, drips=5, length=0.9, clear=0.7
+look "Glowing goo": color=#c43fd0, stain_color=#5a1f8a, glow=0.6, rings=0, wet=1, drips=4, length=0.65, clear=0.6
+look "Dark cavern": color=#5d5650, stain_color=#2f2925, rings=0.8, wet=1, drips=4, length=1
+
+fine = noise("fine", 34, octaves = 6, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 5)
+k = drips
+stone = 1 - clear
+// The wall behind: rounded ribs that flow downward.
+wa, wb = warp("wall", 3, 0.03, 3)
+ribs = noise("ribs", k * 3, 2, 4, 0.5, wa, wb)
+h = 0.10 / k * ribs + 0.003 * cloud
+id_tone = 0 * u
+tip = 0 * u
+body_all = 0 * u
+
+// Five curtains of drips, the front ones larger. Each drip starts at its own height and grows
+// thinner to the tip; the tile closes because the height is counted around it.
+for j in 0..5 {
+  tag = "drip" + j
+  n = round(k * (j == 0 ? 2.6 : j == 1 ? 2 : j == 2 ? 1.6 : j == 3 ? 1.25 : 1))
+  off = rand(tag + "off")
+  // Uneven spacing: the same squeeze all the way down, plus a slight sway.
+  a = u + off + 0.30 / n * at(noise(tag + "sp", n, 1, 1), u, 0.5) + 0.05 / n * noise(tag + "sw", 3, 4, 2)
+  i = floor(a * n)
+  x = a * n - i - 0.5
+  id = i % n
+  y = (v - per(id, tag + "y")) % 1
+  long = per(id, tag + "l", 0.35, 1) * (0.16 + 0.70 * length)
+  t = y / long
+  bulge = 1 + 0.16 * noise(tag + "b", n, 9, 2) + 0.07 * rings * noise(tag + "bp", n, 26, 3, 0.6)
+  thick = per(id, tag + "w", 0.34, 0.50) * bulge * max(1 - t, 0) ^ 0.42 * (0.34 + 0.66 * smooth(1, 0, t)) * (0.45 + 0.55 * smooth(0, 0.30, t))
+  // A drop has gathered at the end.
+  ball = 0.085 + 0.030 * per(id, tag + "d")
+  dy = (y - long * 0.965) * n / (y < long * 0.965 ? 2.3 : 1.25)     // longer than wide, pointed at the top
+  knob = ball * max(1 - (dy / ball) ^ 2, 0) ^ (y < long * 0.965 ? 0.9 : 0.5) * (per(id, tag + "k") < 0.35 + 0.6 * wet)
+  half = max(thick * (t < 1), knob)
+  in_ = half - abs(x)
+  round_ = sqrt(clamp(1 - (x / max(half, 0.002)) ^ 2))
+  start = smooth(0.02, 0.42, t)                              // it swells slowly out of the wall above
+  top = (0.05 * j + 0.95 * half * round_) / n + 0.03 / k * j - (1 - start) * (0.62 / n + 0.05 / k * j)
+  here = smooth(0, 0.0015 + 0.05 / k * (1 - start), top - h) * smooth(0, 0.015, in_)
+  shadow = smooth(-0.20, 0, in_) * (t < 1.05) * start
+  body_all = body_all * (1 - 0.45 * shadow * (1 - here))
+  id_tone = mix(id_tone, per(id, tag + "v", -1, 1), here)
+  tip = mix(tip * (1 - here), smooth(0.55, 1, t), here)
+  body_all = mix(body_all, round_, here)
+  h = mix(h, soft_max(h, top, 0.012 / k + 0.10 / k * (1 - start)), smooth(0, 0.015, in_))
+}
+h = blur(h, 0.0012) * min(1, (k / 9) ^ 0.8)                   // wide drips stay flatter
+if rings {
+  // Tiny terraces that the water has built.
+  ta, tb = warp("tier", 9, 0.022, 4, wa, wb)
+  fade = smooth(-0.5, 0.6, noise("fade", 7, octaves = 4))
+  shelf = ridges("shelf", 17, 40, octaves = 4, gain = 0.65, sharp = 3, u = ta, v = tb) * fade
+  grain = noise("grain", 34, 70, 4, 0.65, ta, tb)
+  h += rings * (0.0018 * shelf + 0.0009 * grain) * stone * (1 - 0.6 * wet)
+}
+h += (0.0007 * fine + 0.0003 * grit) * stone * (1 - 0.6 * wet)
+
+lit = smooth(-0.02, 0.03, h - blur(h, 0.03))
+streak = noise("streak", k * 4, 3, 5, 0.6, wa, wb)
+stain = cover(streak + 0.45 * cloud - 0.8 * body_all, 0.42, 0.5)
+col = tint(color, clamp(0.72 + 0.30 * body_all + 0.10 * id_tone + 0.10 * cloud + (0.09 * fine + 0.08 * grit) * stone, 0.1, 2), 0.04 * id_tone)
+col = mix(col, stain_color * (0.85 + 0.2 * fine), 0.72 * stain)
+if rings {
+  col = col * (1 + rings * stone * (0.18 * (shelf - 0.25) + 0.13 * grain))
+}
+pale = mix(color, #ffffff, 0.45)
+col = mix(col, pale, 0.45 * tip * (0.4 + 0.6 * body_all))
+col = col * (0.50 + 0.52 * lit)
+rough = 0.68 + 0.08 * fine * stone - 0.10 * body_all
+if clear {
+  // Clear things show the dark wall where they are thin, with bubbles and white threads inside.
+  thread = ridges("thread", k * 3, 5, octaves = 3, sharp = 7, u = wa, v = wb)
+  bub = cells("bub", 60, 40, jitter = 1)
+  dot = smooth(0.30, 0.18, bub.near) * (per(bub.id, "is") < 0.14)
+  c_ = mix(stain_color * 0.45, color, clamp(0.10 + 0.85 * smooth(0.15, 1.0, body_all) + 0.3 * tip + 0.15 * cloud))
+  c_ = mix(c_, mix(color, #ffffff, 0.65), clamp(0.45 * thread * body_all + 0.45 * dot))
+  col = mix(col, c_ * (0.55 + 0.5 * lit), clear)
+  rough = mix(rough, 0.10 + 0.05 * fine, clear)
+}
+if wet {
+  film = clamp(cover(streak - 0.2 * cloud + 0.5 * tip, 0.25 + 0.75 * wet, 0.5) * (0.35 + 0.65 * wet))
+  col = col * (1 - 0.22 * film * stone)
+  rough = mix(rough, 0.07 + 0.03 * fine, 0.9 * film)
+}
+if glow {
+  heart = (0.25 + 0.75 * body_all) * (0.55 + 0.45 * tip) * lit
+  out glow = glow * (mix(color, #ffffff, 0.25 * tip) * heart + stain_color * 0.15)
+}
+out color = col
+out rough = rough
+out height = h

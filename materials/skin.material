@@ -1,0 +1,95 @@
+about "Skin of people and animals, seen close: pores, fine lines, freckles, veins, thick wrinkled hide, or bare bone."
+group "Creature"
+color color = #cf9a7e "Skin colour."
+color under_color = #a8483a "Colour that shines through: blood, or something stranger."
+choice kind = smooth | hide | bone "Smooth skin, thick wrinkled hide, or bare bone."
+count pores = 44 in 16..90 step 2 "Fine cells across the tile. Higher is a larger piece of skin."
+dial lines = 0.5 "How deep the lines and wrinkles are."
+dial blotches = 0.35 "Redder and paler patches."
+dial freckles = 0 "Freckles and age spots."
+dial veins = 0 "Veins under the skin."
+dial wet = 0.25 "0 = dry, 1 = wet and shiny."
+look "Freckles": color=#dfab8e, freckles=0.9, blotches=0.45, lines=0.35
+look "Dark skin": color=#6b412b, under_color=#4a2018, blotches=0.25, lines=0.5, wet=0.4
+look "Zombie": color=#85906a, under_color=#5a2f4a, blotches=1, veins=0.9, lines=0.7, wet=0.35, freckles=0.3
+look "Elephant hide": kind=hide, color=#83796f, under_color=#6b5b50, pores=26, lines=1, blotches=0.4, wet=0.05
+look "Pig": color=#dd9c94, under_color=#c46a68, pores=30, lines=0.35, blotches=0.6, freckles=0.15, wet=0.2
+look "Bare bone": kind=bone, color=#d9ccab, under_color=#8a6a42, lines=0.45, blotches=0.5, wet=0.2
+look "Pale vampire": color=#d6cfd0, under_color=#7a6fa8, veins=0.7, blotches=0.35, lines=0.2, wet=0.45
+look "Blue alien": color=#4f86a8, under_color=#7a3fa0, pores=22, lines=0.8, blotches=0.8, freckles=0.6, wet=0.7
+
+a, b = warp("w", 5, 0.02, 4)
+patch = noise("patch", 4, octaves = 5, gain = 0.55)
+grit = noise("grit", 200, octaves = 3, gain = 0.8)
+soft = noise("soft", 6, octaves = 4)
+h = 0.004 * soft
+col = color
+rough = 0.62 - 0.36 * wet + 0 * u
+deep = 0 * u
+if kind == "smooth" || kind == "hide" {
+  // Skin is divided by fine lines into small cushions; hide has deep folds as well.
+  hide = kind == "hide"
+  gu, gv = warp("lw", pores, 0.25 / pores, 3, a, b)
+  c = cells("cell", pores, round(pores * 1.15), jitter = 0.95, u = gu, v = gv)
+  d = cells("small", round(pores * 2.3), jitter = 1, u = gu, v = gv)
+  groove = smooth(0.16, 0.0, c.edge)
+  small = smooth(0.15, 0.0, d.edge)
+  pore = smooth(0.24, 0.08, d.near) * (per(d.id, "pore") < 0.16)
+  deep = clamp(0.75 * groove + 0.30 * small + 0.8 * pore)
+  h += (0.10 / pores) * lines * (0.55 * smooth(0, 0.4, c.edge) - 0.45 * groove - 0.18 * small) - 0.03 / pores * pore + 0.00012 * grit
+  if hide {
+    wa, wb = warp("fold", 7, 0.03, 4, a, b)
+    f = cells("plate", 9, 12, jitter = 1, u = wa, v = wb)
+    f2 = cells("plate2", 20, 26, jitter = 1, u = wa, v = wb)
+    fold = smooth(0.10, 0, f.edge)
+    fold2 = smooth(0.12, 0, f2.edge)
+    h += 0.011 * lines * (smooth(0, 0.3, f.edge) - 0.6 * fold) + 0.005 * lines * (smooth(0, 0.3, f2.edge) - 0.5 * fold2)
+    deep = clamp(deep * 0.6 + 0.9 * fold + 0.5 * fold2)
+    col = col * (1 + per(f.id, "v", -0.07, 0.07))
+  }
+  col = tint(col, 1 + 0.05 * grit + 0.06 * per(c.id, "v", -1, 1) - (hide ? 0.45 : 0.22) * lines * deep, 0.012 * soft)
+  rough = rough + 0.10 * deep + 0.05 * grit
+}
+if kind == "bone" {
+  // Long fibres, tiny holes in a line and dry cracks.
+  fibre = noise("fibre", 90, 7, 4, 0.55, a, b)
+  hole = cells("hole", pores * 2, round(pores * 0.8), jitter = 1, u = a, v = b)
+  pit = smooth(0.26, 0.08, hole.near) * (per(hole.id, "is") < 0.05 + 0.25 * clamp(patch))
+  split = strokes("split", 300, 0.05, 0.0009, PI / 2, 0.05) * cover(noise("where", 3, octaves = 3), 0.15 + 0.45 * lines, 0.25)
+  h += 0.0014 * lines * fibre + 0.003 * noise("wave", 9, 3, 3) - 0.0035 * pit - 0.0030 * lines * split + 0.00015 * grit
+  deep = clamp(pit + 0.8 * split * lines)
+  rough = rough + 0.25 * deep + 0.08 * patch
+  col = tint(col, 1 + 0.07 * fibre + 0.04 * grit, 0.02 * soft)
+  col = mix(col, under_color * 0.65, 0.75 * deep)
+}
+warm = cover(patch + 0.15 * grit, 0.45, 0.45) * blotches
+pale = cover(-patch + 0.15 * soft, 0.35, 0.4) * blotches
+col = mix(col, mix(col, under_color, 0.55), 0.75 * warm)
+col = mix(col, mix(color, #fff4e6, 0.35), 0.30 * pale)
+if veins {
+  // A net of branching veins, blurred because it lies below the surface.
+  va, vb = warp("vw", 6, 0.05, 5)
+  line = 0 * u
+  for k in 0..2 {
+    f = noise("v" + k, k == 0 ? 3 : 7, octaves = 3, gain = 0.4, u = va, v = vb)
+    s = slope(f)
+    d = abs(f) / max(hypot(s.x, s.y), 4)
+    line = max(line, (1 - 0.35 * k) * smooth(k == 0 ? 0.0085 : 0.0045, 0.0015, d) * cover(noise("vwhere" + k, 4, octaves = 2), 0.62, 0.3))
+  }
+  line = blur(line, 0.003)
+  col = mix(col, mix(under_color, color, 0.25) * 0.85, 0.8 * veins * line)
+  h += 0.0022 * veins * line
+}
+if freckles {
+  for k in 0..2 {
+    n = k == 0 ? 26 : 54
+    fr = cells("fr" + k, n, jitter = 1, u = a, v = b)
+    group_ = at(noise("frw", 4, octaves = 3), a - fr.x / n, b - fr.y / n)
+    r = per(fr.id, "r" + k, 0.14, 0.38)
+    dot_ = smooth(r, r * 0.45, fr.near + 0.06 * grit) * (per(fr.id, "is" + k) < freckles * clamp(0.45 + 0.8 * group_))
+    col = mix(col, tint(color, 0.58, 0.02), (0.75 - 0.2 * k) * dot_ * per(fr.id, "a" + k, 0.4, 1))
+  }
+}
+out color = col
+out rough = rough
+out height = h

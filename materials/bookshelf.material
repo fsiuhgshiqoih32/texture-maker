@@ -1,0 +1,177 @@
+about "Shelves full of books: leather spines, gilt titles, gaps and leaning volumes."
+group "Walls"
+color color = #7a3b28 "Colour of the books. The others turn away from it."
+color wood_color = #5b3a22 "Wood of the shelves."
+count shelves = 3 in 1..6 "Shelves in the tile."
+count books = 15 in 6..36 "Books on one shelf."
+dial variety = 0.4 "How different the colours are."
+dial gold = 0.6 "Gilt lines and titles."
+dial age = 0.35 "Worn spines, fading and dust."
+dial gaps = 0.25 "Missing and leaning books."
+look "Old library": color=#1d3a2a, wood_color=#2e1c12, shelves=2, books=16, variety=0.15, gold=1, age=0.7, gaps=0.5
+look "Paperbacks": color=#c2452f, wood_color=#b58f63, shelves=4, books=32, variety=1, gold=0, age=0.15, gaps=0.2
+look "Law books": color=#8f6a3c, wood_color=#4a2b1a, shelves=3, books=11, variety=0, gold=1, age=0.2, gaps=0
+look "Wizard's shelf": color=#4b2f7a, wood_color=#2b211d, shelves=2, books=9, variety=0.55, gold=1, age=0.7, gaps=0.5
+look "Abandoned library": color=#6d5a48, wood_color=#6b6054, shelves=3, books=14, variety=0.3, gold=0.2, age=1, gaps=0.95
+look "White study": color=#d8d2c4, wood_color=#dcd8d0, shelves=4, books=18, variety=0.12, gold=0.3, age=0, gaps=0.3
+
+S = 1 / shelves
+N = books
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 5, octaves = 6)
+across_v = v * shelves + 0.45          // the tile ends in the middle of the books
+row = floor(across_v) % shelves
+f = across_v - floor(across_v)
+board = 0.075
+y = (1 - board - f) / (1 - board)      // 0 on the board, 1 under the next one
+on_shelf = y >= 0
+
+// Borders between the books: a grid with every line moved to the side.
+fn line(i) = i + per(row * 1000 + i % N, "line", -0.34, 0.34)
+fn left_out(i) = per(row * 1000 + i % N, "out") < 0.55 * gaps
+x = u * N
+i = floor(x)
+i = x < line(i) ? i - 1 : x >= line(i + 1) ? i + 1 : i
+none = left_out(i)
+// A book next to a gap leans over into it.
+fn lean(i) = left_out(i + 1) && !left_out(i) && per(row * 1000 + i % N, "lean") < 0.8 ? 0.78 * (line(i + 2) - line(i + 1)) : 0
+before = lean(i - 1)
+own_ = lean(i)
+yy = clamp(y)
+is_before = before > 0 && x - before * yy < line(i)
+gone_own = own_ > 0 && x - own_ * yy < line(i)
+empty = !is_before && (none || gone_own)
+j = is_before ? i - 1 : i
+tilt = is_before ? before : own_
+L = line(j)
+W = line(j + 1) - L
+xx = (x - tilt * yy - L) / W
+id = row * 1000 + j % N
+// Some neighbours belong to one series: same colour and size.
+series = row * 1000 + 500 + floor((j % N + floor(per(row, "sr", 0, 3))) / 4)
+same_ = per(series, "is") < 0.45
+look_ = same_ ? series : id
+tall = min(0.955, per(look_, "tall", 0.66, 0.97) + per(id, "t2", -0.004, 0.004) - tilt * 0.10)
+yb = y / tall
+w = W / N                               // width of the spine in tile widths
+hi = tall * (1 - board) * S
+to_side = min(xx, 1 - xx) * w
+to_top = (1 - yb) * hi
+d = min(to_side - 0.0007, to_top)
+book = on_shelf * (1 - empty) * smooth(0, 0.0012, d)
+
+// Shape of the spine.
+kind_ = kind(look_, "kind", 0.45, 0.30)  // 0 leather with raised bands, 1 plain cloth with a label, 2 paper with an upright title
+if gold <= 0 { kind_ = kind_ == 0 ? 2 : kind_ }
+px = xx * 2 - 1
+curve = kind_ == 2 ? 1 - 0.20 * px ^ 4 : sqrt(clamp(1 - 0.92 * px ^ 2))
+depth = per(id, "depth", -1, 0) * 0.018 * S
+bandy = frac(yb * 5.5 - 0.25)
+rib = (kind_ == 0) * smooth(0.10, 0.045, abs(bandy - 0.5)) * (yb > 0.09) * (yb < 0.94)
+h_book = depth + min(w, 0.35 * S) * 0.30 * curve + 0.0018 * rib * curve + 0.00025 * fine
+groove = (kind_ == 1) * smooth(0.10, 0.0, abs(abs(px) - 0.82))
+h_book -= 0.0012 * groove
+
+// Colour: the chosen one, or one of the colours that books usually have.
+r = per(look_, "hue", 0, 6)
+old_ones = r < 1 ? #64201f : r < 2 ? #2a4431 : r < 3 ? #24365a : r < 4 ? #76522c : r < 5 ? #2a2624 : #c8bb9d
+new_ones = r < 1 ? #b8322c : r < 2 ? #2f8a5a : r < 3 ? #2f6fb0 : r < 4 ? #e0a52e : r < 5 ? #d8d2c6 : #d8662a
+other = mix(old_ones * 1.0, new_ones * 1.0, smooth(0.55, 0.9, variety))
+c = per(look_, "far") < 1.1 * variety ? other : color * 1.0
+c = hue(c, per(look_, "h2", -14, 14)) * per(look_, "v", 0.72, 1.30)
+c = tint(c, 1 + 0.10 * cloud + 0.10 * fine + 0.05 * grit)
+leather = 1 - smooth(0.02, 0.10, cells("leather", 90, jitter = 1).edge)
+c = mix(c, c * 0.72, 0.5 * leather * (kind_ == 0))
+weave = 0.5 + 0.25 * sin(TAU * u * 256) + 0.25 * sin(TAU * v * 256)
+c = kind_ == 1 ? c * (0.90 + 0.16 * weave) : c
+rough = kind_ == 0 ? 0.50 + 0.08 * fine : kind_ == 1 ? 0.82 : 0.38 + 0.05 * fine
+metal = 0
+
+// Print: gilt lines beside the bands, a label with a title, or letters running up the spine.
+soft = 0.7 * pixel
+fn stroke(dist, half) = smooth(half + soft, half - soft, dist)
+// Letters are put together from a stem, a bowl and bars.
+high = clamp(0.40 * w, 0.004, 0.016)
+wide_ = 0.62 * high
+along = yb * hi / wide_
+n_ = floor(along) + 400 * (id % 5000)
+lp = along - floor(along)
+lq = px * w / 2 / high
+ls = soft / high
+fn part(tag, chance) = per(n_, tag) < chance
+stem = part("a", 0.75) * smooth(0.13 + ls, 0.13 - ls, abs(lp - 0.22)) * (abs(lq) < 0.5)
+bowl_r = hypot((lp - 0.45) / 0.37, (lq - (part("up", 0.4) ? 0.20 : 0)) / (part("up", 0.4) ? 0.30 : 0.5))
+bowl = part("b", 0.55) * smooth(0.36 + 2 * ls, 0.36 - 2 * ls, abs(bowl_r - 0.72) * 2)
+bars = smooth(0.09 + ls, 0.09 - ls, min(abs(lq - 0.41) + part("c", 0.5), abs(lq) + part("d", 0.6), abs(lq + 0.41) + part("e", 0.5))) * (lp > 0.12) * (lp < 0.82)
+glyph = clamp(max(stem, bowl, bars)) * part("ltr", 0.86) * (lp < 0.88)
+title = (kind_ == 2) * glyph * (yb > per(look_, "t0", 0.14, 0.34)) * (yb < per(look_, "t1", 0.66, 0.90))
+in_field = floor(yb * 5.5 - 0.25)
+field = (kind_ == 0 && in_field == 3) || (kind_ == 1 && yb > 0.62 && yb < 0.84)
+lab = (per(look_, "label") < 0.7) * field * (abs(px) < 0.80) * (kind_ == 1 || abs(bandy - 0.5) > 0.12)
+lab_col = per(look_, "lc") < 0.5 ? c * 0.38 : #7d2a20 * 1.0
+lab_col = kind_ == 1 && per(look_, "lc") < 0.6 ? #d6c9a8 * 1.0 : lab_col
+lines_ = frac((yb * hi) / 0.0095)
+words = noise("words", 90, 1, 1, u = u + per(id, "wo"), v = floor(yb * hi / 0.0095) * 0.37)
+text_ = lab * smooth(0.20, 0.32, lines_) * smooth(0.72, 0.60, lines_) * (words > -0.25) * (abs(px) < 0.55)
+gilt = (kind_ == 0) * stroke(abs(abs(bandy - 0.5) - 0.15) * hi / 5.5, 0.0010) * (yb > 0.05) * (yb < 0.97)
+flower = (kind_ == 0) * (in_field != 3) * (yb < 0.93) * (yb > 0.1)
+fy = (bandy < 0.5 ? bandy + 0.5 : bandy - 0.5) - 0.5
+fr = hypot(px * w / 2, fy * hi / 5.5)
+fa = atan2(fy * hi / 5.5, px * w / 2)
+size = min(0.26 * w, 0.022)
+flower = flower * smooth(size + soft, size - soft, fr / (0.62 + 0.38 * cos(per(look_, "pet") < 0.5 ? 4 * fa : 6 * fa))) * (per(look_, "fl") < 0.75)
+gilt = max(gilt, flower, (kind_ == 1) * stroke(min(abs(yb - 0.60), abs(yb - 0.86), abs(yb - 0.10)) * hi, 0.0010))
+c = mix(c, lab_col, lab)
+gild = max(gilt, text_ * (grey(lab_col) < 0.3)) * smooth(0, 0.35, gold - 0.5 * per(look_, "g") + 0.15)
+rubbed = age ? cover(noise("rub", 18, octaves = 6, gain = 0.65), 0.55 * age, 0.2) : 0
+gild = gild * (1 - rubbed)
+ink = max(title, text_ * (grey(lab_col) >= 0.3))
+c = mix(c, kind_ == 2 && grey(c) < 0.35 ? #e8e0cc : #241c18, ink * 0.92)
+c = mix(c, #d9ab52, gild)
+metal = gild
+rough = mix(rough, 0.32, gild)
+h_book += 0.0004 * gild
+
+if age {
+  // Leather fades and cracks where hands and light reach it.
+  bulge = smooth(0.55, 0.0, abs(px)) * 0.5 + rib * 0.6 + smooth(0.06, 0, min(yb, 1 - yb)) * 0.8 + smooth(0.75, 1, abs(px)) * 0.4
+  scuff = cover(noise("scuff", 14, 8, 7, 0.65) + 0.7 * bulge, 0.45 * age, 0.35) * book
+  c = mix(c, mix(c, grey(c) + 0.05, 0.4) * 1.5 + 0.02, 0.60 * scuff * (1 - gild))
+  rough += 0.18 * scuff
+  tear = cover(noise("tear", 30, octaves = 5, gain = 0.65) + 0.35 * smooth(0.10, 0, 1 - yb) + 0.25 * smooth(0.8, 1, abs(px)), 0.05 * age, 0.02) * book
+  c = mix(c, #b09a78 * (0.8 + 0.3 * grit), 0.85 * tear)
+  h_book -= 0.0004 * tear
+}
+// Pages seen from above the spine are hidden; in the gaps there is only the dark back wall.
+grain = noise("grain", 3, 70, 5, 0.65)
+rings = frac(5 * noise("rings", 1, 5, 3, 0.4) + 14 * v + 0.2 * grain) ^ 3
+wood = tint(wood_color, 1 + 0.22 * grain - 0.22 * rings + 0.05 * grit)
+back = wood * 0.30 * (0.7 + 0.6 * smooth(0.0, 0.25, 1 - y))
+col = mix(back, c * (0.30 + 0.75 * curve), book)
+h = mix(-0.055 * S, h_book, book)
+rough = mix(0.8, rough, book)
+metal = metal * book
+// The shelf throws a shadow on what stands below it.
+shade_ = smooth(1.0, 0.78, y)
+col = col * mix(0.42 + 0.10 * (1 - book), 1, shade_) * (0.86 + 0.14 * smooth(0, 0.06, y))
+
+by = clamp((f - (1 - board)) / board)
+plank = smooth(0, 0.05, by) * smooth(1, 0.95, by) * (1 - on_shelf)
+front = 1 - (2 * abs(by - 0.5)) ^ 6
+bead = smooth(0.10, 0.03, abs(by - 0.72))
+wood_h = 0.030 * S + 0.010 * S * front - 0.0020 * bead + 0.0004 * grain
+wcol = wood * (0.75 + 0.30 * front) * (1 - 0.45 * bead)
+col = mix(wcol * (0.4 + 0.6 * plank), col, on_shelf)
+h = mix(wood_h, h, on_shelf)
+rough = mix(0.42 + 0.10 * grain, rough, on_shelf)
+if age {
+  dust = cover(noise("dust", 6, octaves = 7, gain = 0.6) + 0.9 * (1 - on_shelf) * smooth(0.5, 0, by) + 0.4 * smooth(0.12, 0, y), 0.50 * age ^ 2, 0.5)
+  col = mix(col, #a89c88 * (0.75 + 0.2 * grit) * (0.35 + 0.65 * max(book, 1 - on_shelf)), 0.50 * dust * (0.3 + 0.7 * max(book, 1 - on_shelf)))
+  rough = mix(rough, 0.95, 0.7 * dust)
+  metal = metal * (1 - 0.7 * dust)
+}
+out color = col
+out rough = rough
+out metal = metal
+out height = h

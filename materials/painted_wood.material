@@ -1,0 +1,52 @@
+about "Boards with old paint that cracks and flakes off."
+group "Wood"
+color color = #6f9a96 "Paint colour."
+color wood_color = #8a6f55 "Colour of the bare wood."
+count boards = 6 in 1..14 "Boards across the tile."
+dial peeling = 0.4 "How much paint has come off."
+dial cracks = 0.5 "Fine cracks along the grain."
+dial dirt = 0.3 "Dust and grime."
+dial gloss = 0.35 "Shine of the paint."
+look "Red barn": color=#8e352a, peeling=0.35, dirt=0.4, gloss=0.15
+look "Beach house": color=#dfe6e4, boards=8, peeling=0.55, wood_color=#a39684
+look "Fresh blue door": color=#2f5f8a, peeling=0.03, cracks=0.1, dirt=0.05, gloss=0.8, boards=4
+
+// Boards stand upright: u runs across them.
+k = boards
+i = floor(u * k)
+x = u * k - i
+side = min(x, 1 - x) / k
+shift = per(i, "shift")
+gu = u + 0.1 * per(i, "gu")
+gv = v + shift
+grain = noise("grain", 130, 5, 4, 0.75, gu, gv)
+rings = noise("rings", k * 7, 2, 4, 0.5, gu + 0.02 * noise("bend", 4, octaves = 3, u = gu, v = gv), gv)
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+wood_h = 0.0010 * grain + 0.0008 * rings
+wood = tint(wood_color, 0.86 + 0.24 * rings + 0.24 * grain + per(i, "wv", -0.12, 0.12), 0.05 * rings)
+wood = mix(wood, 0.6 * grey(wood) + 0.4 * wood, 0.5)
+
+// Paint lets go at the edges, along the grain and where it is damp.
+edge = smooth(0.012, 0, side)
+field = noise("peel", 6, 3, 7, 0.6) + 0.42 * grain + 0.35 * edge + 0.2 * per(i, "board", -1, 1) + 0.3 * rings
+gone = cover(field, 0.8 * peeling, 0.035)
+near = cover(field, min(1, 0.8 * peeling + 0.10 * (peeling > 0)), 0.06) * (1 - gone)
+old = cover(field, min(1, 0.8 * peeling + 0.05 * (peeling > 0)), 0.02) * (1 - gone)
+crackle = smooth(0.55, 0.9, ridges("crackle", 90, 9, 2, 0.6, 5, gu, gv)) * cover(noise("cw", 4, octaves = 4), 0.2 + 0.7 * cracks, 0.3) * (cracks > 0)
+paint = tint(color, 0.98 + 0.07 * noise("fade", 3, octaves = 6) + 0.05 * grain + per(i, "pv", -0.04, 0.04), 0.03 * fine)
+paint = mix(paint, color * 1.25 + 0.04, 0.35 * near)
+paint = mix(paint, mix(color, #d8d2c4, 0.7), 0.8 * old)
+paint = mix(paint, wood * 0.5, 0.75 * crackle)
+col = mix(paint, wood, gone)
+rough = mix(mix(0.72, 0.18, gloss) + 0.08 * fine + 0.2 * near, 0.88, gone)
+h = wood_h * (0.35 + 0.65 * gone) + 0.0011 * (1 - gone) + 0.0010 * near - 0.0008 * crackle * (1 - gone)
+if dirt {
+  grime = cover(noise("grime", 5, 2, 7, 0.6) + 0.8 * edge, 0.7 * dirt, 0.5)
+  col = mix(col, col * rgb(0.52, 0.46, 0.38), 0.75 * grime)
+  rough = mix(rough, 0.85, 0.6 * grime)
+}
+gap = smooth(0.0026, 0.0012, side + 0.0004 * fine)
+h += per(i, "z", -0.0008, 0.0008) - 0.0014 * smooth(0.007, 0.002, side) - 0.008 * gap
+out color = mix(col, wood_color * 0.06, gap)
+out rough = mix(rough, 0.95, gap)
+out height = h

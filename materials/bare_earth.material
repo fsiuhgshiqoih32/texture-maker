@@ -1,0 +1,124 @@
+about "Real soil: crumbs of every size, dust, fine roots and half-buried stones."
+group "Ground"
+color color = #6e5640 "Dry soil."
+color stone_color = #8a8378 "Stones."
+dial crumbs = 0.6 "How crumbly it is. 0 is trodden flat."
+dial stones = 0.35 "Stones."
+dial roots = 0.4 "Fine roots, straw and bits of leaves."
+dial wet = 0.1 "Wet after rain."
+dial cracks = 0 "Cracks from drying."
+look "Trodden path": crumbs=0.12, stones=0.45, roots=0.2, color=#7d6650
+look "Freshly dug": crumbs=1, stones=0.2, roots=0.6, color=#574230, wet=0.35
+look "After rain": wet=0.95, crumbs=0.4, color=#665039
+look "Stony ground": stones=1, crumbs=0.5, color=#74624e
+look "Sun-dried": cracks=0.7, crumbs=0.15, color=#94795c, roots=0.15, stones=0.2, wet=0
+look "Red earth": color=#8a5236, stone_color=#94735f, crumbs=0.5, roots=0.25
+look "Dark forest soil": color=#43352a, roots=1, stones=0.15, crumbs=0.75, wet=0.3
+
+a, b = warp("bend", 9, 0.012, 4)
+broad = noise("broad", 3, octaves = 5)
+mid = noise("mid", 13, octaves = 6, gain = 0.6)
+fine = noise("fine", 60, octaves = 4, gain = 0.7)
+grit = noise("grit", 210, octaves = 3, gain = 0.85)
+low = 0.012 * broad + (0.004 + 0.006 * crumbs) * mid + 0.0011 * fine + 0.00035 * grit
+h = low
+shade_ = 0 * u
+// Crumbs in five sizes; the small ones fill the gaps between the large ones.
+for k in 0..5 {
+  m = k == 0 ? 17 : k == 1 ? 34 : k == 2 ? 68 : k == 3 ? 130 : 230
+  c = cells("crumb" + k, m, jitter = 1, u = a, v = b)
+  where = noise("where" + k, 5, octaves = 5, gain = 0.6)
+  on = per(c.id, "on") + 0.35 * where < (k == 0 ? 0.22 : k == 1 ? 0.38 : k == 2 ? 0.55 : 0.75) * (0.10 + 1.15 * crumbs)
+  size = per(c.id, "size", 0.30, 0.58) * (1 + (k < 2 ? 0.08 : 0.22) * fine + 0.14 * mid)
+  lump = sqrt(clamp(1 - (c.near / size) ^ 2)) * on
+  tilt = 1 + 0.6 * (per(c.id, "tx", -1, 1) * c.x + per(c.id, "ty", -1, 1) * c.y)
+  top = (k < 2 ? blur(low, 0.3 / m) : low) + (lump * tilt * per(c.id, "tall", 0.32, 0.62) * size - 0.05) / m + (0.0009 * fine + (k < 2 ? 0.0022 * mid : 0)) * lump
+  here = top > h && lump > 0
+  h = here ? top : h
+  shade_ = here ? per(c.id, "v", -1, 1) : shade_
+}
+value = 0.94 + 0.09 * shade_ + 0.13 * broad + 0.12 * mid + 0.10 * fine + 0.12 * grit
+col = tint(color, clamp(value, 0.3, 1.8), 0.035 * noise("warm", 5, octaves = 5) + 0.015 * shade_)
+rough = 0.93 + 0.04 * grit
+if stones {
+  for k in 0..4 {
+    m = k == 0 ? 7 : k == 1 ? 15 : k == 2 ? 34 : 80
+    aa, bb = warp("sw" + k, m * 2, 0.11 / m, 4)
+    c = cells("stone" + k, m, jitter = 0.9, u = aa, v = bb)
+    on = per(c.id, "on") < stones * (k == 0 ? 0.10 : k == 1 ? 0.26 : k == 2 ? 0.42 : 0.5)
+    turn = per(c.id, "turn", 0, TAU)
+    x = c.x * cos(turn) + c.y * sin(turn)
+    y = c.y * cos(turn) - c.x * sin(turn)
+    r = hypot(x, y * per(c.id, "slim", 1.0, 1.7)) / per(c.id, "size", 0.22, 0.42)
+    // Broken stones: a flat top that leans, steep sides, blunt corners.
+    flat = 1 + 0.55 * (per(c.id, "lx", -1, 1) * c.x + per(c.id, "ly", -1, 1) * c.y)
+    body = min(flat, 2.4 * (1 - r)) * per(c.id, "tall", 0.05, 0.20)
+    chip = noise("chip" + k, m * 5, octaves = 5, gain = 0.6)
+    top = blur(low, 0.4 / m) + (body - 0.030 + 0.012 * chip) / m
+    here = smooth(-0.0003, 0.0004, top - h) * on * (r < 1)
+    kind_ = per(c.id, "kind")
+    tone = kind_ < 0.55 ? stone_color : kind_ < 0.8 ? mix(stone_color, color, 0.45) : kind_ < 0.93 ? stone_color * 0.6 : mix(stone_color, #d8d2c4, 0.6)
+    tone = tint(tone, per(c.id, "v", 0.72, 1.2) * (1 + 0.16 * chip + 0.10 * grit), per(c.id, "w", -0.04, 0.05))
+    // Earth clings to the foot of a stone and dust lies on top.
+    dusty = clamp(0.22 + 0.9 * smooth(0.012, 0.0, (top - h) * m * 0.25) + 0.35 * mid)
+    tone = mix(tone, col, 0.75 * dusty)
+    under = smooth(1.35, 1.0, r) * on * (1 - here)
+    col = mix(col * (1 - 0.22 * under), tone, here)
+    rough = mix(rough, 0.78 + 0.10 * dusty, here)
+    h = mix(h, max(top, h), here)
+  }
+}
+if cracks {
+  for k in 0..2 {
+    c = cells("dry" + k, k == 0 ? 6 : 14, jitter = 1, u = a, v = b)
+    gap = c.edge / (k == 0 ? 6 : 14)
+    wide = (k == 0 ? 0.0046 : 0.0018) * cracks * (0.55 + 0.8 * clamp(0.5 + broad))
+    cut = smooth(wide, 0.3 * wide, gap)
+    h += cracks * (0.004 * smooth(0, 0.022, gap) - (k == 0 ? 0.012 : 0.005) * cut)
+    col = col * (1 - 0.62 * cut)
+  }
+}
+low2 = h
+if roots {
+  scatter bits (46, each = 3) {
+    keep = rnd() < 0.55 * roots
+    shape = "dry"
+    angle = rnd(0, TAU)
+    length = rnd(0.004, 0.017)
+    width = length * rnd(0.12, 0.4)
+    rise = gauss(0.12)
+    droop = gauss(0.4)
+    crease = 0.4
+    z = at(low2) + rnd(-0.0004, 0.0012)
+    color = tint(mix(#6d553c, #a58a62, rnd()), rnd(0.55, 1.2), gauss(0.04))
+    rough = 0.88
+  }
+  scatter bits (22, each = 3) {
+    keep = rnd() < 0.7 * roots
+    shape = "strand"
+    angle = rnd(0, TAU)
+    length = rnd(0.015, 0.075)
+    width = rnd(0.00022, 0.00075)
+    bend = gauss(0.5)
+    crease = 0.8
+    z = at(low2) + rnd(-0.0006, 0.0012)
+    color = tint(mix(#5a4430, #b59b73, rnd()), rnd(0.6, 1.15), gauss(0.03))
+    rough = 0.85
+  }
+  p = draw(bits)
+  dust = clamp(0.35 + 0.5 * mid)
+  col = mix(col, mix(p.color, col, dust), p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+}
+deep = clamp((blur(h, 0.006) - h) / 0.0035)
+wide_ = clamp((blur(h, 0.022) - h) / 0.009)
+col = col * (1 - 0.30 * deep) * (1 - 0.16 * wide_)
+if wet {
+  damp = cover(noise("damp", 3, octaves = 6) + 0.9 * wide_ + 0.3 * deep, 0.25 + 0.75 * wet, 0.5) * min(1, 1.4 * wet)
+  col = mix(col, saturate(col * 0.52, 1.15), damp)
+  rough = mix(rough, 0.42 + 0.12 * fine, 0.8 * damp)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h
+if roots { out normal = mix(normals(h), p.normal, p.cover) }

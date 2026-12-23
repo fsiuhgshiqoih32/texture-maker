@@ -1,0 +1,139 @@
+about "Real old concrete: air holes, pebbles where it broke off, cracks, water stains and rusty bars."
+group "Walls"
+color color = #97948d "Concrete."
+dial broken = 0.35 "Where the surface has broken off."
+dial cracks = 0.4 "Cracks."
+dial stains = 0.5 "Water stains and dirt."
+dial bars = 0 "Rusty steel bars in the broken places."
+dial boards = 0 "Marks of the boards it was cast in."
+count panels = 0 in 0..4 "Slabs across the tile. 0 has no joints."
+dial moss = 0 "Moss and green film."
+dial wet = 0 "Wet."
+look "Broken": broken=0.75, bars=0.8, cracks=0.7
+look "Bunker": boards=0.8, broken=0.2, stains=0.8, color=#8c8981
+look "Overgrown": moss=0.6, cracks=0.6, stains=0.7, broken=0.4
+look "Wet floor": wet=0.75, broken=0.12, cracks=0.4, stains=0.4, color=#86837d
+look "Clean slabs": broken=0.05, cracks=0.05, stains=0.2, panels=2, color=#a5a29b
+look "Rust runs": stains=1, bars=0.5, broken=0.5, color=#a29d92
+
+broad = noise("broad", 3, octaves = 6, gain = 0.55)
+cloud = noise("cloud", 9, octaves = 7, gain = 0.62)
+fine = noise("fine", 60, octaves = 5, gain = 0.7)
+grit = noise("grit", 220, octaves = 2, gain = 0.85)
+h = 0.0030 * broad + 0.0008 * cloud + 0.00045 * fine + 0.00018 * grit
+col = tint(color, 0.97 + 0.08 * broad + 0.09 * cloud + 0.05 * fine + 0.07 * grit, 0.018 * noise("warm", 4, octaves = 6))
+rough = 0.86 + 0.05 * fine
+if boards {
+  k = 10
+  s = v * k + 0.05 * noise("crooked", 3, 2, octaves = 3)
+  i = floor(s) % k
+  x = s - floor(s)
+  side = min(x, 1 - x)
+  grain = noise("grain", 6, 130, octaves = 4, gain = 0.7, u = u + per(i, "gu"), v = v + per(i, "gv"))
+  h += boards * (0.0012 * per(i, "z", -1, 1) + 0.0007 * grain + 0.0014 * smooth(0.05, 0.01, side))
+  col = col * (1 + boards * (0.07 * per(i, "v", -1, 1) + 0.06 * grain - 0.16 * smooth(0.05, 0.0, side)))
+}
+// Air holes of very different size.
+for n in 0..3 {
+  m = n == 0 ? 22 : n == 1 ? 55 : 120
+  c = cells("hole" + n, m, jitter = 1)
+  on = per(c.id, "on") < (n == 0 ? 0.10 : n == 1 ? 0.16 : 0.20) + 0.10 * at(cloud, u, v)
+  r = c.near * (1 + 0.25 * fine) / per(c.id, "size", 0.05, n == 0 ? 0.17 : 0.24)
+  hole = smooth(1.05, 0.70, r) * on
+  h -= hole * 0.10 / m
+  col = col * (1 - 0.50 * hole)
+}
+joint = 0 * u
+if panels {
+  g = tiles(panels)
+  joint = smooth(0.0038, 0.0022, g.d + 0.0005 * fine)
+  col = tint(col, 1 + 0.10 * per(g.id, "v", -1, 1), 0.012 * per(g.id, "w", -1, 1))
+  h -= 0.012 * joint + 0.0012 * smooth(0.012, 0.0, g.d)
+}
+bare = 0 * u
+if broken {
+  // The skin came off in shells; pebbles and sand show below.
+  a, b = warp("w", 14, 0.012, 5)
+  field = noise("spall", 4, octaves = 7, gain = 0.54, u = a, v = b) + 0.9 * joint + 0.12 * cloud
+  bare = cover(field, 0.55 * broken, 0.012)
+  deep = cover(field, 0.36 * broken, 0.16)
+  rim = cover(field, 0.55 * broken + 0.05, 0.05) * (1 - bare)
+  inner = -0.0065 * bare - 0.012 * deep + 0.0022 * fine * bare
+  stone = 0 * u
+  tone = tint(color * 0.88, 0.9 + 0.20 * fine + 0.22 * grit + 0.1 * cloud, 0.05)
+  for n in 0..2 {
+    m = n == 0 ? 38 : 74
+    p = pebbles("stone" + n, m, 0.55, 0.45, 0)
+    on = p.y * bare
+    inner += p.x * 0.55 * bare
+    sc = per(p.id, "kind")
+    st = sc < 0.4 ? #8a8177 : sc < 0.7 ? #77716c : sc < 0.88 ? #a08c74 : #5c5652
+    tone = mix(tone, tint(st, per(p.id, "v", 0.75, 1.2) + 0.12 * grit, 0), 0.75 * p.y)
+  }
+  h += inner
+  col = mix(col * (1 - 0.18 * rim), tone, bare)
+  rough = mix(rough, 0.93, bare)
+  if bars {
+    // Two layers of steel cross each other.
+    p1 = wrap(u * 5 - round(u * 5)) / 5 + 0.003 * noise("bar", 2, octaves = 3)
+    p2 = wrap(v * 4 - round(v * 4)) / 4 + 0.003 * noise("bar2", 2, octaves = 3)
+    r1 = 0.0075
+    q1 = sqrt(clamp(1 - (p1 / r1) ^ 2)) * r1
+    q2 = sqrt(clamp(1 - (p2 / r1) ^ 2)) * r1
+    rib1 = 0.0009 * smooth(0.2, 0.8, sin(TAU * 60 * (v + p1 * 1.4)))
+    rib2 = 0.0009 * smooth(0.2, 0.8, sin(TAU * 60 * (u + p2 * 1.4)))
+    steel = max((q1 > 0) * (q1 + rib1 - 0.0205), (q2 > 0) * (q2 + rib2 - 0.0245) - (q2 <= 0))
+    steel = (q1 > 0 || q2 > 0) ? steel : -1
+    show = smooth(-0.0004, 0.0008, steel - h) * smooth(0.25, 0.75, deep) * smooth(0, 0.2, bars)
+    rusty = ramp(0.5 + 0.5 * fine + 0.35 * grit, 0, #35211a, 0.5, #70402a, 1, #a2673c)
+    near = clamp(blur(show, 0.010) * 1.6) * bare
+    col = mix(col, col * rgb(0.80, 0.56, 0.38), 0.8 * near * bars)
+    col = mix(col, rusty, show)
+    h = mix(h, max(h, steel), show)
+    bleed = clamp(drip(show, 0.20) * 1.4) * bars * (1 - show)
+    col = mix(col, tint(#7c4c2e, 0.95 + 0.25 * cloud), 0.62 * bleed)
+  }
+}
+if cracks {
+  big = cracks("big", 3, 0.0045, 0.75 * cracks)
+  hair = cracks("hair", 8, 0.0014, 0.8 * cracks)
+  cut = max(big, 0.75 * hair) * (1 - 0.7 * bare)
+  h -= 0.0085 * big * (1 - 0.7 * bare) + 0.0018 * hair
+  col = col * (1 - 0.72 * cut)
+  near = clamp(blur(big, 0.007) * 1.5) * (1 - big)
+  col = col * (1 - 0.22 * near)
+}
+if stains {
+  source = clamp(noise("source", 9, 3, 5, 0.62) - 0.12)
+  run = clamp(drip(source, 0.30) * 1.6)
+  col = col * mix(rgb(1, 1, 1), rgb(0.60, 0.57, 0.52), clamp(0.9 * run * stains))
+  damp_ = cover(noise("damp_", 3, octaves = 7, gain = 0.58), 0.45 * stains, 0.45)
+  tide = damp_ * (1 - damp_) * 4
+  col = col * (1 - 0.16 * damp_ - 0.07 * tide)
+  lime = cover(noise("lime", 5, 3, 7, 0.6) + 0.4 * run, 0.13 * stains, 0.30)
+  col = mix(col, #c9c5ba, 0.40 * lime)
+  soot = cover(noise("soot", 6, octaves = 7, gain = 0.66) + 1.2 * blur(h, 0.02) * 0 - 0.6 * bare, 0.28 * stains, 0.5)
+  col = col * (1 - 0.24 * soot)
+}
+if moss {
+  low = clamp((blur(h, 0.012) - h) / 0.004)
+  film = cover(noise("film", 3, 2, 7, 0.6) + 0.5 * low, 0.8 * moss, 0.8)
+  col = mix(col, tint(#6c7350, 0.85 + 0.2 * cloud + 0.15 * grit), 0.45 * film)
+  tuft = noise("tuft", 120, octaves = 4, gain = 0.8)
+  pad = noise("pad", 26, octaves = 4)
+  m = cover(0.8 * noise("mosswhere", 4, octaves = 7, gain = 0.64) + 0.9 * low + 0.35 * bare, 0.62 * moss, 0.13)
+  col = mix(col, ramp(0.42 + 0.50 * tuft + 0.28 * pad, 0, #1d260c, 0.5, #485823, 1, #8f9849), 0.97 * m)
+  rough = mix(rough, 0.96, m)
+  h += 0.0040 * clamp(blur(m, 0.008) * m) * (1 + 0.5 * pad) + 0.0010 * tuft * m
+}
+if wet {
+  pool = cover(0.8 * noise("pool", 3, octaves = 5, gain = 0.5) + 60 * (blur(h, 0.03) - blur(h, 0.004)), 0.55 * wet, 0.10)
+  damp = cover(noise("pool", 3, octaves = 5, gain = 0.5) + 0.25 * cloud, 0.30 + 0.70 * wet, 0.5) * min(1, 1.5 * wet)
+  damp = max(damp, pool)
+  col = mix(col, saturate(col * 0.52, 1.15), damp)
+  rough = mix(mix(rough, 0.34 + 0.10 * fine, 0.85 * damp), 0.05, pool)
+  h = mix(h, blur(h, 0.03), 0.9 * pool)
+}
+out color = mix(col, col * 0.25, joint)
+out rough = clamp(rough, 0.03, 1)
+out height = h

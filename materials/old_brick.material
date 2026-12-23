@@ -1,0 +1,103 @@
+about "Real old brick wall: every brick fired differently, crumbling mortar, soot, salt and leftover paint."
+group "Walls"
+color color = #8f5240 "Bricks."
+color dark_color = #5c3a32 "Bricks burnt darker."
+color mortar_color = #a59c8c "Mortar."
+color paint_color = #d3cdbf "Old paint or whitewash."
+count rows = 26 in 6..40 step 2 "Rows of bricks up the tile."
+dial variety = 0.6 "How different the bricks are."
+dial damage = 0.45 "Broken corners, holes and missing mortar."
+dial dirt = 0.5 "Soot, salt and water stains."
+dial paint = 0 "Leftover paint."
+dial moss = 0 "Moss."
+dial wet = 0 "Wet from rain."
+look "Whitewashed": paint=0.7, damage=0.5
+look "Yellow stock brick": color=#a68a5f, dark_color=#6b5a47, mortar_color=#8f877a, dirt=0.75
+look "Overgrown": moss=0.6, damage=0.6, dirt=0.6
+look "Rainy night": wet=0.85, dirt=0.6, color=#7d4636
+look "Ruin": damage=0.95, dirt=0.7, mortar_color=#94897a
+look "Clean red": damage=0.12, dirt=0.12, color=#9b5641, variety=0.4
+look "Green paint peeling": paint=0.55, paint_color=#6f8468, damage=0.4
+
+a, b = warp("w", 20, 0.0011, 4)
+half = max(2, round(rows * 0.36))
+g = bricks(half, rows, 0.5, a, b)
+broad = noise("broad", 3, octaves = 6, gain = 0.55)
+cloud = noise("cloud", 10, octaves = 7, gain = 0.64)
+fine = noise("fine", 60, octaves = 5, gain = 0.72)
+grit = noise("grit", 210, octaves = 3, gain = 0.85)
+rag = noise("rag", 40, octaves = 5, gain = 0.6)
+m = 1 / rows
+// Each brick sits a little crooked and has its own size.
+lean = per(g.id, "turn", -0.022, 0.022)
+x = g.x + lean * g.y - per(g.id, "dx", -0.05, 0.05) * m
+y = g.y - lean * g.x - per(g.id, "dy", -0.05, 0.05) * m
+joint = m * per(g.id, "joint", 0.055, 0.085)
+d = box(x, y, 0.5 * g.w - joint, 0.5 * g.h - joint, 0.05 * m) + 0.030 * m * rag
+// Broken corners and edges.
+bite = cover(noise("bite", 24, octaves = 6, gain = 0.6) + 0.55 * smooth(0.16 * m, 0, d) + 0.5 * per(g.id, "weak", -1, 1), 0.34 * damage, 0.10)
+face = smooth(0, 0.045 * m, d)
+h_brick = m * (0.17 * smooth(0, 0.10, d / m) + per(g.id, "z", -0.035, 0.035) + 0.6 * (per(g.id, "lx", -0.06, 0.06) * x + per(g.id, "ly", -0.10, 0.10) * y) / m) + 0.0007 * cloud + 0.00055 * fine + 0.0003 * grit
+h_brick -= m * bite * (0.11 + 0.05 * rag)
+// Small holes and pebbles from the clay.
+pit = cells("pit", 95, jitter = 1)
+hole = smooth(1, 0.5, pit.near / per(pit.id, "s", 0.1, 0.42)) * (per(pit.id, "on") < 0.10 + 0.10 * damage)
+h_brick -= 0.0011 * hole
+lost = cover(noise("lost", 5, 9, octaves = 6, gain = 0.6), 0.45 * damage, 0.10)
+h_mortar = m * (0.03 - 0.20 * lost + 0.030 * rag) + 0.0010 * fine + 0.0007 * grit
+h = mix(h_mortar, max(h_brick, h_mortar), face)
+on = face * smooth(-0.0004, 0.0006, h_brick - h_mortar)
+
+kind = per(g.id, "kind")
+tone = mix(color, dark_color, variety * smooth(0.62, 1.0, kind))
+tone = mix(tone, mix(color, #b98a66, 0.5), variety * smooth(0.25, 0.0, kind))
+value = 0.97 + variety * per(g.id, "v", -0.17, 0.17) + 0.12 * cloud + 0.13 * fine + 0.10 * grit
+brick_ = tint(tone, clamp(value, 0.3, 1.7), variety * per(g.id, "w", -0.05, 0.05) + 0.03 * noise("warm", 9, octaves = 6))
+// The fire left dark ends and cloudy patches on some.
+burn = smooth(0.2, 1.1, cloud + per(g.id, "burn", -0.7, 0.7)) * variety
+brick_ = mix(brick_, brick_ * rgb(0.58, 0.55, 0.56), 0.7 * burn)
+raw = tint(mix(color, #a9664a, 0.5), 1.0 + 0.16 * fine + 0.18 * grit, 0.03)
+brick_ = mix(brick_, raw, 0.75 * bite)
+brick_ = brick_ * (1 - 0.45 * hole)
+sandy = tint(mortar_color, 0.92 + 0.12 * cloud + 0.14 * fine + 0.24 * grit - 0.30 * lost, 0.03 * cloud)
+col = mix(sandy, brick_, on)
+rough = mix(0.95, 0.88 + 0.05 * grit, on)
+// Mortar smeared over the edges.
+smear = cover(noise("smear", 20, octaves = 6, gain = 0.62) + 0.7 * smooth(0.12 * m, 0, d), 0.22, 0.2) * on * (1 - bite)
+col = mix(col, sandy, 0.55 * smear)
+deep = clamp((blur(h, 0.35 * m) - h) / (0.10 * m))
+high = clamp((h - blur(h, 0.35 * m)) / (0.08 * m))
+if paint {
+  hold = noise("hold", 5, octaves = 8, gain = 0.62) + 0.35 * fine + 0.35 * per(g.id, "hold", -1, 1) - 0.35 * high - 0.8 * bite
+  coat = cover(hold, paint, 0.05)
+  rim = cover(hold, min(1, paint + 0.10), 0.12) * (1 - coat)
+  col = mix(col, paint_color, 0.30 * rim)
+  col = mix(col, tint(paint_color, 0.96 + 0.07 * cloud + 0.06 * grit, 0.02 * broad), 0.94 * coat)
+  rough = mix(rough, 0.80, coat)
+  h += 0.0005 * coat
+}
+if dirt {
+  soot = cover(noise("soot", 3, 2, 7, 0.6) - 0.25 * high, 0.60 * dirt, 0.8)
+  col = col * mix(rgb(1, 1, 1), rgb(0.50, 0.48, 0.47), clamp(0.85 * soot))
+  run = clamp(drip(clamp(noise("source", 11, 3, 5, 0.6) - 0.2), 0.28) * 1.5) * dirt
+  col = col * (1 - 0.32 * run)
+  salt = cover(noise("salt", 4, octaves = 8, gain = 0.66) + 0.2 * per(g.id, "salt", -1, 1), 0.18 * dirt, 0.4)
+  col = mix(col, #c9c3b8, 0.42 * salt * (0.6 + 0.4 * grit))
+  col = col * (1 - 0.35 * dirt * deep)
+}
+if moss {
+  tuft = noise("tuft", 120, octaves = 4, gain = 0.8)
+  pad = noise("pad", 28, octaves = 4)
+  mm = cover(0.8 * noise("mosswhere", 4, octaves = 7, gain = 0.62) + 0.8 * deep + 0.3 * (1 - on), 0.72 * moss, 0.14)
+  col = mix(col, ramp(0.42 + 0.50 * tuft + 0.28 * pad, 0, #1d260c, 0.5, #485823, 1, #8f9849), 0.96 * mm)
+  rough = mix(rough, 0.96, mm)
+  h += 0.0036 * clamp(blur(mm, 0.008) * mm) * (1 + 0.5 * pad) + 0.0010 * tuft * mm
+}
+if wet {
+  damp = cover(noise("damp", 3, 2, 6, 0.55) + 0.2 * deep, 0.25 + 0.75 * wet, 0.5) * min(1, 1.5 * wet)
+  col = mix(col, saturate(col * 0.55, 1.15), damp)
+  rough = mix(rough, 0.30 + 0.12 * clamp(0.5 + fine), 0.85 * damp)
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

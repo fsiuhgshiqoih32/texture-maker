@@ -1,0 +1,209 @@
+about "Cartoon grass: bold clumps of broad blades in flat colours."
+group "Cartoon"
+color color = #5fa63a "Grass colour."
+color light_color = #a5d84c "Colour of the tips."
+color shadow_color = #2f7038 "Colour between the clumps."
+count size = 9 in 4..24 "Clumps across the tile."
+dial flowers = 0 "Little flowers."
+color flower_color = #fff3c4 "Flower colour."
+choice kind = blades | clover | wheat | jungle "What grows here."
+dial stones = 0 "Round stones in the grass."
+dial glow = 0 "The tips shine in the dark."
+look "Meadow": flowers=0.6
+look "Autumn field": color=#c0912f, light_color=#ecc552, shadow_color=#8a5a24
+look "Alien grass": color=#6a4bb5, light_color=#c08af0, shadow_color=#3a2a72
+look "Snowy": color=#8fbfd6, light_color=#f2faff, shadow_color=#5a8bb0
+look "Clover field": kind=clover, color=#3f9a48, light_color=#8fdb6a, shadow_color=#1f6038, size=10, flowers=0.25, flower_color=#ffffff
+look "Wheat field": kind=wheat, color=#d99a2e, light_color=#fbdc74, shadow_color=#96591f, size=9
+look "Jungle plants": kind=jungle, color=#1f8a4a, light_color=#8fd65a, shadow_color=#0d4030, size=6
+look "Candy grass": color=#ee7fb8, light_color=#ffd3ea, shadow_color=#a8488a, flowers=0.5, flower_color=#8fe9ff, size=8
+look "Magic night grass": glow=0.9, color=#14506a, light_color=#3cf0c8, shadow_color=#0a2036
+look "Rocky meadow": stones=0.75, flowers=0.25, color=#6aa845, light_color=#b4dc5a, shadow_color=#3a7040
+
+soft_ = noise("soft", 3, octaves = 3)
+base = mix(shadow_color, color, 0.35 + 0.3 * smooth(-0.4, 0.4, soft_))
+long = 0.95 / size
+if kind == "blades" {
+  scatter grass (floor(size * 1.6), each = 9) {
+    keep = same() < 0.92
+    shape = "blade"
+    spread = (i / 8 - 0.5) * 2
+    // Clumps are fans that open upward in the picture, as in painted games.
+    angle = -PI / 2 + spread * same(0.8, 1.25) + gauss(0.10) + same(-0.25, 0.25)
+    length = long * same(0.75, 1.15) * (1 - 0.32 * abs(spread)) * rnd(0.88, 1.08)
+    width = long * 0.088 * same(0.85, 1.15)
+    bend = spread * 0.38 + gauss(0.06)
+    rise = 0.55
+    droop = 0.9
+    z = same(0, 0.02) + rnd(0, 0.002)
+    crease = 0.35
+    tone = same()
+    color = tint(mix(color, mix(shadow_color, light_color, tone), 0.35), 0.80 + 0.30 * same())
+    tip = 0.55
+    tip_color = mix(light_color, color, 0.6 * same())
+    rough = 0.8
+  }
+}
+if kind == "clover" {
+  scatter grass (floor(size * 1.9), each = 6, tag = "clover") {
+    who = floor(i / 3)
+    shape = "clover"
+    x += who == 0 ? 0 : same(-0.5, 0.5, tag = "x1") / size
+    y += who == 0 ? 0 : same(-0.5, 0.5, tag = "y1") / size
+    angle = (who == 0 ? same(0, TAU, tag = "t0") : same(0, TAU, tag = "t1")) + i * TAU / 3
+    length = long * (who == 0 ? same(0.34, 0.50, tag = "g0") : same(0.34, 0.50, tag = "g1"))
+    width = length * 0.56
+    rise = 0.3
+    droop = 0.7
+    z = 0.030 * who + (who == 0 ? same(0, 0.03, tag = "z0") : same(0, 0.03, tag = "z1"))
+    crease = 0.3
+    tone = who == 0 ? same(tag = "c0") : same(tag = "c1")
+    main_ = tint(mix(shadow_color, color, 0.35 + 0.35 * who + 0.45 * tone), 0.90 + 0.20 * tone)
+    color = mix(main_, light_color, 0.65)
+    tip = 0.75
+    tip_color = main_
+    rough = 0.8
+  }
+}
+if kind == "wheat" {
+  // Plain stalks and leaves below, then ears: a stalk, two rows of fat grains, and awns that fan out.
+  scatter grass (floor(size * 3), each = 4, tag = "stalks") {
+    shape = "blade"
+    angle = -PI / 2 + gauss(0.22)
+    length = long * rnd(0.55, 0.95)
+    width = long * rnd(0.022, 0.045)
+    bend = gauss(0.25)
+    rise = 0.3
+    droop = 0.6
+    z = rnd(0, 0.012)
+    crease = 0.35
+    color = mix(shadow_color, color, rnd(0.10, 0.85))
+    tip = 0.4
+    tip_color = mix(color, light_color, rnd(0, 0.5))
+    rough = 0.8
+  }
+  scatter grass (floor(size * 2.1), each = 18, tag = "wheat") {
+    way = -PI / 2 + same_gauss(0.24)
+    grow = long * same(0.8, 1.15)
+    main_ = tint(mix(shadow_color, color, 0.55 + 0.45 * same(tag = "c")), 0.9 + 0.2 * same(tag = "c"))
+    pale = mix(main_, light_color, 0.45 + 0.4 * same(tag = "c"))
+    part = floor((i - 1) / 2) / 6
+    side = i % 2 * 2 - 1
+    base_ = i == 0 ? 0 : i < 14 ? 0.52 + 0.42 * part : 0.95
+    shape = "petal"
+    x += grow * base_ * cos(way)
+    y += grow * base_ * sin(way)
+    angle = i == 0 ? way : i < 14 ? way + side * 0.50 : way + (i - 15.5) * 0.20
+    length = grow * (i == 0 ? 0.95 : i < 14 ? 0.20 : 0.32)
+    width = grow * (i == 0 ? 0.018 : i < 14 ? 0.046 : 0.010)
+    rise = 0.2
+    z = 0.030 + same(0, 0.040, tag = "z") + (i == 0 ? 0 : 0.012 + 0.002 * part)
+    crease = 0.3
+    color = i == 0 ? main_ : mix(main_, pale, 0.35)
+    tip = i == 0 ? 0 : 0.5
+    tip_color = pale
+    rough = 0.8
+  }
+}
+if kind == "jungle" {
+  // Broad leaves in fans, and ferns between them.
+  scatter grass (floor(size * 1.5), each = 6, tag = "broad") {
+    keep = same() < 0.75
+    shape = "leaf"
+    spread = (i / 5 - 0.5) * 2
+    angle = -PI / 2 + spread * same(1.0, 1.5) + same(-0.4, 0.4)
+    length = long * same(0.62, 0.95) * (1 - 0.22 * abs(spread))
+    width = length * 0.27
+    bend = spread * 0.30
+    rise = 0.4
+    droop = 0.9
+    z = same(0, 0.03) + rnd(0, 0.006)
+    crease = 0.6
+    tone = same(tag = "c")
+    main_ = tint(mix(shadow_color, color, 0.45 + 0.55 * tone), rnd(0.88, 1.12))
+    color = main_
+    tip = 0.65
+    tip_color = mix(main_, light_color, 0.25 + 0.55 * tone)
+    rough = 0.7
+  }
+  scatter grass (floor(size * 0.9), each = 27, tag = "fern") {
+    keep = same() < 0.8
+    way = same(0, TAU)
+    grow = long * same(0.9, 1.3, tag = "g")
+    rib = i == 26
+    side = i % 2 * 2 - 1
+    step = floor(i / 2) / 12
+    x += rib ? 0 : grow * (0.08 + 0.88 * step) * cos(way)
+    y += rib ? 0 : grow * (0.08 + 0.88 * step) * sin(way)
+    shape = "petal"
+    angle = rib ? way : way + side * 1.15
+    length = rib ? grow : grow * 0.34 * (1.05 - step) * (0.6 + 1.6 * step) ^ 0.5
+    width = rib ? grow * 0.016 : grow * 0.042 * (1.15 - 0.6 * step)
+    rise = 0.2
+    droop = 0.6
+    z = 0.045 + same(0, 0.03, tag = "z")
+    crease = 0.3
+    main_ = mix(color, light_color, 0.25 + 0.55 * same(tag = "c"))
+    color = rib ? shadow_color : main_
+    tip = 0.6
+    tip_color = mix(main_, light_color, 0.6)
+    rough = 0.75
+  }
+}
+if flowers {
+  scatter grass (floor(size * 1.2), each = 5, tag = "flower") {
+    keep = same(tag = "is") < 0.30 * flowers
+    shape = "petal"
+    angle = same(0, TAU, tag = "a") + i * TAU / 5
+    length = long * 0.20 * same(0.8, 1.2, tag = "s")
+    width = length * 0.42
+    rise = 0.2
+    z = 0.10
+    color = flower_color
+    rough = 0.8
+  }
+  scatter grass (floor(size * 1.2), tag = "flower") {
+    keep = same(tag = "is") < 0.30 * flowers
+    shape = "disc"
+    r = long * 0.075 * same(0.8, 1.2, tag = "s")
+    x -= r
+    length = 2 * r
+    width = r
+    z = 0.102
+    color = #f2b32c
+    rough = 0.8
+  }
+}
+p = draw(grass)
+top = p.height * p.cover
+col = mix(base, p.color, p.cover)
+h = 0.5 * top
+if stones {
+  // Painted stones: a light top, a flat body and a dark foot, with grass standing in front.
+  n = max(2, round(size * 0.55))
+  a, b = warp("stonebend", n * 2, 0.10 / n, 2)
+  c = cells("stone", n, jitter = 0.9, u = a, v = b)
+  r = per(c.id, "r", 0.26, 0.46) * (per(c.id, "is") < 0.15 + 0.80 * stones)
+  front = smooth(0.1, 0.9, c.y / 0.4) * clamp(top / (0.35 * long))
+  d = min(r - hypot(c.x, c.y * per(c.id, "flat", 1.0, 1.35)), c.edge * 0.9) - 0.13 * front
+  m = smooth(0, 0.008, d)
+  dome = sqrt(clamp(d / 0.30))
+  body = tint(#8f97a3, per(c.id, "v", 0.82, 1.12), per(c.id, "w", -0.05, 0.08))
+  rock = mix(body, body * rgb(0.62, 0.64, 0.74), smooth(0.02, 0.10, c.y - 0.10 + 0.05 * soft_))
+  rock = mix(rock, mix(body, #ffffff, 0.45), smooth(0.05, 0.08, -c.y - 0.10 * (1 - dome) + 0.05 * soft_) * smooth(0.04, 0.07, d))
+  rock = mix(rock, body * 0.45, smooth(0.030, 0.012, d))
+  col = mix(col, col * 0.55, 0.7 * smooth(-0.06, 0, d) * (1 - m) * (r > 0))
+  col = mix(col, rock, m)
+  h = mix(h, 0.030 + 0.28 / n * dome, m)
+}
+if glow {
+  col = col * (1 - 0.62 * glow)
+  shine_ = clamp((top - 0.35 * blur(top, 0.5 * long)) / (0.45 * long)) * p.cover
+  lit = smooth(0.25, 1, shine_)
+  orbs = cells("orbs", size * 3, jitter = 1)
+  dot = (per(orbs.id, "o") < 0.10) * (exp(-orbs.near * 9) + smooth(0.14, 0.09, orbs.near))
+  out glow = glow * (light_color * (0.85 * lit ^ 2.5 + 0.03) + mix(light_color, #ffffff, 0.5) * clamp(dot))
+}
+out color = col
+out rough = 0.82
+out height = h

@@ -1,0 +1,232 @@
+about "Glazed tiles laid as stars and crosses, as in mosques, palaces and old bath houses."
+group "Tiles"
+color color = #1f5f8f "Stars."
+color color2 = #e8e2d2 "Crosses and other pieces."
+color color3 = #c9922e "Small pieces and painted lines."
+choice pattern = star_cross | eight | six | lattice "The layout."
+count across = 4 in 2..10 "Stars across the tile."
+dial painted = 0.6 "Painted ornament on the glaze."
+dial gloss = 0.8 "Shine of the glaze."
+dial age = 0.25 "Chips, crackle and dirt."
+look "Blue mosque": pattern=eight, color=#17489a, color2=#e9eef0, color3=#1fa0a8, across=3, painted=0.7, gloss=0.95, age=0.05
+look "Moroccan courtyard": pattern=eight, color=#1c6b4a, color2=#e6dcc2, color3=#c8862a, across=5, painted=0, gloss=0.7, age=0.5
+look "Clay stars": pattern=star_cross, color=#a5532f, color2=#c07a4e, color3=#6b3320, across=5, painted=0, gloss=0.05, age=0.6
+look "White and gold": pattern=lattice, color=#ece7dc, color2=#f4f1ea, color3=#d4a640, across=3, painted=1, gloss=0.9, age=0
+look "Carved plaster": pattern=lattice, color=#d8c7a4, color2=#bda680, color3=#d8c7a4, across=4, painted=0, gloss=0, age=0.5
+look "Turkish bath": pattern=six, color=#157a86, color2=#e4ece6, color3=#1d3f7c, across=4, painted=0.9, gloss=0.9, age=0.2
+look "Night palace": pattern=six, color=#1a1c3c, color2=#0f4a52, color3=#c89a3a, across=7, painted=0.35, gloss=1, age=0.1
+
+n = across
+S = 1 / n
+R2 = 0.70710678
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+e = 0.8 * pixel * n            // half a soft edge, in star widths
+
+if pattern == "star_cross" {
+  // An eight-pointed star in every square, crosses between them.
+  X = u * n
+  Y = v * n
+  x = frac(X) - 0.5
+  y = frac(Y) - 0.5
+  A = 0.35355
+  p = max(abs(x), abs(y))
+  q = (abs(x) + abs(y)) * R2
+  star = min(p, q) < A
+  d = star ? max(A - p, A - q) : min(p, q) - A
+  gx = floor(X + 0.5) % n
+  gy = floor(Y + 0.5) % n
+  id = star ? floor(X) % n + n * (floor(Y) % n) : 1000 + gx + n * gy
+  lx = star ? x : frac(X + 0.5) - 0.5
+  ly = star ? y : frac(Y + 0.5) - 0.5
+  class_ = star ? 0 : 1
+  arms = star ? 8 : 4
+  reach = star ? 0.40 : 0.44
+}
+if pattern == "eight" || pattern == "lattice" {
+  // Straight cuts in four directions; where they cross, stars appear.
+  X = u * n - 0.5
+  Y = v * n - 0.5
+  A = 0.20711
+  B = 0.29289
+  x = wrap(X)
+  y = wrap(Y)
+  g = wrap(X + Y)
+  k = wrap(X - Y)
+  d = min(abs(abs(x) - A), abs(abs(y) - A), min(abs(abs(g) - B), abs(abs(k) - B)) * R2)
+  sq = (abs(x) < A) + (abs(y) < A)
+  di = (abs(g) < B) + (abs(k) < B)
+  m2 = 2 * n
+  id = (floor(X - A) + floor(X + A)) % m2 + m2 * ((floor(Y - A) + floor(Y + A)) % m2 + m2 * ((floor(X + Y - B) + floor(X + Y + B)) % m2 + m2 * ((floor(X - Y - B) + floor(X - Y + B)) % m2)))
+  class_ = sq + di == 4 ? 0 : sq + di == 3 ? 2 : sq == 2 || di == 2 ? 0 : 1
+  heart = sq + di == 4
+  // The corner of four squares has the same star, turned.
+  lx = x
+  ly = y
+  arms = 8
+  reach = heart ? 0.20 : 0
+}
+if pattern == "six" {
+  // The same with three directions: stars with six points.
+  rows_ = 2 * max(1, round(n / 1.7320508))
+  X = u * n
+  Y = v * rows_ * 0.8660254
+  H = 0.8660254
+  p1 = Y / H
+  p2 = X + 0.5 * Y / H
+  p3 = X - 0.5 * Y / H
+  A = 0.28868
+  a1 = abs(wrap(p1))
+  a2 = abs(wrap(p2))
+  a3 = abs(wrap(p3))
+  d = min(abs(a1 - A), abs(a2 - A), abs(a3 - A)) * H
+  s_ = (a1 < A) + (a2 < A) + (a3 < A)
+  row = floor(Y / H + 0.5)
+  lx = wrap(X - 0.5 * (row % 2))
+  ly = Y - row * H
+  hub = hypot(lx, ly)
+  // A piece is known by the three pairs of cuts it lies between, brought back into the first tile.
+  f1 = floor(p1 - A) + floor(p1 + A)
+  f2 = floor(p2 - A) + floor(p2 + A)
+  f3 = floor(p3 - A) + floor(p3 + A)
+  up_ = floor(f1 / (2 * rows_))
+  over = floor((f2 - up_ * rows_) / (2 * n))
+  many = 2 * n + 2 * rows_ + 4
+  id = f1 - up_ * 2 * rows_ + many * (f2 - up_ * rows_ - over * 2 * n + many * (f3 + up_ * rows_ - over * 2 * n + many))
+  heart = s_ == 3 && hub < 0.34
+  class_ = heart ? 0 : s_ == 3 ? 1 : s_ == 2 ? 2 : 1
+  arms = 6
+  reach = heart ? 0.27 : 0
+}
+
+dist = d * S                      // distance to the joint, in tile widths
+r = hypot(lx, ly)
+w = atan2(ly, lx) / TAU
+// ---- Painted ornament: a rosette in the hearts, a fine line along every edge.
+fn petals(r, w, many, r0, r1, slim, turn = 0) {
+  s = (r - r0) / (r1 - r0)
+  q = abs(frac(w * many + turn) - 0.5) * 2
+  wide = slim * sqrt(clamp(4 * s * (1 - s))) * (1.25 - 0.5 * s)
+  return (wide - q - 0.015) * r / many * PI
+}
+if pattern == "star_cross" || pattern == "eight" || pattern == "six" {
+  ro = max(reach, 0.05)
+  big = petals(r, w, arms, 0.16 * ro, 0.80 * ro, 0.75, 0.5)
+  small_ = petals(r, w, arms, 0.45 * ro, 0.98 * ro, 0.42, 0)
+  eye = 0.13 * ro - r
+  veins = max(big - 0.04 * ro, eye)
+  outline = smooth(e, -e, abs(big) - 0.012 * ro)
+  rosette = max(smooth(-e, e, max(big, small_)) , smooth(-e, e, eye)) * (reach > 0)
+  inlay = smooth(-e, e, big - 0.055 * ro) * (reach > 0)
+  frame = smooth(e, -e, abs(d - 0.052) - 0.0065)
+  frame = pattern == "star_cross" ? frame : smooth(e, -e, abs(d - 0.040) - 0.0050)
+}
+// ---- Colours by the place in the pattern.
+if pattern == "lattice" {
+  strap = 0.034
+  band = smooth(-e, e, strap - d)
+  body = class_ == 0 ? color2 * 1.0 : class_ == 2 ? color2 * 0.92 : color * 1.0
+}
+else {
+  body = class_ == 0 ? color * 1.0 : class_ == 1 ? color2 * 1.0 : color3 * 1.0
+  band = 0
+}
+body = hue(tint(body, per(id, "v", 0.80, 1.18), per(id, "w", -0.03, 0.03)), per(id, "h", -5, 5))
+
+// ---- Hand-made: joints of uneven width, chipped edges, no two tiles level.
+rag = noise("rag", 40, octaves = 5, gain = 0.6)
+joint = (pattern == "star_cross" ? 0.0135 : 0.0095) * S + 0.0007
+chipf = noise("chip", 34, octaves = 5, gain = 0.62)
+chip = age * 0.045 * S * smooth(0.55 - 0.5 * age, 1.0, chipf + 0.45 * per(id, "ch", -1, 1))
+g_ = dist - joint - 0.0009 * rag
+tile = smooth(-0.0004, 0.0007, g_)
+glaze = smooth(-0.0003, 0.0006, g_ - chip)
+edge = smooth(0, 0.020 * S + 0.001, g_)
+cx = lx
+cy = ly
+if pattern == "eight" || pattern == "lattice" {
+  // Pieces around the corners of the squares lean around the corner.
+  cx = abs(x) < A ? x : wrap(X + 0.5)
+  cy = abs(y) < A ? y : wrap(Y + 0.5)
+}
+if pattern == "six" {
+  cx = 0.5 * (p2 + p3 - 0.5 * (f2 + f3)) - 0.5
+  cy = (p1 - 0.5 * f1 - 0.5) * H
+}
+tilt = (per(id, "tx", -1, 1) * cx + per(id, "ty", -1, 1) * cy) * S * 0.012
+wavy = noise("wavy", 14, octaves = 3)
+clay = tint(#b06a42, 0.9 + 0.10 * fine + 0.10 * grit)
+glossy = smooth(0.1, 0.4, gloss)
+
+if pattern == "lattice" {
+  // Straps in relief; carved leaves deep between them.
+  leafn = noise("vine", n * 9, octaves = 2, gain = 0.4)
+  mir = at(leafn, abs(x) * S + 0.31, abs(y) * S + 0.17) + at(leafn, abs(y) * S + 0.31, abs(x) * S + 0.17)
+  leaves = smooth(0.05, 0.30, abs(mir)) 
+  ribs = smooth(0.10, 0.0, abs(abs(mir) - 0.55))
+  rose8 = petals(r, w, 8, 0.02, 0.185, 0.9, 0.5)
+  carve = heart ? smooth(-0.004, 0.012, rose8) : leaves * smooth(0.040, 0.060, d)
+  carve = clamp(carve * (1 - 0.35 * ribs * !heart))
+  profile = smooth(strap + 0.004, strap - 0.006, d) * (1 - 0.35 * smooth(0.010, 0.004, abs(d - 0.017))) 
+  worn_ = age * smooth(0.0, 0.8, noise("wear", 9, octaves = 6, gain = 0.6))
+  h = S * (0.050 * profile * (1 - 0.35 * worn_) + 0.026 * carve * (1 - profile) * (1 - 0.4 * worn_)) + 0.00035 * fine + 0.0002 * grit + 0.0006 * cloud
+  depth = max(profile, 0.75 * carve)
+  col = body * (0.90 + 0.10 * carve)
+  gild = painted * max(band * smooth(0.012, 0.016, d) * 1.0, (heart ? 1 : 0) * smooth(0.3, 0.7, carve) * (1 - band))
+  gild = painted > 0 ? gild * smooth(1 - painted - 0.3, 1 - painted + 0.1, 0.5 + 0.5 * cloud + 0.3 * fine) : 0
+  strapc = tint(color, 1.03 + 0.04 * cloud)
+  col = mix(col, strapc, band)
+  col = tint(col, 1 + 0.05 * cloud + 0.05 * fine * (1 - 0.7 * glossy))
+  col = mix(col, tint(color3, 1 + 0.12 * wavy + 0.06 * fine), gild)
+  metal = gild
+  rough = mix(mix(0.92, 0.14, gloss), 0.24 + 0.06 * fine, gild) + 0.05 * grit * (1 - glossy)
+  cr = cracks("cr", 6, 0.0014, 0.4 * age)
+  col = mix(col, col * 0.5, 0.8 * cr)
+  h -= 0.002 * cr
+  dust = cover(0.8 * (1 - depth) + noise("dirt", 5, octaves = 7, gain = 0.62), 0.55 * age + 0.06, 0.5)
+  col = mix(col, col * rgb(0.52, 0.44, 0.34), (0.25 + 0.55 * age) * dust)
+  col = mix(col, col * 1.10, 0.35 * worn_ * band)
+}
+else {
+  pool_ = smooth(0.045 * S, 0.0, g_)
+  col = tint(body, 1 + 0.08 * wavy + 0.05 * cloud + 0.05 * fine * (1 - glossy) + 0.04 * grit * (1 - glossy))
+  // Glaze gathers darker at the rim and is thin on the edge itself.
+  col = col * (1 - 0.22 * glossy * pool_ * smooth(0.0, 0.012 * S, g_))
+  paint1 = class_ == 1 ? color * 1.0 : color2 * 1.0
+  brush = 0.80 + 0.20 * smooth(-0.5, 0.4, noise("brush", 50, octaves = 4, gain = 0.6))
+  on = smooth(0, 0.35, painted) * brush
+  if painted {
+    col = mix(col, paint1 * (1 + 0.05 * wavy), rosette * on)
+    col = mix(col, color3 * (1 + 0.08 * wavy), inlay * on)
+    col = mix(col, class_ == 2 ? color2 * 0.95 : color3 * (1 + 0.08 * wavy), frame * on * smooth(0.3, 0.6, painted))
+  }
+  thin = smooth(0.006 * S + 0.0008, 0.0, g_) * glossy
+  col = mix(col, mix(col, clay * 1.1, 0.5), thin * 0.6)
+  rough = mix(0.88, 0.07, gloss) + 0.03 * fine + per(id, "r", 0, 0.05) + 0.05 * grit * (1 - glossy)
+  metal = 0
+  h = S * 0.019 * edge * tile + tilt * tile + 0.0007 * wavy * tile * S * 2 + per(id, "up", 0, 0.004) * S * tile + (0.0002 * fine + 0.00015 * grit) * (1 - glossy)
+  h -= 0.006 * S * (1 - glaze) * tile
+  col = mix(clay, col, glaze)
+  rough = mix(0.9, rough, glaze)
+  if age {
+    // Fine crackle in the glaze, dirt that settles there and in the chips.
+    net = cells("crackle", n * 14, jitter = 1)
+    line_ = smooth(0.05, 0.01, net.edge) * smooth(-0.1, 0.4, noise("where", 5, octaves = 3) + age - 0.4) * glossy * glaze
+    col = mix(col, col * rgb(0.55, 0.45, 0.34), 0.45 * line_ * age)
+    dirt = cover(0.7 * (1 - edge) + noise("dirt", 5, octaves = 8, gain = 0.63), 0.60 * age, 0.45)
+    col = mix(col, col * rgb(0.55, 0.48, 0.38), 0.55 * dirt * (0.4 + 0.6 * age))
+    rough = mix(rough, 0.75, 0.55 * dirt * age + 0.25 * age * smooth(0, 0.6, noise("scuff", 20, octaves = 5, gain = 0.65)))
+    lines_ = cracks("break", 3, 0.0014, 0.30 * age)
+    col = mix(col, #3a3128, 0.75 * lines_ * tile)
+    h -= 0.0012 * lines_
+  }
+  mortar = tint(mix(#b9b0a0, #6f6454, 0.7 * age), 0.9 + 0.15 * grit + 0.12 * fine)
+  col = mix(mortar, col, tile)
+  rough = mix(0.93, rough, tile)
+  h += 0.0002 * grit * (1 - tile)
+}
+out color = col
+out rough = clamp(rough, 0.04, 1)
+out metal = clamp(metal)
+out height = h

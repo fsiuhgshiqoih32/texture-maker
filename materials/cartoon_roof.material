@@ -1,0 +1,65 @@
+about "Cartoon roof: thick tiles with bright rims, crooked like in a fairy tale."
+group "Cartoon"
+color color = #c9503a "Tile colour."
+color light_color = #f79a6b "Bright rims."
+color gap_color = #6a2b3a "Shadows between the tiles."
+count across = 6 in 3..14 "Tiles across."
+count rows = 6 in 4..16 step 2 "Rows of tiles."
+dial roundness = 0.8 "0 = straight lower edge, 1 = half round."
+dial variation = 0.5 "Colour difference and crooked tiles."
+choice extra = none | snow | moss | grain "Snow or moss on the tiles, or wood grain."
+look "Blue castle": color=#3f6fc0, light_color=#8fc0f5, gap_color=#1f2f6a, across=8, rows=10, roundness=1
+look "Wooden shingles": color=#a8743f, light_color=#e2b172, gap_color=#4f2f22, roundness=0, extra=grain, across=7, rows=6, variation=0.9
+look "Snowy roof": extra=snow, color=#a5463c, light_color=#e58a68, across=6, rows=6
+look "Mossy hut": color=#8a7a62, light_color=#c2b08c, gap_color=#3d3530, extra=moss, roundness=0.3, variation=1
+look "Candy house": color=#ff8fb8, light_color=#ffe0ec, gap_color=#b04a86, across=5, rows=6, roundness=1, variation=0.2
+look "Witch tower": color=#5d4a86, light_color=#a88ede, gap_color=#26203f, across=9, rows=8, roundness=0.15, variation=1
+look "Golden roof": color=#e8a92c, light_color=#ffe58a, gap_color=#8a4a1c, across=10, rows=12, roundness=1, variation=0.15
+
+k = max(across, rows)
+a, b = warp("w", 5, 0.05 * (0.3 + variation) / k, 2)
+s = scales(across, rows, 0.75 * roundness, a, b)
+ragged = 0.05 / rows * variation * per(s.id, "rag", 0, 1)
+corner = smooth(0.30, 0.5, abs(s.x) / s.w) * (1 - roundness) * 0.05 / rows
+gap = s.w / 2 - abs(s.x) - (0.022 + 0.05 * variation * per(s.id, "nar")) / across
+d = min(s.d - ragged - corner, gap)
+body = smooth(0, 0.014 / k, d)
+puff = smooth(0, 0.20 / k, d)
+value = 1 + variation * per(s.id, "v", -0.30, 0.18)
+col = tint(color, value, variation * per(s.id, "warm", -0.09, 0.09))
+odd = per(s.id, "odd") < 0.16 * variation
+col = mix(col, mix(color, light_color, 0.5), 0.7 * odd)
+// The row above throws its shadow.
+shade_ = smooth(0.62, 0.34, s.y)
+col = mix(col, mix(color, gap_color, 0.72), 0.85 * smooth(0.35, 0.65, shade_))
+low = smooth(0.15 / rows, 0.09 / rows, s.d - ragged - corner) * body
+side = smooth(0.10 / across, 0.05 / across, gap) * body
+lum = noise("lum", k, octaves = 2)
+col = mix(col, light_color, 0.14 * smooth(0.0, 0.3, lum) * (1 - shade_))
+col = mix(col, mix(color, gap_color, 0.55), 0.75 * side * (s.x > 0) * (1 - low))
+col = mix(col, light_color, 0.65 * side * (s.x <= 0) * (1 - shade_) * (1 - low))
+col = mix(col, light_color, 0.95 * low)
+h = body * (0.05 + 0.20 * s.y + 0.06 * puff + 0.05 * variation * per(s.id, "z", -0.5, 0.5) + 0.20 * variation * per(s.id, "tilt", -1, 1) * s.x / s.w * 0.4) / k + (1 - body) * 0.10 * s.y / k
+if extra == "grain" {
+  g = s.x / s.w * 5 + 0.25 * noise("g", across, 4, 2) + per(s.id, "gp", 0, 9)
+  line_ = smooth(0.17, 0.11, abs(g - floor(g) - 0.5)) * smooth(-0.15, 0.05, noise("cut", across * 4, 6, 2))
+  col = mix(col, mix(color, gap_color, 0.7), 0.7 * line_ * body * (1 - low))
+  h -= 0.012 / k * line_ * body
+}
+if extra == "snow" {
+  lump = noise("snow", across * 1.5, rows, 2, 0.4)
+  cap = smooth(0.0, 0.03, 0.70 + 0.24 * lump - s.y) * body * smooth(-0.55, -0.45, noise("melt", 3, octaves = 2))
+  thick = smooth(0, 0.26, 0.70 + 0.24 * lump - s.y)
+  col = mix(col, mix(#a9c8ea, #ffffff, smooth(0.15, 0.55, thick)), cap)
+  h += cap * (0.03 + 0.07 * thick) / k
+}
+if extra == "moss" {
+  m = noise("moss", k, octaves = 3, gain = 0.45) + 0.5 * shade_
+  patch = smooth(0.10, 0.14, m) * body
+  col = mix(col, #4f8a3a, patch)
+  col = mix(col, #96c94e, patch * smooth(0.30, 0.34, m))
+  h += 0.035 / k * patch * (1 + smooth(0.30, 0.34, m))
+}
+out color = mix(gap_color, col, body)
+out rough = 0.80
+out height = h

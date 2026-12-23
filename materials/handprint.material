@@ -1,0 +1,164 @@
+about "A hand pressed or dragged on a wall, a window or a floor: blood, mud, paint, grease or soot."
+group "Stickers"
+on "plaster"
+choice hand = right | left | both "Which hand."
+choice move = pressed | dragged | many "How it touched."
+choice made = blood | mud | paint | grease "What was on it."
+dial size = 0.55 "How big the hand is."
+dial spread = 0.55 "How far the fingers are apart."
+dial clean = 0.6 "How complete the print is."
+dial turn = 0.5 "Which way the fingers point."
+color color = #6e0805 "Colour of what was on the hand."
+look "Bloody hand": made=blood
+look "Sliding down": made=blood, move=dragged, color=#5c0705, size=0.5
+look "Muddy hands": hand=both, made=mud, color=#4a331e
+look "Painted hand": made=paint, color=#2456b8, clean=0.95, spread=0.8
+look "Greasy glass": made=grease, color=#8a8578, clean=0.5
+look "Cave wall": move=many, made=paint, color=#8a3a1c, size=0.3, clean=0.65
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+fine = noise("fine", 46, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+blot = noise("blot", 11, octaves = 5, gain = 0.65)
+
+// Distance into a finger pad: a rounded stick between two points.
+fn pad(px, py, x0, y0, x1, y1, r0, r1) {
+  dx = x1 - x0
+  dy = y1 - y0
+  t = clamp(((px - x0) * dx + (py - y0) * dy) / (dx * dx + dy * dy + 0.000001))
+  return mix(r0, r1, t) - hypot(px - x0 - dx * t, py - y0 - dy * t)
+}
+
+// One right hand, palm toward us: thumb on the left, fingers up. About one unit tall.
+fn print_(p, q) {
+  open_ = 0.45 + 1.1 * spread
+  // Palm: the heel, the ball of the thumb and the row under the fingers. The middle barely touches.
+  heel = pad(p, q, 0.10, 0.33, -0.03, 0.34, 0.125, 0.115)
+  ball = pad(p, q, -0.15, 0.27, -0.10, 0.15, 0.10, 0.085)
+  edge = pad(p, q, 0.16, 0.27, 0.155, 0.06, 0.085, 0.090)
+  top = pad(p, q, -0.11, 0.03, 0.14, 0.03, 0.080, 0.082)
+  d = soft_max(soft_max(heel, ball, 0.03), soft_max(edge, top, 0.03), 0.025)
+  hollow = smooth(0.17, 0.05, hypot((p + 0.005) * 1.15, q - 0.175))
+  // Fingers in pads, with creases between the joints.
+  f = -1
+  for k in 0..4 {
+    bx = -0.135 + 0.087 * k
+    by = -0.075 + (k == 0 ? 0.012 : k == 3 ? 0.028 : k == 2 ? -0.004 : -0.012)
+    ang = (k - 1.4) * 0.135 * open_
+    long = k == 0 ? 0.36 : k == 1 ? 0.40 : k == 2 ? 0.375 : 0.29
+    r = k == 3 ? 0.035 : 0.042
+    ux = sin(ang)
+    uy = -cos(ang)
+    f = max(f, pad(p, q, bx + ux * 0.012, by + uy * 0.012, bx + ux * long * 0.30, by + uy * long * 0.30, r * 1.02, r * 0.92))
+    f = max(f, pad(p, q, bx + ux * long * 0.47, by + uy * long * 0.47, bx + ux * long * 0.60, by + uy * long * 0.60, r * 0.88, r * 0.86))
+    f = max(f, pad(p, q, bx + ux * long * 0.78, by + uy * long * 0.78, bx + ux * long * 0.93, by + uy * long * 0.93, r * 0.96, r * 0.94))
+  }
+  tang = -0.55 - 0.45 * open_
+  f = max(f, pad(p, q, -0.20, 0.17, -0.20 + sin(tang) * 0.105, 0.17 - cos(tang) * 0.105, 0.056, 0.047))
+  f = max(f, pad(p, q, -0.20 + sin(tang) * 0.175, 0.17 - cos(tang) * 0.175, -0.20 + sin(tang * 0.8) * 0.25, 0.17 - cos(tang) * 0.235, 0.048, 0.044))
+  d = max(d, f)
+  return d, hollow * (f < 0 ? 1 : 0)
+}
+
+way = (turn - 0.5) * PI * 1.75
+cover_ = 0 * u
+press = 0 * u
+many = move == "many" ? 8 : hand == "both" ? 2 : 1
+long_ = 0.34 + 0.34 * size
+if hand == "both" {
+  long_ = 0.30 + 0.20 * size
+}
+if move == "many" {
+  long_ = 0.17 + 0.12 * size
+}
+if move == "dragged" {
+  long_ = long_ * 0.72
+}
+for k in 0..9 {
+  if k < many {
+    cx = 0
+    cy = move == "dragged" ? -0.20 : 0.01
+    lean = way
+    side = hand == "left" ? -1 : 1
+    if hand == "both" {
+      side = k % 2 == 0 ? -1 : 1
+      cx = side * long_ * 0.42
+      lean = way + side * -0.10 + rand("lean", k, -0.08, 0.08)
+    }
+    if move == "many" {
+      side = hand == "left" ? -1 : hand == "right" ? 1 : rand("side", k) < 0.5 ? -1 : 1
+      // Three, two and three, never quite in line.
+      row = k < 3 ? 0 : k < 5 ? 1 : 2
+      col_ = k < 3 ? k - 1 : k < 5 ? (k - 3.5) * 1.3 : k - 6
+      cx = col_ * 0.245 + rand("jx", k, -0.055, 0.055)
+      cy = (row - 1) * 0.245 + rand("jy", k, -0.06, 0.06)
+      lean = way + rand("lean", k, -0.5, 0.5)
+    }
+    dx = x - cx
+    dy = y - cy
+    p = (dx * cos(lean) + dy * sin(lean)) / long_
+    q = (dy * cos(lean) - dx * sin(lean)) / long_
+    s = print_(p * side, q)
+    d = s.x * long_ + 0.0022 * fine + 0.0016 * blot
+    inside = smooth(-0.0012, 0.0012, d) * (1 - 0.75 * s.y * clamp(0.6 + blot))
+    strong = move == "many" ? rand("strong", k, 0.6, 1.0) : 1
+    cover_ = max(cover_, inside * strong)
+    press = max(press, smooth(0, 0.035 * long_, d) * strong)
+  }
+}
+
+// Parts that did not touch, and the skin's own lines.
+lost = smooth(0.0, 0.22, blot + 0.5 * noise("lost", 26, octaves = 4) - 0.62 + 1.45 * clean)
+a2, b2 = warp("skin", 9, 0.03, octaves = 2)
+ridges = smooth(-0.5, 0.7, at(maze("prints", 96), u + 0.25 * b2, v)) * smooth(-0.45, 0.25, noise("faded", 14, octaves = 4))
+skin = 1 - (0.30 - 0.15 * clean) * ridges * smooth(0.0, 0.7, press)
+smear = 0 * u
+streak = 0 * u
+if move == "dragged" {
+  // Pulled downward: every part of the hand leaves its own lane.
+  lanes = noise("lanes", 74, 2, octaves = 4, gain = 0.62, u = u + 0.006 * noise("sway", 2, 5))
+  for k in 1..15 {
+    shift = k * 0.026
+    smear = max(smear, at(cover_, u - 0.004 * noise("drift", 1, 4) * k / 14, v - shift) * (1 - 0.050 * k))
+  }
+  streak = smear * clamp(0.80 + 0.9 * lanes)
+}
+
+strength = cover_ * lost * skin
+col = color * 1.0
+alpha = 0 * u
+h = 0 * u
+rough = 0.85
+if made == "blood" {
+  alpha = max(strength * (0.80 + 0.30 * blot), streak * (0.55 + 0.35 * clean))
+  ring_ = smooth(0.6, 0.0, press)
+  col = tint(color, 1 - 0.22 * ring_ * cover_ + 0.14 * fine - 0.16 * clamp(blot))
+  h = alpha * 0.0012
+  rough = 0.24 + 0.30 * clamp(0.5 + fine)
+}
+if made == "mud" {
+  alpha = max(strength * (0.88 + 0.3 * blot + 0.25 * fine), streak * (0.6 + 0.3 * clamp(0.5 + fine)))
+  col = tint(color, 1 + 0.20 * fine + 0.14 * grit + 0.14 * blot)
+  h = alpha * (0.0014 + 0.0038 * clamp(0.45 + blot + 0.5 * fine))
+  rough = 0.9 + 0.08 * grit
+}
+if made == "paint" {
+  alpha = max(cover_ * lost * (1 - 0.26 * ridges * (1 - clean) * press), streak * 0.92)
+  col = tint(color, 1 + 0.05 * fine + 0.04 * grit)
+  h = alpha * 0.0016 * (1 + 0.6 * smooth(0.5, 0.0, press))
+  rough = 0.42 + 0.1 * fine
+}
+if made == "grease" {
+  ridged = 1 - 0.55 * ridges * smooth(0.0, 0.6, press)
+  alpha = max(cover_ * lost * ridged * 0.78, streak * 0.42)
+  col = tint(color, 1 + 0.08 * fine)
+  h = alpha * 0.0003
+  rough = 0.07 + 0.18 * clamp(0.5 + blot)
+}
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough)

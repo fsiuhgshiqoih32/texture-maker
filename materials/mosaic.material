@@ -1,0 +1,197 @@
+about "Mosaic of small stones, glass or broken tiles, laid in flowing lines."
+group "Tiles"
+color color = #2f6f8a "Main stones."
+color color2 = #d9cfb6 "Second stones, also the ground."
+color color3 = #c08a35 "Lines and highlights."
+color grout_color = #8d867a "Joints."
+choice pattern = waves | fans | medallion | squares | broken "How the stones are laid."
+count size = 32 in 12..64 step 4 "Stones across the tile."
+dial gold = 0 "Gold leaf on the third colour."
+dial age = 0.3 "Worn, dirty and missing stones."
+look "Roman floor": pattern=medallion, color=#7a2f26, color2=#ddd2ba, color3=#33302e, grout_color=#a39a8a, size=44, age=0.55
+look "Gold wall": pattern=squares, color=#c9962f, color2=#b8822a, color3=#d9a83c, grout_color=#6a5638, size=36, gold=1, age=0.1
+look "Pool": pattern=squares, color=#2b86ad, color2=#7fc4d2, color3=#174f7d, grout_color=#cfd8d8, size=28, age=0
+look "Broken tiles": pattern=broken, color=#2a62a8, color2=#ece6d8, color3=#e0a02c, grout_color=#cdc8bc, size=16, age=0.1
+look "Church dome": pattern=waves, color=#1f3f8a, color2=#2f7f8f, color3=#d9a83c, grout_color=#5a4c38, size=52, gold=1, age=0.15
+look "Paving fans": pattern=fans, color=#77746f, color2=#8f8a82, color3=#5f5b58, grout_color=#4f483d, size=32, age=0.4
+look "Peacock": pattern=fans, color=#177a74, color2=#1f3f7a, color3=#d0a83a, grout_color=#2f3a3a, size=56, gold=0.8, age=0
+
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+n = size
+S = 1 / n
+a, b = warp("hand", floor(n / 2), 0.10 * S, 2)
+tone = 0            // 0..1 between first and second colour
+line = 0            // third colour
+if pattern == "waves" {
+  // Rows of stones follow one long swell.
+  bend = 0.055 * sin(TAU * a + rand("p1", 0, 0, TAU)) + 0.022 * sin(TAU * (2 * a + b) + rand("p2", 0, 0, TAU)) + 0.030 * sin(TAU * (b - a) + rand("p3", 0, 0, TAU)) * 0.8
+  f = (b + bend) * n
+  row = floor(f)
+  q = a * n + per(row % n, "shift")
+  i = floor(q)
+  x = (q - i - 0.5) * S
+  y = (f - row - 0.5) * S
+  w = S
+  hh = S
+  j = row % n
+  id = j * n + i % n
+  // Bands of colour with a thin line between them, like water.
+  g = j / n * 4
+  part = g % 1
+  second = floor(g) % 2
+  loops = 0.5 + 0.5 * sin(TAU * ((i % n) / n * 8) + PI * second)
+  here = part + 0.10 * per(id, "stray", -1, 1) + 0.26 * (loops - 0.5)
+  tone = second ? smooth(0.15, 0.85, here) : 1 - smooth(0.15, 0.85, here)
+  tone = tone + per(id, "mix", -0.45, 0.45) > 0.5 ? 1 : 0
+  line = part < 4.0 / n * 1.01 || (abs(part - 0.5) < 2.0 / n && second)
+}
+if pattern == "fans" {
+  k = 2 * max(1, round(n / 16))
+  t = scales(k, 2 * k, 1, a, 1 - b)
+  x0 = 2 * t.x * k
+  dy = sqrt(clamp(1 - x0 * x0)) - t.d * 2 * k
+  r = hypot(x0, dy)
+  rings = max(3, round(n / k / 2))
+  e = (1 - r) * rings
+  ring = clamp(floor(e), 0, rings)
+  mid = (rings - ring - 0.5) / rings
+  many = max(3, round(TAU * mid * rings))
+  turn = atan2(x0, dy) / TAU
+  q = turn * many + per(t.id * 40 + ring, "shift")
+  i = floor(q)
+  x = (q - i - 0.5) * TAU * r / many / (2 * k)
+  y = (e - ring - 0.5) / rings / (2 * k)
+  w = TAU * r / many / (2 * k)
+  hh = 1 / rings / (2 * k)
+  id = (t.id * 40 + ring) * 64 + i % many
+  // Neighbouring fans hide parts of the outer stones: cut them cleanly.
+  x = x
+  tone = per(id, "mix") < 0.30 + 0.45 * (ring % 3 == 1) ? 1 : 0
+  line = ring == 0 || (r < 1.5 / rings)
+  cutd = t.d
+}
+if pattern == "medallion" {
+  k = max(1, round(n / 42))
+  c = tiles(k)
+  x0 = c.x * k
+  y0 = c.y * k
+  r = hypot(x0, y0)
+  m = n / k                              // stones across one medallion
+  rings = floor(0.47 * m)
+  R = rings / m
+  round_ = r < R
+  e = r * m
+  ring = clamp(floor(e), 0, rings - 1)
+  many = max(1, round(TAU * (ring + 0.5)))
+  turn = atan2(y0, x0) / TAU + 0.5
+  q = turn * many + 0.5 * (ring % 2)
+  i = floor(q) % many
+  gx = floor((x0 + 0.5) * m)
+  gy = floor((y0 + 0.5) * m)
+  x = round_ ? (q - floor(q) - 0.5) * TAU * r / many / k : ((x0 + 0.5) * m - gx - 0.5) / n
+  y = round_ ? (e - ring - 0.5) / n : ((y0 + 0.5) * m - gy - 0.5) / n
+  w = round_ ? TAU * r / many / k : S
+  hh = S
+  id = (round_ ? ring * 400 + i : 100000 + gy * 80 + gx) + c.id * 200000
+  // A star in the middle, a running wave, borders, and leaves in the corners.
+  p = (ring + 0.5) / rings
+  th = (floor(q) + 0.5) / many
+  tri = abs(frac(th * 8) - 0.5) * 2
+  star = p < 0.52 - 0.26 * tri && p > 0.10
+  star2 = p < 0.52 - 0.26 * abs(frac(th * 8 + 0.5) - 0.5) * 2
+  wave = p > 0.62 && p < 0.86 && (p - 0.62) / 0.24 < 0.5 + 0.42 * sin(TAU * th * 16)
+  dark = p > 0.53 && p < 0.60 || p > 0.88 && p < 0.94 || p < 0.10
+  cx = 0.5 - abs((gx + 0.5) / m - 0.5)
+  cy = 0.5 - abs((gy + 0.5) / m - 0.5)
+  cr = hypot(cx, cy)
+  cw = atan2(cy, cx)
+  corner_ = cr < 0.20 * (0.35 + 0.65 * abs(sin(3 * cw)))
+  border_ = min(cx, cy) < 1.1 / m
+  tone = round_ ? (star || wave ? 0 : 1) : (corner_ ? 0 : 1)
+  line = round_ ? dark || (star2 && !star && p > 0.10 && p < 0.42) : border_ && !corner_
+}
+if pattern == "squares" {
+  t = tiles(n, n, a, b)
+  x, y, id, d0, w, hh = tiles(n, n, a, b)
+  zone = noise("zone", 3, octaves = 5, gain = 0.6)
+  here = at(zone, a - x, b - y) + per(id, "stray", -0.55, 0.55)
+  tone = here > 0.15 ? 1 : 0
+  line = here < -0.55
+}
+if pattern == "broken" {
+  // Smashed plates: large pieces cut again by straight cracks.
+  c = cells("plate", max(3, round(n * 0.62)), jitter = 1)
+  m = max(3, round(n * 0.62))
+  x = c.x / m
+  y = c.y / m
+  w = 1 / m
+  hh = 1 / m
+  id = c.id
+  d = c.edge / m
+  zone = noise("zone", 3, octaves = 2)
+  here = at(zone, u - x, v - y) + per(id, "stray", -0.35, 0.35)
+  tone = here > -0.05 ? 1 : 0
+  line = here > 0.42 || here < -0.62
+}
+if pattern != "broken" {
+  d = min(0.5 * w - abs(x), 0.5 * hh - abs(y))
+  if pattern == "fans" { d = min(d, cutd) }
+}
+// Hand-cut stones: corners knocked off, sides not straight, none quite level.
+small = min(hh, S)
+rag = noise("rag", n * 2, octaves = 3)
+nick = pattern == "broken" ? 0 : 0.16 * small * smooth(0.62, 1.0, (abs(x) / (0.5 * w)) * (abs(y) / (0.5 * hh))) * per(id, "nick", 0.2, 1.6)
+joint = (pattern == "broken" ? 0.075 : 0.085) * small + 0.0006
+g = d - joint * per(id, "jw", 0.8, 1.5) - nick - 0.05 * small * rag
+lost = per(id, "lost") < 0.05 * smooth(0.25, 1, age) + 0.20 * smooth(0.1, 0.6, noise("lostzone", 3, octaves = 3)) * smooth(0.4, 1, age)
+stone = smooth(-0.0004, 0.0008, g) * (1 - lost)
+edge = 1 - (1 - smooth(0, 0.16 * small, g)) ^ 2
+tilt = (per(id, "tx", -1, 1) * x + per(id, "ty", -1, 1) * y) * (0.10 + 0.10 * gold)
+h = small * (0.13 * edge + per(id, "up", 0, 0.07)) + tilt + 0.00015 * fine + 0.03 * small * noise("chisel", n * 3, octaves = 3) * edge
+bed = small * (0.030 + 0.03 * fine) - 0.05 * small * lost + 0.00035 * grit
+h = mix(bed, h, stone)
+
+// Every stone was cut from its own block.
+glassy = pattern == "broken" || pattern == "squares"
+c0 = line ? color3 : tone > 0.5 ? color2 : color
+isgold = line * (gold > 0) + (gold > 0.95) * (pattern == "squares")
+isgold = min(isgold, 1)
+vein = noise("vein", n * 1.5, octaves = 5, gain = 0.6)
+col = hue(tint(c0, per(id, "v", 0.70, 1.26) * (1 + 0.10 * vein + 0.05 * grit), per(id, "w", -0.05, 0.05)), per(id, "h", -1, 1) * (glassy ? 14 : 7))
+rough = (glassy ? 0.12 : pattern == "waves" ? 0.42 : 0.55) + 0.08 * vein + per(id, "r", 0, 0.14)
+// Painted plates: a few pieces carry lines or dots.
+if pattern == "broken" {
+  tu = per(id, "pt", 0, TAU)
+  along = x * cos(tu) + y * sin(tu)
+  side = y * cos(tu) - x * sin(tu)
+  deco = per(id, "deco")
+  brush = smooth(0.0035, 0.0020, abs(along + 0.008 * sin(side * 120))) + smooth(0.0016, 0.0006, abs(along - 0.009))
+  pt = tiles(64)
+  dots = smooth(0.0032, 0.0020, hypot(pt.x, pt.y))
+  col = mix(col, tone > 0.5 ? color * 1.0 : color2 * 1.0, 0.85 * clamp(deco < 0.28 ? brush : deco < 0.42 ? dots : 0))
+}
+metal = 0
+leaf = isgold * gold
+col = mix(col, tint(color3, 1.25, 0.02) * per(id, "gv", 0.75, 1.15), leaf)
+metal = leaf * (per(id, "dull") > 0.12)
+rough = mix(rough, 0.20 + 0.06 * vein + per(id, "gr", 0, 0.12), leaf)
+col = mix(col, col * 1.25 + 0.01, 0.25 * smooth(0.20 * small, 0.05 * small, g) * (1 - age))
+
+grout = tint(grout_color, 0.90 + 0.18 * grit + 0.12 * fine + 0.08 * cloud)
+low = 1 - edge
+if age {
+  dirt = cover(0.6 * low + noise("dirt", 4, octaves = 8, gain = 0.62), 0.62 * age, 0.5)
+  col = mix(col, col * rgb(0.50, 0.44, 0.35), 0.60 * dirt)
+  col = mix(col, grout_color * 0.95, 0.30 * cover(noise("film", 6, octaves = 7, gain = 0.65) + 0.3 * low, 0.35 * age, 0.3))
+  grout = mix(grout, #40382c, 0.55 * age * smooth(-0.4, 0.6, cloud))
+  worn_ = noise("worn", 26, octaves = 4, gain = 0.65)
+  rough = mix(rough, 0.78, 0.65 * dirt)
+  metal = metal * (1 - 0.6 * dirt)
+  h -= 0.02 * small * smooth(0.3, 0.8, worn_) * age * stone
+}
+out color = mix(grout * (1 - 0.35 * lost * stone), col, stone)
+out rough = mix(0.93, rough, stone)
+out metal = clamp(metal * stone)
+out height = h

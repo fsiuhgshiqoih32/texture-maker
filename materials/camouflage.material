@@ -1,0 +1,73 @@
+about "Camouflage cloth: soft patches, digital blocks, tiger stripes or sharp splinters."
+group "Cloth and paper"
+color color = #8b8a62 "Lightest, first colour."
+color color2 = #55633a "Second colour."
+color color3 = #5b4632 "Third colour."
+color color4 = #26261f "Darkest colour, on top."
+choice pattern = patches | digital | tiger | splinter "Shape of the spots."
+count size = 4 in 2..10 "Spots across the tile. Higher is smaller."
+dial faded = 0.2 "Washed out and worn."
+dial wrinkles = 0.4 "Folds of the cloth."
+look "Desert": color=#cdb88c, color2=#a98a5e, color3=#8a6a48, color4=#e2d4b2, size=3, faded=0.5
+look "Digital navy": pattern=digital, color=#8d99a6, color2=#4c6076, color3=#2c3b52, color4=#141b28, size=4
+look "Snow": pattern=splinter, color=#e0e2e2, color2=#b9c1c6, color3=#8e979e, color4=#565e66, size=4, faded=0.05
+look "Tiger stripes": pattern=tiger, color=#8c8f58, color2=#4f6339, color3=#6a4e32, color4=#191a17, size=4
+look "Digital desert": pattern=digital, color=#d2bf95, color2=#b2976a, color3=#8f7450, color4=#6b553c, size=6, faded=0.35
+look "Pink paintball": pattern=splinter, color=#f09ab8, color2=#d64a86, color3=#6d2a68, color4=#23182c, size=3, faded=0, wrinkles=0.2
+
+broad = noise("broad", 3, octaves = 6)
+// The mask of one colour: the highest part of its own noise, cut by the wanted shape.
+fn spots(tag, share) {
+  if pattern == "patches" {
+    a, b = warp(tag + "w", size * 2, 0.10 / size, 3)
+    f = noise(tag, size, round(size * 1.35), 4, 0.36, a, b)
+    return cover(f, share, 0.012)
+  }
+  if pattern == "tiger" {
+    a, b = warp(tag + "w", size, 0.16 / size, 3)
+    f = noise(tag, max(1, round(size * 0.5)), size * 3, 3, 0.42, a, b) + 0.22 * noise(tag + "2", size, size * 6, 2, 0.5, a, b)
+    return cover(f, share, 0.014)
+  }
+  if pattern == "digital" {
+    // Read the noise once per block, on a coarse and a finer raster.
+    n = size * 20
+    f = noise(tag, size, round(size * 1.3), 4, 0.62)
+    x = (floor(u * n) + 0.5) / n
+    y = (floor(v * n) + 0.5) / n
+    m = n / 2
+    x2 = (floor(u * m) + 0.5) / m
+    y2 = (floor(v * m) + 0.5) / m
+    return cover(0.55 * at(f, x, y) + 0.45 * at(f, x2, y2) + 0.10 * at(noise(tag + "n", n / 2, octaves = 1), x, y), share, 0)
+  }
+  // Splinters: straight-edged shards.
+  c = cells(tag + "a", size, round(size * 0.8), jitter = 1)
+  d = cells(tag + "b", size * 2, round(size * 1.4), jitter = 1)
+  f = per(c.id, tag + "x", -1, 1) + (2.6 * per(c.id, tag + "tx", -1, 1) * c.x + 2.6 * per(c.id, tag + "ty", -1, 1) * c.y) + 0.45 * per(d.id, tag + "y", -1, 1)
+  return cover(f, share, 0.01)
+}
+m2 = spots("second", 0.46)
+m3 = spots("third", 0.34)
+m4 = spots("fourth", pattern == "tiger" ? 0.27 : 0.20)
+print = mix(mix(mix(color, color2, m2), color3, m3), color4, m4)
+
+// Ripstop: a fine weave with a stronger thread every few millimetres.
+weave = sin(TAU * 168 * u) * sin(TAU * 168 * v)
+grid = max(smooth(0.11, 0.05, abs(u * 42 % 1 - 0.5)), smooth(0.11, 0.05, abs(v * 42 % 1 - 0.5)))
+thread = noise("t1", 170, 24, 3) * 0.5 + noise("t2", 24, 170, 3) * 0.5
+fa, fb = warp("fw", 3, 0.07, 3)
+fold = noise("fold", 3, octaves = 4, gain = 0.45, u = fa, v = fb)
+crease = ridges("crease", 4, octaves = 3, sharp = 5, u = fa, v = fb)
+h = wrinkles * (0.026 * fold + 0.016 * crease) + 0.00035 * grid + 0.00018 * weave + 0.0002 * thread
+high = worn(h, 0.008)
+
+value = 1 + 0.05 * broad + 0.10 * thread + 0.06 * weave + 0.05 * grid
+col = tint(print, value)
+if faded {
+  thin = cover(noise("wear", 5, octaves = 7, gain = 0.65) + 0.8 * high, 0.75 * faded, 0.7)
+  pale = 0.62 * col + 0.38 * mix(grey(col), grey(color), 0.45) + 0.035
+  col = mix(col, pale * 1.12, clamp(0.45 * faded + 0.6 * thin * faded))
+}
+col = col * (1 + 0.14 * high * wrinkles)
+out color = col
+out rough = 0.85 + 0.06 * thread - 0.05 * grid
+out height = h

@@ -1,0 +1,184 @@
+about "Rings of wire linked into mail, or rows of hanging chain."
+group "Metal"
+color color = #9a9894 "Metal of the rings."
+color color2 = #b98a45 "Second metal, for some rows."
+choice weave = mail | rings | chains "How the rings are linked."
+count rings = 10 in 4..24 step 2 "Rings across the tile."
+dial thickness = 0.45 "Thickness of the wire."
+dial second = 0 "Share of the second metal."
+dial rust = 0.2 "Rust, tarnish and dirt."
+dial see_through = 0 "Above a half, the holes are open."
+look "Fine silver": color=#c9cacb, rings=20, thickness=0.25, rust=0
+look "Rusty mail": color=#7d766f, rings=8, thickness=0.6, rust=1
+look "Gold and steel": color=#a9a8a6, color2=#e0ac4c, rings=12, thickness=0.5, second=0.5, rust=0.05
+look "Black knight": weave=rings, color=#3b3b40, color2=#6a2024, rings=8, thickness=0.7, second=0.5, rust=0.1
+look "Hanging chains": weave=chains, color=#8a8783, rings=6, thickness=0.6, rust=0.45
+look "Golden ring curtain": weave=rings, color=#e3b45c, color2=#e3b45c, rings=6, thickness=0.2, rust=0, see_through=1
+
+n = rings
+S = 1 / n
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 165, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+a, b = warp("hang", 3, 0.10 * S, 2)
+h = u * 0 - 9
+id = u * 0
+round_ = u * 0
+turn = u * 0
+row_ = u * 0
+flatw = u * 0
+// One ring seen at a slant: `s` is the distance from the middle of the wire.
+if weave == "mail" {
+  rows_ = 2 * round(n / 0.96)
+  dy = n / rows_
+  X = a * n
+  Y = b * rows_
+  t = mix(0.055, 0.115, thickness)
+  R = 0.492 - t
+  for k in 0..5 {
+    jj = floor(Y) + k - 2
+    ox = 0.5 * (jj % 2)
+    ii = floor(X - ox)
+    pid = (jj % rows_) * 100 + ii % n
+    way = jj % 2 == 0 ? 1 : -1
+    lx = X - ox - ii - 0.5 - per(pid, "jx", -0.02, 0.02)
+    ly = (Y - jj - 0.5 - per(pid, "jy", -0.03, 0.03)) * dy
+    lean = 0.50 + per(pid, "lean", -0.10, 0.10)
+    q = hypot(lx, ly * 1.06) - R
+    s = q / t
+    ph = t * sqrt(clamp(1 - s * s)) + way * lean * ly + per(pid, "roll", -0.12, 0.12) * lx
+    ph = abs(s) < 1 ? ph : -9
+    top = ph > h
+    h = top ? ph : h
+    id = top ? pid : id
+    round_ = top ? 1 - s * s : round_
+    turn = top ? atan2(ly, lx) / TAU + 0.5 : turn
+    row_ = top ? jj % rows_ : row_
+    flatw = top ? s : flatw
+  }
+  odd_ = floor(row_ / 2) % 2
+  groups_ = max(1, round(rows_ / 8))
+}
+if weave == "rings" {
+  // Large rings lie flat side by side, small ones stand between them and hold them.
+  X = a * n
+  Y = b * n
+  t = mix(0.050, 0.100, thickness)
+  R = 0.455 - t
+  ii = floor(X)
+  jj = floor(Y)
+  pid = (jj % n) * 100 + ii % n
+  lx = X - ii - 0.5
+  ly = Y - jj - 0.5
+  s = (hypot(lx, ly) - R) / t
+  h = abs(s) < 1 ? t * sqrt(clamp(1 - s * s)) + 0.06 * (per(pid, "tx", -1, 1) * lx + per(pid, "ty", -1, 1) * ly) : h
+  id = pid
+  round_ = clamp(1 - s * s)
+  turn = atan2(ly, lx) / TAU + 0.5
+  flatw = s
+  row_ = jj % n + ii % n
+  for k in 0..2 {
+    // Links that reach from one large ring to the next, seen from their edge.
+    px = k == 0 ? X - floor(X + 0.5) : X - floor(X) - 0.5
+    py = k == 0 ? Y - floor(Y) - 0.5 : Y - floor(Y + 0.5)
+    along = k == 0 ? px : py
+    aside = k == 0 ? py : px
+    for m in 0..2 {
+      off = (m - 0.5) * 2.1 * t
+      s2 = (aside - off) / (0.95 * t)
+      reach = 0.045 + 2.35 * t
+      ends = clamp(1 - (along / reach) ^ 2)
+      ph = 0.95 * t * sqrt(clamp(1 - s2 * s2)) + 2.0 * t * sqrt(ends) - 0.6 * t
+      ph = abs(s2) < 1 && abs(along) < reach ? ph : -9
+      top = ph > h
+      pid2 = 20000 * (k + 1) + (floor(k == 0 ? X + 0.5 : X) % n) * 100 + (floor(k == 0 ? Y : Y + 0.5) % n) + 9000 * m
+      h = top ? ph : h
+      id = top ? pid2 : id
+      round_ = top ? 1 - s2 * s2 : round_
+      flatw = top ? s2 : flatw
+      row_ = top ? 0.5 : row_
+      turn = top ? 0.5 + 0.2 * along / reach : turn
+    }
+  }
+  odd_ = row_ == 0.5 ? 1 : 0
+  groups_ = 1
+}
+if weave == "chains" {
+  // Hanging chains: links from the front and from the side in turn.
+  links = 2 * max(2, round(n * 0.62))
+  X = a * n + 0.06 * noise("swing", n, 3, 2) 
+  col_ = floor(X) % n
+  Y = b * links / 1 + per(col_, "start")
+  t = mix(0.075, 0.125, thickness)
+  L = n / links                         // step from link to link
+  for k in 0..4 {
+    jj = floor(Y) + k - 1
+    pid = (jj % links) * 100 + col_
+    lx = X - floor(X) - 0.5
+    ly = (Y - jj - 0.5) * L
+    face = (jj + col_) % 2 == 0
+    // A long link: a circle pulled apart.
+    half = 0.5 * L + 0.075
+    R = 0.36 - t
+    sy = max(abs(ly) - half, 0)
+    s1 = (hypot(lx, sy) - R) / t
+    p1 = abs(s1) < 1 ? t * sqrt(clamp(1 - s1 * s1)) : -9
+    reach = half + R + t
+    s2 = lx / t
+    cap_ = clamp(1 - (max(abs(ly) - half, 0) / (R + t)) ^ 2)
+    p2 = abs(s2) < 1 && abs(ly) < reach ? t * sqrt(clamp(1 - s2 * s2)) + (R + t) * sqrt(cap_) * 0.75 - 0.3 * t : -9
+    p2 = abs(ly) > half + R - t * 0.6 && abs(ly) < reach ? p2 : p2
+    ph = face ? p1 + 0.10 * t * per(pid, "z", -1, 1) : p2
+    s = face ? s1 : s2
+    top = ph > h
+    h = top ? ph : h
+    id = top ? pid : id
+    round_ = top ? 1 - s * s : round_
+    flatw = top ? s : flatw
+    turn = top ? (face ? atan2(ly, lx) / TAU + 0.5 : 0.5) : turn
+  }
+  odd_ = floor(col_ / 1) % 2
+  groups_ = 1
+}
+solid = smooth(-3, -2, h)
+// ---- Wire: hammer marks, a joint where it was closed, its own shade of metal.
+marks = noise("marks", 34, octaves = 4, gain = 0.6)
+is2 = second > 0 && (second >= 0.95 || (second <= 0.55 ? odd_ * (per(id, "s2") < 2 * second) : max(odd_, per(id, "s2") < 2 * second - 1)))
+metal_c = is2 ? color2 * 1.0 : color * 1.0
+col = tint(metal_c, per(id, "v", 0.78, 1.12) * (1 + 0.06 * marks + 0.05 * grit), per(id, "w", -0.02, 0.02))
+rough = 0.30 + 0.07 * marks + per(id, "r", -0.05, 0.10)
+where = abs(wrap(turn - per(id, "join")))
+seam_ = smooth(0.012, 0.004, where)
+rivet = smooth(0.055, 0.035, hypot(where * 2.2, flatw * 0.05)) 
+h_ = h + 0.010 * marks * solid
+h_ -= 0.030 * seam_
+col = mix(col, col * 0.35, 0.8 * seam_)
+polish = smooth(0.55, 1.0, round_)
+metal = 1
+col = col * mix(0.70, 1.08, polish)
+// Wires are darkest where they pass below others.
+low = clamp((blur(max(h, -0.25), 0.16 * S) - h) / 0.12 + 0.25) * solid
+col = col * (1 - 0.35 * low)
+if rust {
+  field = noise("rust", 6, octaves = 8, gain = 0.65) + 0.55 * low + 0.40 * per(id, "rr", -1, 1) - 0.25 * polish
+  film = cover(field, 0.85 * rust, 0.35)
+  thick_ = cover(field + 0.4 * marks, 0.52 * rust, 0.12)
+  rc = mix(#6e3517, #a35a26, smooth(-0.4, 0.6, noise("rc", 24, octaves = 5, gain = 0.65)))
+  rc = tint(rc, 1 + 0.18 * grit + 0.15 * fine)
+  isgold = smooth(0.12, 0.30, metal_c.x - metal_c.z)
+  rc = mix(rc, #4a3a20 * (1 + 0.2 * fine), 0.75 * isgold)
+  col = mix(col, col * rgb(0.62, 0.50, 0.40), 0.7 * film)
+  rough = mix(rough, 0.62, 0.8 * film)
+  col = mix(col, rc, 0.92 * thick_)
+  rough = mix(rough, 0.92, thick_)
+  metal = metal * (1 - 0.92 * thick_) * (1 - 0.25 * film)
+  h_ += 0.010 * thick_ * (0.5 + 0.5 * grit)
+}
+// ---- Behind the rings: dark padded cloth.
+cloth = 0.5 + 0.5 * sin(TAU * u * n * 8) * sin(TAU * v * n * 8)
+behind = tint(#1c1815, 0.7 + 0.5 * cloth + 0.2 * fine)
+out color = mix(behind, col, solid)
+out rough = mix(0.96, clamp(rough, 0.12, 1), solid)
+out metal = clamp(metal) * solid
+out height = S * mix(-0.34 + 0.012 * cloth, h_, solid)
+if see_through > 0.5 { out alpha = solid }

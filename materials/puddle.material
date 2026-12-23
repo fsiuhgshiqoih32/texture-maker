@@ -1,0 +1,101 @@
+about "A puddle to lay on a floor or the ground: clear water, muddy water, oil or ice."
+group "Stickers"
+on "asphalt"
+choice kind = clear | muddy | oily | icy "What it is."
+dial size = 0.55 "How wide it is."
+dial ragged = 0.5 "How broken the shore is."
+dial damp = 0.5 "A wet or muddy ring round it."
+dial splashes = 0.35 "Small drops and pools nearby."
+color color = #6b5138 "Colour of the mud and silt."
+look "Rain puddle": kind=clear, size=0.65, ragged=0.55
+look "Small drips": kind=clear, size=0.15, splashes=1, damp=0.3
+look "Muddy": kind=muddy, size=0.65, damp=0.8
+look "Red clay water": kind=muddy, color=#8a4a2c, size=0.55
+look "Oil leak": kind=oily, size=0.5, ragged=0.3, splashes=0.6, damp=0.4
+look "Frozen": kind=icy, size=0.65, ragged=0.45
+look "Snowy rim ice": kind=icy, size=0.75, damp=1, ragged=0.7
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y)
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+fine = noise("fine", 45, octaves = 4, gain = 0.65)
+grit = noise("grit", 120, octaves = 2, gain = 0.7)
+
+// d: distance inside the shore, above 0 is water.
+d = 0.035 + 0.11 * size - r
+lean = rand("lean", 0, 0, TAU)
+for k in 0..10 {
+  way = lean + rand("way", k, -2.6, 2.6)
+  out_ = rand("out", k, 0.03, 0.20) * (0.35 + 0.95 * size)
+  rad = rand("cr", k, 0.02, 0.085) * (0.45 + 0.95 * size)
+  d = soft_max(d, rad - hypot((x - cos(way) * out_) * 0.85, (y - sin(way) * out_) * 1.15), 0.03)
+}
+d += ragged * (0.035 * noise("shore", 5, octaves = 4, gain = 0.55) + 0.010 * noise("lip", 17, octaves = 4, gain = 0.6)) + 0.0015 * fine
+if splashes {
+  for j in 0..2 {
+    f = j == 0 ? 9 : 19
+    c = cells("drop" + j, f, jitter = 1)
+    near_ = smooth(0.43, 0.20, r)
+    on = per(c.id, "on" + j) < splashes * (j == 0 ? 0.30 : 0.22) * near_
+    s = per(c.id, "s" + j, 0.10, 0.34)
+    d = max(d, on ? (s - c.near + 0.07 * fine) / f : -1)
+  }
+}
+
+water = smooth(-0.0015, 0.0015, d)
+deep = smooth(0.0, 0.09, d)
+ring = smooth(-0.015 - 0.055 * damp, 0.0, d + 0.020 * noise("ring", 8, octaves = 5, gain = 0.6)) * (1 - water) * smooth(0, 0.15, damp)
+
+if kind == "clear" {
+  // Water you look through: what lies below gets darker, and the sky is mirrored. Hardly a colour of its own,
+  // but dense enough to hide the bumps below, for water is level.
+  col = mix(#30312d, #232827, deep) * (1 + 0.10 * fine)
+  dirt = cover(noise("silt", 9, octaves = 6, gain = 0.65), 0.22, 0.25) * water * (1 - 0.7 * deep)
+  col = mix(col, color * 0.6, 0.16 * dirt)
+  alpha = water * (0.62 + 0.26 * deep) + ring * 0.40 * (0.7 + 0.3 * fine)
+  col = mix(col, #191816, ring)
+  h = water * 0.0022 * smooth(0.0, 0.009, d)
+  rough = mix(mix(0.9, 0.30, ring), 0.015, water)
+}
+if kind == "muddy" {
+  silt = noise("silt", 6, octaves = 6, gain = 0.6)
+  murk = color * (0.62 + 0.16 * silt - 0.18 * deep)
+  bank = color * (0.80 + 0.30 * fine + 0.25 * grit)
+  col = mix(bank, murk, water)
+  // Thinner at the shore, so the ground shows through.
+  alpha = water * mix(0.60, 0.97, smooth(0.0, 0.035, d)) + ring * clamp(0.55 + 0.45 * fine + 0.3 * grit)
+  h = ring * (0.0035 * clamp(0.5 + fine) + 0.0012 * grit) * (0.4 + damp)
+  rough = mix(mix(0.9, 0.55 + 0.2 * grit, ring), 0.04 + 0.03 * silt, water)
+}
+if kind == "oily" {
+  // Black, with the colours of a thin film where it is shallow.
+  a, b = warp("swirl", 4, 0.09)
+  film = noise("film", 4, octaves = 3, gain = 0.45, u = a, v = b)
+  sheen = hue(#7a2b7a, 560 * film + 260 * d / 0.05)
+  thin_ = smooth(0.05, 0.005, d) * water + 0.45 * smooth(0.25, 0.6, noise("patch", 4, octaves = 3)) * water
+  col = mix(#0b0a08, sheen * 0.55, clamp(thin_))
+  alpha = water * mix(0.55, 0.95, smooth(0.0, 0.03, d)) + ring * 0.45 * (0.7 + 0.5 * fine)
+  col = mix(col, #15120d, ring)
+  h = water * 0.0016 * smooth(0.0, 0.008, d)
+  rough = mix(mix(0.9, 0.45, ring), 0.05 + 0.05 * clamp(film), water)
+}
+if kind == "icy" {
+  milk = noise("milk", 5, octaves = 6, gain = 0.6)
+  frost = cover(noise("frost", 8, octaves = 6, gain = 0.65) + 1.6 * (1 - smooth(0.0, 0.06, d)), 0.34, 0.5)
+  split = cracks("ice", 6, 0.0009, 0.6) * smooth(0.01, 0.04, d)
+  bubble = cells("bubble", 40, jitter = 1)
+  dots = (per(bubble.id, "on") < 0.10) * smooth(0.22, 0.12, bubble.near) * deep
+  col = mix(#5b7480, #9fb4bd, clamp(0.5 + milk))
+  col = mix(col, #e4ebee, clamp(frost * (0.75 + 0.35 * grit)))
+  col = mix(col, #dbe6ea, max(split * 0.8, dots * 0.8))
+  alpha = water * clamp(0.55 + 0.20 * clamp(milk) + 0.35 * frost + 0.3 * split + 0.3 * dots) + ring * clamp(0.45 + 0.55 * grit + 0.3 * fine)
+  col = mix(col, #e8eef2, ring)
+  h = water * (0.0022 * smooth(0.0, 0.012, d) - 0.0005 * split + 0.0006 * frost * grit) + ring * 0.0035 * damp * clamp(0.5 + fine)
+  rough = mix(mix(0.9, 0.75, ring), 0.06 + 0.55 * frost, water)
+}
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough)

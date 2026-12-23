@@ -1,0 +1,137 @@
+about "Ground of a volcano: sharp black rubble, ropy cooled lava, or black sand with pale pumice."
+group "Ground"
+color color = #3a3634 "Dark rock."
+color color2 = #6e4a38 "Rusty, oxidised patches."
+choice kind = rubble | ropy | sand "What the ground is made of."
+count size = 9 in 4..20 "Size of the lumps: higher is smaller."
+dial pores = 0.6 "Gas bubble holes."
+dial oxide = 0.3 "Rusty red patches."
+dial pumice = 0.35 "Pale light stones."
+dial moss = 0 "Grey-green moss and lichen."
+dial glow = 0 "Red heat in the cracks."
+dial wet = 0 "Wet."
+look "Red cinder": color=#4a322b, color2=#8a4a30, oxide=0.85, size=14, pores=0.8
+look "Ropy lava": kind=ropy, color=#2c2a2b, oxide=0.2, pores=0.3
+look "Cooling lava": kind=ropy, color=#211e1e, glow=0.8, oxide=0, pores=0.3
+look "Black beach": kind=sand, color=#2f2d2c, pumice=0.45, size=10, wet=0.35, oxide=0.1
+look "Ash and pumice": kind=sand, color=#56514d, pumice=0.85, size=14, oxide=0.15
+look "Mossy lava field": moss=0.8, oxide=0.15, size=7
+
+fine = noise("fine", 90, octaves = 4, gain = 0.7)
+grit = noise("grit", 220, octaves = 2, gain = 0.8)
+broad = noise("broad", 3, octaves = 5)
+mid = noise("mid", 20, octaves = 4, gain = 0.65)
+tint_ = 0 * u + 1
+gap = 0 * u
+if kind == "rubble" {
+  // Broken clinker: jagged lumps of two sizes heaped on each other, the big ones standing up.
+  h = 0.004 * broad
+  id = 0 * u
+  for k in 0..3 {
+    n = k == 0 ? size : k == 1 ? round(size * 2.1) : round(size * 4.3)
+    a, b = warp("jag" + k, n * 2, 0.16 / n, 3)
+    c = cells("lump" + k, n, jitter = 1, u = a, v = b)
+    keep = per(c.id, "keep") < (k == 0 ? 0.55 : k == 1 ? 0.75 : 0.85)
+    rise = per(c.id, "tall", 0.45, 1.15)
+    slope_ = (per(c.id, "tx", -1, 1) * c.x + per(c.id, "ty", -1, 1) * c.y)
+    body = smooth(0.02, 0.22, c.edge) * keep
+    crag = noise("crag" + k, n * 4, octaves = 4, gain = 0.65)
+    facet = ridges("edge" + k, n * 2, n * 2, octaves = 2, sharp = 2)
+    z = (body * (rise * (0.55 + 0.45 * smooth(0, 0.4, c.edge)) + 0.45 * slope_ + 0.30 * crag + 0.22 * facet)) * (0.55 / n) + (k == 0 ? 0.007 : 0.0)
+    z = body > 0.01 ? z : -0.02 + 0 * u
+    top = z > h
+    id = top ? c.id + 1000 * k + 1 : id
+    h = max(h, z)
+  }
+  tint_ = 1 + per(id, "tone", -0.20, 0.22)
+  gap = clamp((blur(h, 0.016) - h) / 0.010)
+}
+if kind == "ropy" {
+  // The skin of the flow was still moving when it froze: folded into ropes that bulge forward.
+  a, b = warp("flow", 3, 0.07, 4)
+  c, d = warp("flow2", 11, 0.012, 3, a, b)
+  lobe = cells("lobe", 2, 3, jitter = 1, u = c, v = d)
+  bow = (lobe.x ^ 2) * 0.9 + per(lobe.id, "shift", 0, 1)
+  phase = (lobe.y + bow) * per(lobe.id, "freq", 7.0, 11.0) + 0.45 * noise("rope", 9, octaves = 3)
+  rope = sqrt(clamp(1 - abs(2 * frac(phase) - 1) ^ 1.6))
+  swell = smooth(0.0, 0.30, lobe.edge)
+  fade = smooth(-0.75, 0.0, noise("fade", 4, octaves = 4))
+  h = 0.024 * swell + 0.017 * rope * fade * smooth(0.015, 0.10, lobe.edge) + 0.008 * broad
+  crack = smooth(0.022, 0.0, lobe.edge)
+  h -= 0.008 * crack + 0.0016 * cracks("small", 9, 0.0016, 0.45)
+  tint_ = 1 + per(lobe.id, "tone", -0.08, 0.10) + 0.16 * rope * fade - 0.08
+  gap = max(crack, clamp((blur(h, 0.012) - h) / 0.008))
+  vent = smooth(0.050, 0.004, lobe.edge + 0.012 * noise("vent", 24, octaves = 3))
+}
+if kind == "sand" {
+  h = 0.008 * broad + 0.0016 * noise("drift", 9, octaves = 4) + 0.0011 * grit + 0.0006 * fine
+  a, b = warp("jag", size * 6, 0.09 / size, 3)
+  pk = cells("stones", size * 2, jitter = 1, u = a, v = b)
+  big_ = per(pk.id, "r", 0.0, 1.0) ^ 2.2
+  stone = smooth(0.0, 0.05, 0.07 + 0.42 * big_ - pk.near) * (per(pk.id, "on") < 0.55)
+  stone_h = stone * (0.25 + 0.75 * smooth(0.0, 0.3, 0.1 + 0.42 * big_ - pk.near)) * (0.07 + 0.30 * big_) / (size * 2)
+  h += stone_h
+  st2 = pebbles("bits", size * 9, 0.55, 0.28, h)
+  h = st2.x
+  lighter = per(pk.id, "light") < pumice * 0.75
+  tint_ = 1 + 0.45 * grit + 0.20 * per(st2.id, "t", -1, 1) * st2.y + 0.22 * per(pk.id, "tone", -1, 1) * stone
+  gap = clamp((blur(h, 0.008) - h) / 0.004)
+}
+if pores {
+  p1 = cells("pore", 58, jitter = 1)
+  p2 = cells("pore2", 140, jitter = 1)
+  where = smooth(-0.2, 0.55, noise("porezone", 7, octaves = 5) + pores - 0.5)
+  hole = smooth(0.34, 0.14, p1.near) * (per(p1.id, "on") < 0.55 * pores) * where
+  hole = max(hole, 0.8 * smooth(0.36, 0.16, p2.near) * (per(p2.id, "on") < 0.45 * pores) * where)
+  h -= 0.0030 * hole * (kind == "sand" ? 0.3 : 1)
+} else { hole = 0 * u }
+h += 0.0009 * fine + 0.0005 * grit + 0.0012 * mid
+high = clamp((h - blur(h, 0.014)) / 0.006)
+col = color * tint_ * (1 + 0.14 * broad + 0.13 * fine + 0.11 * grit)
+col = col + 0.05 * high * (0.6 + 0.4 * grit)
+rough = 0.86 + 0.07 * grit - 0.06 * mid
+if kind == "ropy" {
+  // Fresh glassy skin: a metallic blue-grey sheen on the crests that weather has not reached.
+  skin = smooth(-0.1, 0.5, noise("glass", 6, octaves = 6, gain = 0.6)) * (1 - gap)
+  col = mix(col, hue(col * 1.6 + #0e1018, 0), 0.35 * skin * high)
+  rough = mix(rough, 0.42 + 0.14 * fine, skin * 0.8)
+}
+if kind == "sand" {
+  if pumice {
+    lightcol = #b0a492 * (0.82 + 0.28 * fine + 0.3 * grit + 0.14 * per(pk.id, "v", -1, 1))
+    col = mix(col, lightcol, stone * lighter)
+    fleck = smooth(0.55, 0.75, noise("fleck", 180, octaves = 2, gain = 0.7)) * pumice
+    col = mix(col, #a89c8c, 0.55 * fleck)
+  }
+}
+if oxide {
+  o = cover(noise("oxide", 4, octaves = 8, gain = 0.66) + 0.35 * high - 0.2 * gap + 0.2 * grit, 0.65 * oxide, 0.35)
+  col = mix(col, color2 * tint_ * (0.8 + 0.35 * fine + 0.3 * grit), o * (0.55 + 0.4 * oxide))
+}
+col = col * (1 - 0.55 * gap) * (1 - 0.45 * hole)
+if moss {
+  tuft = noise("tuft", 100, octaves = 3, gain = 0.8)
+  where = noise("moss", 4, octaves = 8, gain = 0.64) + 2.5 * (h - blur(h, 0.06)) / 0.02 * 0.3
+  m = cover(where, 0.70 * moss, 0.12)
+  col = mix(col, ramp(0.5 + 0.55 * tuft + 0.25 * mid, 0, #3a402c, 0.45, #6a7149, 0.75, #8e9472, 1, #b4b8a0), m * 0.95)
+  rough = mix(rough, 0.96, m)
+  h += m * (0.0050 + 0.0024 * tuft + 0.002 * mid)
+}
+if wet {
+  // Water darkens the ground and lies shining in the hollows first.
+  damp = cover(noise("damp", 4, octaves = 5) + 0.7 * gap - 0.4 * high, 0.35 + 0.65 * wet, 0.35) * min(1, 1.6 * wet)
+  col = col * (1 - 0.35 * damp)
+  rough = mix(rough, 0.14 + 0.10 * fine, damp)
+}
+shine = color * 0
+if glow {
+  // Red heat shows through the deepest cracks.
+  hot = clamp((kind == "ropy" ? vent : gap) * 1.5) * cover(noise("hot", 4, octaves = 6, gain = 0.6) + 0.5 * (kind == "ropy" ? vent : gap), 0.75 * glow, 0.25)
+  hot = clamp(hot + 0.6 * blur(hot, 0.005))
+  shine = ramp(hot * (0.75 + 0.25 * fine), 0, #000000, 0.3, #4a0c02, 0.62, #c93305, 1, #ffae3c)
+  col = mix(col, #24100a, hot * 0.5)
+}
+out glow = shine
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out height = h

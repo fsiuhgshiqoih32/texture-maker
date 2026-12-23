@@ -1,0 +1,191 @@
+about "The sandy bottom of the sea with ripples, shells, starfish, weed and dancing light."
+group "Ground"
+color color = #bda982 "Sand colour."
+dial ripples = 0.5 "Waves the current has drawn into the sand."
+dial shells = 0.35 "Shells and broken pieces of them."
+dial starfish = 0.3 "Starfish."
+dial stones = 0.3 "Pebbles and dead coral."
+dial weed = 0.08 "Seagrass and algae."
+dial light = 0.45 "Net of sunlight on the ground."
+color water = #d2e2ec "Tint of the water above."
+look "Tropical shallows": color=#e6dabd, water=#c4eaf2, light=0.9, ripples=0.8, shells=0.15, weed=0, stones=0.05
+look "Seagrass meadow": weed=0.42, color=#b3a684, water=#b9dbe0, shells=0.1, starfish=0.15, light=0.3
+look "Sea shells": shells=1, ripples=0.1, starfish=0, weed=0, stones=0.2, color=#cdbb98, water=#ffffff, light=0
+look "Deep sea floor": color=#6d7377, water=#6d9dbd, light=0, ripples=0.25, stones=0.7, weed=0, starfish=0.45, shells=0.1
+look "Pebble bottom": stones=1, ripples=0, weed=0, starfish=0, color=#8f866f, shells=0.15, light=0.7, water=#cfe6ea
+look "Starfish garden": starfish=1, color=#d0b98f, water=#c8e2ea, light=0.45, ripples=0.6, shells=0.2, weed=0.05
+
+fine = noise("fine", 36, octaves = 6, gain = 0.62)
+grit = noise("grit", 180, octaves = 3, gain = 0.85)
+swell = noise("swell", 3, octaves = 4)
+hue_ = noise("hue", 5, octaves = 4)
+
+// Ripples: rounded backs with a steep side, that fork and fade.
+a, b = warp("r1", 3, 0.055, 3)
+a, b = warp("r2", 9, 0.012, 2, a, b)
+p = frac(b * 13 + 0.6 * noise("fork", 4, octaves = 2))
+wave = p < 0.68 ? 0.5 - 0.5 * cos(PI * p / 0.68) : 0.5 + 0.5 * cos(PI * (p - 0.68) / 0.32)
+where = smooth(-0.75, 0.35, noise("rwhere", 3, octaves = 3) + 0.9 * ripples - 0.3) * ripples
+h = 0.012 * swell + 0.0115 * wave * where + 0.0014 * fine + 0.0006 * grit
+col = tint(color, 0.92 + 0.10 * fine + 0.16 * grit + 0.06 * swell + 0.16 * (wave - 0.5) * where, 0.03 * hue_)
+dots = cells("dots", 190, jitter = 1)
+dot = per(dots.id, "d")
+col = mix(col, dot < 0.05 ? #4c4640 : #f0ebdd, smooth(0.45, 0.25, dots.near) * (dot < 0.04 || dot > 0.95) * 0.7)
+// Dark, light things gather in the troughs.
+drift = cover(-wave * where + 0.6 * noise("drift", 6, octaves = 6, gain = 0.62), 0.22, 0.35)
+col = mix(col, col * rgb(0.62, 0.60, 0.55), 0.7 * drift)
+rough = 0.86 + 0.05 * grit
+
+if stones {
+  for j in 0..3 {
+    tag = "stone" + j
+    n = j == 0 ? 34 : j == 1 ? 19 : 10
+    a, b = warp(tag + "w", n, 0.10 / n, 2)
+    c = cells(tag, n, jitter = 0.85, u = a, v = b)
+    zone = at(noise("stonezone", 3, octaves = 2), a - c.x / n, b - c.y / n)
+    is = per(c.id, tag + "is") + 0.35 * zone < stones * (1.0 - 0.10 * j) - 0.05
+    turn = per(c.id, tag + "t", 0, PI)
+    ex = c.x * cos(turn) + c.y * sin(turn)
+    ey = (c.y * cos(turn) - c.x * sin(turn)) * per(c.id, tag + "e", 1.05, 1.6)
+    r = per(c.id, tag + "r", 0.28, 0.48)
+    in_ = min(1 - hypot(ex, ey) / r, c.edge * 3)
+    dome = sqrt(clamp(1 - (1 - clamp(in_)) ^ 2))
+    holes = cells(tag + "h", n * 7, u = a, v = b)
+    coral = per(c.id, tag + "k") < 0.3
+    pit = smooth(0.42, 0.2, holes.near) * coral
+    top = blur(h, 0.5 / n) + (0.32 * r * dome - 0.03 * pit * dome) / n - 0.0008
+    m = smooth(0, 0.0012, top - h) * (in_ > 0) * is
+    tone = coral ? #c9bda8 : ramp(per(c.id, tag + "c"), 0, #55585a, 0.4, #85807a, 0.7, #8d7867, 1, #a9a090)
+    vein = smooth(0.55, 0.85, ridges(tag + "v", 18, octaves = 2, sharp = 9)) * (per(c.id, tag + "vv") < 0.35)
+    rock = tint(tone, per(c.id, tag + "v", 0.8, 1.15) * (0.70 + 0.35 * dome) * (1 + 0.16 * fine + 0.12 * grit) * (1 - 0.55 * pit))
+    rock = mix(rock, #d8d2c6, 0.6 * vein * (1 - coral))
+    film = smooth(0.0, 0.6, noise("film", 12, octaves = 5) + 0.3) * 0.4
+    rock = mix(rock, rock * rgb(0.75, 0.85, 0.55), film)
+    col = mix(col * (1 - 0.35 * is * smooth(-0.35, 0, in_)), rock, m)
+    rough = mix(rough, 0.6 + 0.1 * fine, m)
+    h = mix(h, max(h, top), m)
+  }
+}
+
+if shells {
+  for j in 0..3 {
+    tag = "shell" + j
+    n = j == 0 ? 30 : j == 1 ? 17 : 11
+    c = cells(tag, n, jitter = 0.8)
+    is = per(c.id, tag + "is") < shells * (0.95 - 0.12 * j)
+    turn = per(c.id, tag + "t", 0, TAU)
+    r = per(c.id, tag + "r", 0.22, 0.34)
+    x = (c.x * cos(turn) + c.y * sin(turn)) / r
+    y = (c.y * cos(turn) - c.x * sin(turn)) / r
+    snail = per(c.id, tag + "k") < 0.28
+    // Scallop: ribs spread from the hinge at the bottom.
+    ang = atan2(x, y + 0.95)
+    far = hypot(x, y + 0.95)
+    ribs = 0.5 + 0.5 * cos(ang * per(c.id, tag + "rb", 17, 26))
+    edge = 1.55 + 0.35 * cos(ang * 1.5) + 0.04 * ribs
+    fan = min((edge - far) * 1.6, (0.86 - abs(ang)) * far * 2.4 + 0.05)
+    arch = sqrt(clamp(1 - (far / edge * 1.35 - 0.62) ^ 2)) * smooth(0, 0.35, fan)
+    rings = 0.5 + 0.5 * sin(far * 24 + per(c.id, tag + "p", 0, 6))
+    fan_h = 0.52 * arch * (0.86 + 0.14 * ribs) + 0.02 * rings
+    // Turret snail: a cone wound into whorls.
+    wide = 0.46 * (0.5 - 0.5 * y)
+    cone = min((wide - abs(x)) * 2.6, 1 - abs(y))
+    turns = frac(y * 3.2 + 0.32 * x)
+    cone_h = sqrt(clamp(1 - (x / max(wide, 0.02)) ^ 2)) * wide * (0.75 + 0.45 * sqrt(clamp(1 - (2 * turns - 1) ^ 2)))
+    in_ = snail ? cone : fan
+    top = blur(h, 0.4 / n) + (snail ? cone_h * 1.1 : fan_h) * r * 0.8 / n + 0.0004
+    m = smooth(0, 0.10, in_) * is * (c.edge > 0.01)
+    tone = ramp(per(c.id, tag + "c"), 0, #efe6d6, 0.35, #e6c9b0, 0.6, #d79a83, 0.8, #a8785e, 1, #8c7f8a)
+    band = snail ? smooth(0.12, 0.02, abs(turns - 0.02)) : 0.55 * smooth(0.55, 1, rings) + 0.35 * (1 - ribs)
+    s_col = tint(tone, per(c.id, tag + "v", 0.88, 1.08) * (1 + 0.06 * fine)) * (1 - 0.42 * band)
+    col = mix(col * (1 - 0.4 * is * smooth(-0.35, 0, in_)), s_col, m)
+    rough = mix(rough, 0.32 + 0.12 * band, m)
+    h = mix(h, max(h, top), m)
+  }
+  scatter bits (40, each = 2) {
+    keep = rnd() < 0.55 * shells
+    shape = "petal"
+    angle = rnd(0, TAU)
+    length = rnd(0.004, 0.012)
+    width = length * rnd(0.25, 0.5)
+    rise = gauss(0.25)
+    droop = rnd(-0.6, 0.6)
+    z = at(h) + 0.0015
+    color = tint(rnd() < 0.7 ? #ece4d6 : #c99a86, rnd(0.8, 1.05))
+    rough = 0.4
+  }
+  s = draw(bits)
+  col = mix(col, s.color, s.cover)
+  h = mix(h, max(h, s.height), s.cover)
+  rough = mix(rough, 0.4, s.cover)
+}
+
+if starfish {
+  n = 5
+  c = cells("star", n, jitter = 0.75)
+  is = per(c.id, "is") < 0.12 + 0.88 * starfish ^ 1.3
+  r = per(c.id, "r", 0.26, 0.40)
+  ang = atan2(c.y, c.x) + per(c.id, "turn", 0, TAU) + 0.5 * (per(c.id, "curl", -1, 1)) * c.near / r
+  far = c.near / r
+  sector = TAU / 5
+  arm = abs(frac(ang / sector) - 0.5) * sector           // angle away from the middle of an arm
+  side = far * sin(arm)
+  along = far * cos(arm)
+  half = 0.23 * (1 - along) ^ 0.75 + 0.030 * (along < 1)
+  half = along < 1 ? half : 0
+  in_ = (half - side) / 0.23
+  tube = sqrt(clamp(1 - (side / max(half, 0.01)) ^ 2)) * (0.35 + 0.65 * clamp(1 - along))
+  bead = cells("bead", 150, jitter = 0.7)
+  beads = smooth(0.42, 0.12, bead.near)
+  spine = smooth(0.055, 0.02, abs(side - 0.35 * half)) * (frac(along * 13) < 0.6)
+  top = blur(h, 0.05) + (0.20 * tube + 0.012 * beads * tube + 0.018 * spine * tube) * r / n + 0.0008
+  m = smooth(0, 0.12, in_) * is
+  tone = ramp(per(c.id, "tone"), 0, #b8452c, 0.35, #d0703a, 0.6, #c79a52, 0.8, #8c4a63, 1, #5f6f94)
+  s_col = tint(tone, per(c.id, "sv", 0.9, 1.12) * (0.62 + 0.45 * tube) * (0.85 + 0.35 * beads))
+  s_col = mix(s_col, #efd9b6, 0.65 * max(spine, 0.35 * beads * (along > 0.6)))
+  col = mix(col * (1 - 0.45 * is * smooth(-0.55, 0, in_)), s_col, m)
+  rough = mix(rough, 0.62, m)
+  h = mix(h, max(h, top), m)
+}
+
+if weed {
+  zone = cover(noise("weed", 5, octaves = 6, gain = 0.62), 0.03 + 0.85 * weed, 0.16)
+  scatter plants (44, each = 7) {
+    keep = same(tag = "is") < at(zone) * (0.60 + 0.35 * weed)
+    shape = "blade"
+    x += gauss(0.004)
+    y += gauss(0.004)
+    // All lean with the current.
+    angle = 0.5 + 0.6 * at(swell) + gauss(0.45)
+    length = rnd(0.045, 0.125) * (0.55 + 0.75 * weed)
+    width = rnd(0.0016, 0.0034)
+    rise = rnd(0.35, 1.1)
+    droop = rnd(0.4, 1.2)
+    bend = gauss(0.22)
+    crease = 0.15
+    z = at(h)
+    color = tint(mix(#3f5f2c, #8a9348, rnd()), rnd(0.55, 1.25), gauss(0.06))
+    tip = rnd() < 0.3 ? 0.3 : 0
+    tip_color = #8a6f45
+    rough = 0.45
+  }
+  g = draw(plants)
+  col = mix(col * (1 - 0.45 * blur(g.cover, 0.008)), g.color * (0.75 + 0.4 * smooth(0, 0.04, g.height - h)), g.cover)
+  h = mix(h, max(h, h + 0.22 * (g.height - h)), g.cover)
+  rough = mix(rough, 0.5, g.cover)
+  out normal = mix(normals(h), g.normal, 0.8 * g.cover)
+}
+col = col * mix(#ffffff, water, 0.8)
+if light {
+  // Sunlight bent by the waves above: a net with bright knots.
+  a, b = warp("c1", 5, 0.035, 3)
+  n1 = cells("net", 7, jitter = 1, u = a, v = b)
+  a, b = warp("c2", 6, 0.035, 3)
+  n2 = cells("net2", 11, jitter = 1, u = a, v = b)
+  net = exp(-n1.edge / 0.045) + 0.6 * exp(-n2.edge / 0.07) * smooth(0.5, 0, n1.edge)
+  net = net * (0.65 + 0.5 * noise("beam", 4, octaves = 3))
+  col = col * (1 - 0.18 * light + 1.05 * light * clamp(net))
+}
+out color = clamp(col, 0, 0.95)
+out rough = rough
+out height = h

@@ -1,0 +1,145 @@
+about "Six-sided basalt columns, seen from above like a giant staircase or from the front as a cliff."
+group "Rock"
+color color = #5b5a5c "Rock colour."
+choice view = top | side "Standing on the columns, or looking at the cliff."
+count columns = 6 in 3..14 "Columns across the tile."
+dial steps = 0.5 "How much their heights differ."
+dial weather = 0.4 "Rounded edges, cracks and pale stains."
+dial moss = 0.15 "Moss and lichen."
+dial wet = 0 "Sea water in the hollows, dark wet stone."
+dial heat = 0 "Lava glowing in the gaps."
+look "Basalt cliff": view=side, columns=7, color=#55534f, moss=0.2, steps=0.6
+look "Sea spray": wet=0.95, moss=0, color=#4c4e53, steps=0.65, columns=5
+look "Mossy steps": moss=0.9, columns=5, steps=0.7, weather=0.6
+look "Lava columns": heat=0.9, color=#33302f, moss=0, steps=0.7, columns=6, weather=0.2
+look "Pale organ pipes": view=side, columns=12, color=#a3917a, weather=0.8, moss=0, steps=0.25
+look "Flat paving": steps=0.02, columns=9, weather=0.9, color=#77726b, moss=0.3
+look "Burning cliff": view=side, columns=5, heat=0.8, color=#2f2b2c, moss=0, steps=0.8
+
+k = columns
+fine = noise("fine", 40, octaves = 6, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+pores = cells("pores", 110, jitter = 1)
+pore = smooth(0.42, 0.18, pores.near) * (per(pores.id, "p") < 0.35)
+
+if view == "top" {
+  a, b = warp("w0", max(2, floor(k / 2)), 0.16 / k, 1)
+  a, b = warp("w", k, 0.17 / k, 1, a, b)
+  a, b = warp("rag", k * 8, 0.006 / k, 3, a, b)
+  t = hexes(k, a, b)
+  id = t.id
+  cx = t.x * k
+  cy = t.y * k
+  e = t.d - (0.012 + 0.03 * weather) / k
+  zone = at(noise("zone", 2, octaves = 3), a - t.x, b - t.y)
+  level = 0.55 * per(id, "z") + 0.45 * (0.5 + 0.7 * zone)
+  tall = (0.02 + 0.62 * steps * level) / k
+  lean = (per(id, "x", -1, 1) * cx + per(id, "y", -1, 1) * cy) * (0.03 + 0.05 * steps)
+  // Tops are often dished like a saucer, or slightly domed.
+  dish = per(id, "dish", -0.10, 0.05) * (1 - (hypot(cx, cy) / 0.55) ^ 2)
+  round_ = (0.010 + 0.045 * weather) / k
+  rim = sqrt(clamp(1 - (1 - clamp(e / round_)) ^ 2))
+  body = smooth(-0.0012, 0.0012, e)
+  gap = -0.10 / k
+  h = mix(gap, tall + (lean + dish) / k - (1 - rim) * round_ * 0.8, body)
+  place = clamp(e * k * 3)
+  low = 0.5 - level
+  // Higher neighbours keep the light away.
+  drop = smooth(0.01 / k, 0.17 / k, blur(tall, 0.09 / k) - tall)
+  joint = 0 * u
+} else {
+  // Uneven widths: the grid is squeezed and stretched, the same all the way down.
+  sway = 0.10 / k * noise("sway", 2, 3, 2, 0.3)
+  a = u + 0.32 / k * at(noise("wide", k, 2, 1), u, 0.37) + sway + 0.004 / k * noise("rag", 12, 40, 3)
+  x = a * k
+  i = floor(x)
+  f = x - i - 0.5
+  id = i % k
+  // Three flat faces of the six-sided column.
+  p1 = per(id, "p1", -0.32, -0.08)
+  p2 = per(id, "p2", 0.10, 0.34)
+  s1 = per(id, "s1", 0.5, 1.1)
+  s2 = per(id, "s2", 0.5, 1.1)
+  tip = per(id, "tip", -0.25, 0.25)
+  face_ = f < p1 ? 0 : f < p2 ? 1 : 2
+  prof = -s1 * max(p1 - f, 0) - s2 * max(f - p2, 0) + tip * clamp(f, p1, p2)
+  // Cross joints cut every column into drums.
+  m = 3 + floor(per(id, "drums", 0, 3.99))
+  y = v * m + per(id, "off") + 0.10 * per(id, "slant", -1, 1) * f + 0.03 * noise("jo", k * 2, 6, 3)
+  j = floor(y)
+  q = y - j
+  drum = id * 16 + j % m
+  e = (0.5 - abs(f) - 0.012 - 0.02 * weather) / k
+  ej = min(q, 1 - q) / m
+  joint = smooth(0.0030 + 0.003 * weather, 0.0008, ej) * (per(drum, "open") < 0.8)
+  body = smooth(-0.0012, 0.0012, e)
+  // Now and then a drum has broken away.
+  gone = per(drum, "gone") < 0.10 + 0.12 * steps
+  z = per(id, "z") * 0.55 * steps + 0.05 * per(drum, "dz", -1, 1) - 0.40 * gone * (0.3 + 0.7 * steps) + gone * 0.12 * noise("break", 14, octaves = 4)
+  round_ = (0.012 + 0.05 * weather) / k
+  rim = sqrt(clamp(1 - (1 - clamp(min(e, ej + 0.004) / round_)) ^ 2))
+  h = mix(-0.22 / k, (0.18 + 0.42 * prof + 0.26 * z - 0.05 * joint) / k - (1 - rim) * round_ * 0.5, body)
+  place = clamp(e * k * 3)
+  drop = 0 * u
+  id = drum * 4 + face_
+  level = 0.5
+}
+h += 0.0016 * fine * body + 0.0006 * grit - 0.0010 * pore * body
+chip = smooth(0.3, 0.8, noise("chip", 22, octaves = 4)) * (1 - place) * weather * body
+h -= 0.006 * chip
+crack = cracks("crack", 6, 0.0030, 0.15 + 0.55 * weather) * body
+h -= 0.004 * crack
+
+edge = worn(h, 0.006)
+col = tint(color, clamp(0.92 + 0.16 * per(id, "v", -1, 1) + 0.12 * cloud + 0.14 * fine + 0.12 * grit + 0.16 * edge, 0.15, 2), 0.05 * per(id, "wa", -1, 1))
+col = col * (1 - 0.45 * pore) * (1 - 0.60 * drop) * (view == "top" ? 0.74 + 0.36 * smooth(0, 1, level) : 0.93 + 0.12 * (face_ - 1))
+rough = 0.80 + 0.06 * grit + 0.05 * fine
+stain = cover(noise("stain", 5, view == "side" ? 2 : 5, 7, 0.6) + 0.25 * edge, 0.55 * weather, 0.35)
+col = mix(col, mix(color, #aaa49a, 0.6) * (0.95 + 0.2 * fine), 0.55 * stain * body)
+rust = cover(noise("rust", 6, view == "side" ? 3 : 6, 7, 0.62), 0.22 * weather, 0.3)
+col = mix(col, col * rgb(1.25, 0.85, 0.55), 0.6 * rust)
+col = mix(col, color * 0.14, 0.85 * max(crack, joint))
+col = mix(color * rgb(0.16, 0.15, 0.14), col, body)
+
+if moss {
+  shelter = (1 - place) * 0.9 + (view == "top" ? 0.7 * (0.6 - level) : 0.3 * joint)
+  m_ = cover(noise("moss", 5, octaves = 7, gain = 0.6) + shelter, 0.72 * moss, 0.16)
+  tuft = noise("tuft", 90, octaves = 3, gain = 0.8)
+  col = mix(col, ramp(0.45 + 0.6 * tuft + 0.2 * cloud, 0, #2b3312, 0.5, #5e7131, 1, #a0a65c), 0.93 * m_)
+  h += 0.0030 * m_ * (1.1 + tuft)
+  rough = mix(rough, 0.96, m_)
+  l = cells("lichen", 16, jitter = 1)
+  sp = smooth(0.05, 0.0, l.near - per(l.id, "lr", 0, 0.38) + 0.10 * fine) * (per(l.id, "li") < 0.35 * moss + 0.1) * body
+  col = mix(col, mix(#b7b59f, #c08a3c, per(l.id, "lc") < 0.25) * (0.9 + 0.25 * grit), 0.65 * sp * (1 - m_))
+}
+if wet {
+  damp = clamp(wet * (0.9 + 0.3 * cloud))
+  col = col * (1 - 0.42 * damp)
+  rough = mix(rough, 0.26 + 0.08 * fine, 0.85 * damp)
+  if view == "top" {
+    // Water stands in the dished tops and in the gaps.
+    pool_level = tall + (per(id, "pool", -0.09, 0.035) + 0.02 * wet) / k
+    pool = smooth(0, 0.0010, pool_level - h) * smooth(0.0, 0.05 / k, e + 0.02 / k * fine)
+    gap_level = -0.055 / k
+    sea = smooth(0, 0.001, gap_level - h)
+    h = max(h, max(pool * pool_level, sea * gap_level - (1 - sea)))
+    col = mix(col, col * rgb(0.42, 0.62, 0.74) + rgb(0.004, 0.012, 0.018), max(pool, sea))
+    rough = mix(rough, 0.04, max(pool, sea))
+  }
+}
+if heat {
+  hot = view == "top" ? smooth(-0.045 / k, -0.095 / k, h) : 1 - body
+  far = max(e, 0) * k
+  halo = exp(-far / 0.07) * (view == "top" ? exp(-max(h, 0) * k * 3) : 1)
+  flow = noise("flow", 7, octaves = 5, gain = 0.6)
+  t = clamp((1 - body) * (0.75 + 0.45 * flow))
+  fire = mix(#7a1404, #ff6a1a, smooth(0.1, 0.6, t))
+  fire = mix(fire, #ffd27a, smooth(0.6, 1, t))
+  spill = max(crack, joint) * smooth(-0.1, 0.6, flow)
+  out glow = heat * (fire * (1 - body) + #ff4a10 * (0.32 * halo * body + 0.55 * spill * body))
+  col = mix(col, #6a1c08, 0.7 * heat * (1 - body))
+}
+out color = col
+out rough = rough
+out height = h

@@ -1,0 +1,59 @@
+[package]
+name = "texture-maker"
+version = "1.3.0"
+edition = "2024"
+description = "Seamless PBR textures for games, made by sliders or by an AI assistant."
+license = "MIT"
+repository = "https://github.com/fsiuhgshiqoih32/texture-maker"
+publish = false
+default-run = "texture-maker"
+
+[lib]
+name = "texmaker"
+path = "src/lib.rs"
+
+[[bin]]
+name = "texture-maker"
+path = "src/bin/window/main.rs"
+
+[[bin]]
+name = "texmaker"
+path = "src/bin/texmaker.rs"
+
+[dependencies]
+ab_glyph = "0.2"
+base64 = "0.22"
+crc32fast = "1"
+dirs = "6"
+flate2 = "1"
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow"] }
+epaint_default_fonts = "0.38"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif", "tiff", "rayon"] }
+png = "0.18"
+rayon = "1"
+rfd = "0.18"
+rustfft = "6"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[features]
+# Lets a script use the window, for testing.
+drive = []
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev]
+opt-level = 2
+
+# For working on the app: compiles much faster, runs nearly as fast.
+[profile.quick]
+inherits = "release"
+lto = "off"
+incremental = true
+codegen-units = 64
+strip = false

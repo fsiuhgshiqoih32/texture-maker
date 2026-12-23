@@ -1,0 +1,127 @@
+about "Glass that has melted and run: glowing and soft, or cooled, swirled and cracked."
+group "Rock"
+color color = #3f7f7a "Glass colour."
+color swirl_color = #a9d6c4 "Second colour, stirred in."
+count size = 4 in 2..10 "Folds across the tile."
+dial flow = 0.6 "0 = a calm pool, 1 = thick folds piled on each other."
+dial heat = 0.3 "How hot it still is."
+dial bubbles = 0.35 "Air trapped inside."
+dial cracks = 0.2 "Cracks from cooling too fast."
+dial sand = 0 "Sand and ash baked onto it."
+look "Furnace glass": heat=0.68, color=#6a2a12, swirl_color=#ff9a3a, cracks=0, sand=0, flow=0.75, size=3
+look "Desert glass": color=#b9b878, swirl_color=#e6e0ae, heat=0, sand=0.75, flow=0.35, bubbles=0.7, cracks=0.1
+look "Crackle glass": color=#2f86ae, swirl_color=#8fd0e2, cracks=1, flow=0, heat=0, bubbles=0, sand=0, size=2
+look "Cobalt swirl": color=#1f3f9a, swirl_color=#e3e6ee, heat=0, cracks=0, flow=0.25, size=2, bubbles=0.1, sand=0
+look "Cooling slag": color=#2b2926, swirl_color=#5a4f45, heat=0.6, cracks=0.8, sand=0.4, size=5, flow=0.9
+look "Bottle green": color=#2f6a38, swirl_color=#6aa85a, heat=0, bubbles=1, flow=0.45, cracks=0, sand=0, size=5
+look "Star forge": color=#2f1a6a, swirl_color=#ff5ac8, heat=0.5, cracks=0.5, flow=0.5, size=4, sand=0
+
+k = size
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 4)
+a, b = warp("w1", 2, 0.12 / k * 2, 2)
+a, b = warp("w2", k * 2, 0.10 / k, 2, a, b)
+
+// Layers of thick glass that have slid over one another. Each ends in a round lip.
+h = 0.004 * cloud
+lip = 0 * u
+depth_ = 0.5 + 0 * u
+layer = 0 * u
+seam = 0 * u
+for j in 0..4 {
+  tag = "fold" + j
+  f = noise(tag, k, round(k * 1.6), 2, 0.30, a, b) + 0.25 * noise(tag + "b", 2, octaves = 1)
+  edge = f - (-0.15 + 0.22 * j)
+  s = slope(f)
+  d = edge / max(hypot(s.x, s.y), 1.2 * k)                   // distance from the lip, in tile widths
+  r = (0.05 + 0.10 * flow) / k
+  t = clamp(d / r)
+  body = sqrt(clamp(1 - (1 - t) ^ 2))
+  top = h + body * r * (0.30 + 0.75 * flow) * (1 + 0.18 * noise(tag + "z", k * 2, octaves = 2))
+  here = d > 0
+  h = here ? top : h
+  lip = here ? smooth(1, 0.15, t) : lip * smooth(-1.6 * r, 0, -d + 0 * u) + 0 * u
+  depth_ = here ? mix(0.15, 0.85, t) : depth_ * (0.45 + 0.55 * smooth(0, 1.6 * r, -d))
+  layer = here ? j + 1 : layer
+  under = smooth(1.5 * pixel, -1.5 * pixel, d)
+  seam = under * max(seam, smooth(0.75 * r, 0, -d))      // the glass is hottest where it still flows
+}
+h = 0.78 * blur(h, 0.0022 + 0.004 * (1 - flow))
+// Soft dents and ripples in the skin.
+wave = noise("wave", k * 3, octaves = 2)
+h += 0.0040 / k * 4 * (0.4 + 0.6 * flow) * wave * 0.35 + 0.0012 * noise("pull", 7, 24, 2, 0.4, a, b) * flow
+
+// Colours that were stirred while it was liquid.
+sa, sb = warp("s1", 2, 0.22, 2)
+sa, sb = warp("s2", 4, 0.10, 2, sa, sb)
+sa, sb = warp("s3", 11, 0.025, 2, sa, sb)
+band = noise("band", 2, 11, 4, 0.6, sa, sb) + 0.35 * noise("band2", 5, 34, 3, 0.6, sa, sb)
+swirl = cover(band, 0.34, 0.45)
+thread = ridges("thread", 3, 9, octaves = 3, sharp = 9, u = sa, v = sb)
+light_in = clamp(0.30 + 0.55 * (1 - depth_) + 0.25 * lip + 0.20 * cloud)      // thin glass is lighter
+col = mix(color * 0.32, color * 1.15, light_in)
+col = mix(col, swirl_color * mix(0.55, 1.05, light_in), 0.75 * swirl)
+col = mix(col, swirl_color, 0.35 * thread)
+col = tint(col, 1 + 0.08 * per(layer, "v", -1, 1) + 0.05 * fine)
+rough = 0.045 + 0.03 * cloud + 0.05 * swirl + 0.02 * fine
+
+if bubbles {
+  for j in 0..3 {
+    tag = "bub" + j
+    n = j == 0 ? 11 : j == 1 ? 23 : 48
+    c = cells(tag, n, u = a, v = b)
+    r = per(c.id, tag + "r", 0.08, 0.34) * (per(c.id, tag + "p") < 0.08 + 0.55 * bubbles)
+    ring = smooth(r, r * 0.86, c.near) * (r > 0)
+    wall = smooth(r * 0.55, r * 0.95, c.near) * ring
+    shine = smooth(r * 0.30, r * 0.12, hypot(c.x + 0.35 * r, c.y + 0.35 * r)) * ring
+    col = mix(col, mix(swirl_color, #ffffff, 0.3), ring * (0.10 + 0.45 * wall))
+    col = mix(col, #ffffff, 0.55 * shine)
+    // Some have reached the skin.
+    open_ = per(c.id, tag + "o") < 0.35
+    h += open_ * ring * 0.30 * sqrt(clamp(1 - (c.near / max(r, 0.01)) ^ 2)) * r / n
+  }
+}
+line_ = 0 * u
+if cracks {
+  // Fine crackle, and white shells of light where a crack runs deep.
+  c1 = cells("cr1", 7, jitter = 1, u = a, v = b)
+  c2 = cells("cr2", 16, jitter = 1, u = a, v = b)
+  where = smooth(-0.6, 0.4, noise("cw", 3, octaves = 3) + 1.9 * cracks - 0.95)
+  where2 = smooth(-0.3, 0.5, noise("cw2", 4, octaves = 3) + 1.7 * cracks - 1.15)
+  l1 = smooth(0.0034, 0.0010, c1.edge / 7) * where
+  l2 = smooth(0.0028, 0.0008, c2.edge / 16) * where2
+  line_ = max(l1, 0.8 * l2)
+  shell_ = exp(-c1.edge / 7 / 0.010) * where * per(c1.id, "side") + 0.7 * exp(-c2.edge / 16 / 0.006) * where2 * per(c2.id, "side")
+  col = mix(col, mix(swirl_color, #ffffff, 0.6), clamp(0.75 * shell_ * (0.7 + 0.4 * fine)))
+  col = mix(col, mix(color * 0.25, #ffffff, 0.35), 0.75 * line_)
+  rough = mix(rough, 0.35, 0.8 * line_)
+  h += 0.0016 * (per(c1.id, "z") * where + 0.5 * per(c2.id, "z") * where2) - 0.0012 * line_
+}
+crust = 0 * u
+if sand {
+  low = worn(h, 0.02)
+  crust = cover(noise("sand", 5, octaves = 7, gain = 0.62) - 0.35 * low + 0.15 * grit, 0.75 * sand, 0.16)
+  bead = cells("bead", 120, jitter = 1)
+  bits = smooth(0.5, 0.15, bead.near)
+  tone = tint(ramp(per(bead.id, "c"), 0, #8a7350, 0.5, #b89c6c, 1, #d8c49a), 0.65 + 0.40 * bits + 0.2 * grit)
+  col = mix(col, tone, 0.92 * crust)
+  rough = mix(rough, 0.85, crust)
+  h += crust * (0.0012 + 0.0016 * bits)
+}
+if heat {
+  // Hot inside, cooler at the lips and where the skin is thin or crusted. The glow takes the hue of
+  // a strong second colour; next to a pale one it is orange.
+  strong = smooth(0.12, 0.22, grey(abs(swirl_color - grey(swirl_color))))
+  ember = mix(#ff5410, saturate(swirl_color, 1.6), 0.9 * strong)
+  skin = noise("skin", 6, octaves = 7, gain = 0.62)
+  t = 1.35 * heat - 0.62 + 0.85 * seam ^ 1.5 + 0.35 * (depth_ - 0.55) + 0.18 * cloud + 0.26 * skin + 0.18 * band - 0.25 * lip - 0.6 * crust * (1 - 0.5 * heat)
+  t = clamp(t + 0.45 * line_ * smooth(0.1, 0.5, heat)) * smooth(0, 0.3, heat)
+  fire = mix(ember * rgb(0.35, 0.10, 0.10), ember * rgb(0.95, 0.65, 0.65), smooth(0.0, 0.5, t))
+  fire = mix(fire, mix(ember, #ffbe4a, 0.55 - 0.35 * strong), smooth(0.45, 1.0, t))
+  out glow = fire * smooth(0.0, 0.7, t) * (0.62 + 0.30 * t)
+  col = mix(col, ember * 0.10, 0.92 * smooth(0.05, 0.45, t))
+}
+out color = col
+out rough = rough
+out height = h

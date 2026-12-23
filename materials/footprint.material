@@ -1,0 +1,185 @@
+about "Footprints to walk across a floor: boots, shoes, bare feet or paws, in mud, blood, water or pressed into snow."
+group "Stickers"
+on "concrete"
+choice form = boot | sneaker | bare | paw | hoof "Whose foot."
+choice print = one | pair | trail "One print, left and right, or a walking line."
+choice made = mud | blood | wet | pressed "What it was made with."
+dial size = 0.5 "How big the feet are."
+dial clean = 0.6 "How complete the print is."
+dial turn = 0.5 "Which way they walk."
+color color = #4a3823 "Colour of what was stepped in."
+look "Muddy boots": form=boot, print=pair
+look "Bloody bare feet": form=bare, print=trail, made=blood, color=#5e0a07
+look "Wet sneakers": form=sneaker, print=trail, made=wet, color=#2b2a27
+look "Boot in snow": form=boot, print=one, made=pressed, color=#aebccb, size=0.85
+look "Wolf tracks": form=paw, print=trail, color=#3a2c1d
+look "Deer tracks": form=hoof, print=trail, color=#43331f, size=0.55
+look "One clean boot": form=boot, print=one, clean=1, size=0.9
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 110, octaves = 2, gain = 0.7)
+blot = noise("blot", 9, octaves = 5, gain = 0.65)
+
+// Distance into an ellipse, about in tile units (positive inside).
+fn oval(px, py, cx, cy, rx, ry) {
+  q = hypot((px - cx) / rx, (py - cy) / ry)
+  return (1 - q) * min(rx, ry)
+}
+
+// One foot. p runs across (inner side positive), q from heel (+) to toe (-), in foot lengths.
+fn sole(p, q) {
+  d = -1
+  tread = 1
+  if form == "boot" {
+    fore = oval(p, q, 0.015, -0.19, 0.195, 0.31)
+    mid = oval(p, q, -0.02, 0.06, 0.135, 0.22)
+    heel = oval(p, q, -0.005, 0.32, 0.155, 0.19)
+    d = max(fore, mid, heel)
+    // Heel block stands apart from the sole.
+    gap = smooth(0.012, 0.024, abs(q - 0.175 - 0.05 * p))
+    bars = smooth(0.22, 0.42, abs(frac((q + 0.55 * abs(p)) * 13) - 0.5) * 2)
+    rim = smooth(0.030, 0.042, d)
+    middle = smooth(0.012, 0.020, abs(p - 0.01))
+    tread = gap * mix(1, bars * (middle * 0.65 + 0.35), rim)
+  }
+  if form == "sneaker" {
+    fore = oval(p, q, 0.01, -0.20, 0.175, 0.31)
+    mid = oval(p, q, -0.02, 0.07, 0.110, 0.24)
+    heel = oval(p, q, -0.005, 0.31, 0.135, 0.20)
+    d = max(fore, mid, heel)
+    rings = abs(frac(hypot(p * 1.5, q + (q < 0.05 ? 0.21 : -0.31)) * 17 + 0.1) - 0.5) * 2
+    rim = smooth(0.022, 0.032, d)
+    tread = mix(1, smooth(0.30, 0.55, rings), rim) * smooth(0.010, 0.018, abs(q - 0.06))
+  }
+  if form == "bare" {
+    ball = oval(p, q, 0.0, -0.17, 0.17, 0.17)
+    heel = oval(p, q, -0.015, 0.32, 0.125, 0.165)
+    side = oval(p, q, -0.075, 0.08, 0.070, 0.27)
+    d = soft_max(soft_max(ball, heel, 0.02), side, 0.035)
+    big_toe = oval(p, q, 0.085, -0.415, 0.062, 0.082)
+    t2 = oval(p, q, -0.012, -0.425, 0.037, 0.050)
+    t3 = oval(p, q, -0.078, -0.397, 0.033, 0.045)
+    t4 = oval(p, q, -0.132, -0.357, 0.030, 0.041)
+    t5 = oval(p, q, -0.172, -0.303, 0.027, 0.036)
+    d = max(d, big_toe, t2, t3, t4)
+    d = max(d, t5)
+    tread = 0.86 + 0.14 * sin(TAU * (q * 34 + 2.2 * noise("print", 9, octaves = 2)))
+  }
+  if form == "paw" {
+    pad = max(oval(p, q, 0, 0.13, 0.20, 0.155), oval(p, q, -0.105, 0.20, 0.095, 0.11), oval(p, q, 0.105, 0.20, 0.095, 0.11))
+    t1 = oval(p, q, -0.235, -0.065, 0.078, 0.112)
+    t2 = oval(p, q, -0.090, -0.235, 0.080, 0.120)
+    t3 = oval(p, q, 0.090, -0.235, 0.080, 0.120)
+    t4 = oval(p, q, 0.235, -0.065, 0.078, 0.112)
+    d = max(pad, t1, t2, t3)
+    d = max(d, t4)
+    // Claw tips ahead of each toe.
+    c1 = oval(p, q, -0.285, -0.215, 0.020, 0.048)
+    c2 = oval(p, q, -0.105, -0.405, 0.020, 0.052)
+    c3 = oval(p, q, 0.105, -0.405, 0.020, 0.052)
+    c4 = oval(p, q, 0.285, -0.215, 0.020, 0.048)
+    d = max(d, c1, c2, c3)
+    d = max(d, c4)
+    tread = 1
+  }
+  if form == "hoof" {
+    // Two pointed halves with a split between them.
+    half_l = oval(p, q, -0.115, 0.0, 0.130, 0.38 - 0.0)
+    half_r = oval(p, q, 0.115, 0.0, 0.130, 0.38)
+    taper = (0.14 + 0.36 * clamp(q + 0.55)) - abs(p)
+    split_ = abs(p) - (0.016 + 0.030 * clamp(-q * 1.8))
+    d = min(max(half_l, half_r), min(taper, split_))
+    tread = 0.75 + 0.25 * smooth(0.02, 0.07, d)
+  }
+  return d, tread
+}
+
+cover_ = 0 * u
+deep = 0 * u
+press = 0 * u
+many = 1
+long = 0.30 + 0.34 * size
+if print == "pair" {
+  many = 2
+  long = 0.26 + 0.24 * size
+}
+if print == "trail" {
+  many = round(6 - 2.6 * size)
+  long = 0.155 + 0.13 * size
+}
+way = (turn - 0.5) * PI * 1.75
+// Walking frame: a to the right of the walker, b backwards.
+a_ = x * cos(way) + y * sin(way)
+b_ = y * cos(way) - x * sin(way)
+for k in 0..7 {
+  if k < many {
+    side = k % 2 == 0 ? -1 : 1
+    cx = 0
+    cy = 0
+    if print == "pair" {
+      cx = side * long * 0.34
+      cy = side * 0.045
+    }
+    if print == "trail" {
+      span = 0.82 - long
+      cx = side * long * (form == "paw" || form == "hoof" ? 0.24 : 0.36) + rand("jx", k, -0.012, 0.012)
+      cy = span * (k / (many - 1) - 0.5) + rand("jy", k, -0.015, 0.015)
+    }
+    toe_out = side * (form == "paw" || form == "hoof" ? 0.04 : 0.11) + rand("twist", k, -0.07, 0.07)
+    dx = a_ - cx
+    dy = b_ - cy
+    p = (dx * cos(toe_out) + dy * sin(toe_out)) / long
+    q = (dy * cos(toe_out) - dx * sin(toe_out)) / long
+    // The left foot is the mirror of the right.
+    s = sole(p * -side, q)
+    d = s.x * long + 0.0022 * fine * (made == "pressed" ? 1.6 : 1)
+    inside = smooth(-0.0012, 0.0012, d)
+    fade = made == "wet" && print == "trail" ? 1 - 0.55 * (many - 1 - k) / many : 1
+    cover_ = max(cover_, inside * s.y * fade)
+    deep = max(deep, inside * smooth(0, 0.05 * long / 0.5, d) * fade)
+    press = max(press, smooth(-0.035 * long / 0.4, 0.012 * long / 0.4, d) * fade)
+  }
+}
+
+// Parts that did not touch.
+lost = smooth(0.0, 0.25, blot + 0.45 * noise("lost", 22, octaves = 4) - 0.50 + 1.35 * clean)
+h = 0 * u
+col = color * 1.0
+alpha = 0 * u
+rough = 0.9 + 0.08 * grit
+if made == "mud" {
+  alpha = cover_ * lost * clamp(0.86 + 0.30 * blot + 0.20 * fine)
+  col = tint(color, 1 + 0.20 * fine + 0.14 * grit + 0.14 * blot - 0.2 * deep)
+  h = alpha * (0.0016 + 0.0032 * clamp(0.5 + blot + 0.5 * fine))
+}
+if made == "blood" {
+  ridge = smooth(0.55, 0.0, deep)
+  alpha = cover_ * lost * clamp(0.82 + 0.20 * ridge + 0.40 * blot)
+  col = tint(color, 1 - 0.28 * ridge + 0.10 * fine - 0.12 * clamp(blot))
+  h = alpha * 0.0010
+  rough = 0.22 + 0.30 * clamp(0.5 + fine)
+}
+if made == "wet" {
+  alpha = cover_ * lost * clamp(0.66 + 0.22 * blot)
+  col = tint(color, 1 + 0.06 * fine)
+  h = alpha * 0.0009
+  rough = 0.05 + 0.10 * clamp(0.5 + blot)
+}
+if made == "pressed" {
+  // The foot sinks in; snow or soil is pushed up round it.
+  bank = smooth(0.0, 0.6, press) * (1 - cover_)
+  lumps = cells("lumps", 48, jitter = 1)
+  h = -0.022 * press * (0.75 + 0.25 * cover_) - 0.006 * cover_ + bank * (0.012 + 0.010 * smooth(0.55, 0.1, lumps.near) * clamp(0.6 + blot)) + 0.0015 * fine * press
+  col = mix(color * 1.18, color * 0.78, cover_)
+  col = tint(col, 1 + 0.10 * fine + 0.08 * grit)
+  alpha = max(cover_ * (0.55 + 0.35 * deep), smooth(0.05, 0.6, press) * 0.42)
+  rough = 0.75 + 0.2 * grit
+}
+
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(rough)

@@ -1,0 +1,58 @@
+about "Cartoon planks with bold grain, knots and bright edges."
+group "Cartoon"
+color color = #a8693a "Wood colour."
+color light_color = #dca062 "Colour of the bright edges."
+color dark_color = #5d3322 "Colour of grain lines and gaps."
+count planks = 4 in 2..10 "Planks across the tile."
+dial grain = 0.6 "How many grain lines."
+dial nails = 1 "Nail heads."
+look "Pirate ship": color=#7a4a30, light_color=#b07a4c, dark_color=#3a2019, planks=5
+look "Bright crate": color=#d99a4a, light_color=#ffd58a, dark_color=#8f5526
+look "Magic wood": color=#5f6fae, light_color=#a5b8f0, dark_color=#2c3468, nails=0
+
+k = planks
+i = floor(u * k)
+wob = 0.010 / k * noise("wob" , 3, 4, 3)
+x = (u * k - i - 0.5) / k + wob * 0
+shift = per(i, "shift")
+y = (v + shift) % 1
+end = min(y, 1 - y)
+d = min(0.5 / k - abs(x) - 0.018 / k, end - 0.010 / k) - 0.012 / k * noise("rag", k * 5, octaves = 2)
+body = smooth(0, 0.006 / k, d)
+gx = x * k + 0.10 * noise("bend", k, 2, 2)
+gy = y
+// Knots push the lines aside.
+kx = per(i, "kx", -0.22, 0.22)
+ky = per(i, "ky", 0.2, 0.8)
+kd = hypot((gx - kx) * 1.15, (gy - ky) * k * 0.62)
+ring = gx + 0.16 * (gx - kx) / (kd + 0.12) * exp(-kd * 3.2)
+line_ = ring * mix(3, 8, grain) + per(i, "ph")
+width_ = 0.10 + 0.10 * noise("lw", k * 2, 4, 2) + 0.08 * per(floor(line_) + 40 * i, "lw2")
+stripe = smooth(width_ + 0.03, width_ - 0.03, abs(line_ - floor(line_) - 0.5)) * (grain > 0)
+stripe = stripe * smooth(-0.45, -0.25, noise("cutoff", k * 5, 4, 2) + 0.2) * smooth(0.20, 0.25, kd)
+knot = smooth(0.150, 0.135, kd)
+core = smooth(0.085, 0.070, kd)
+
+value = 1 + per(i, "v", -0.14, 0.12)
+col = tint(color, value, per(i, "w", -0.04, 0.04))
+broad = smooth(0.0, 0.25, noise("broad", k, 3, 2))
+col = mix(col, light_color, 0.20 * broad)
+col = mix(col, dark_color, 0.48 * stripe)
+col = mix(col, dark_color, 0.62 * knot)
+col = mix(col, color * 0.75, 0.7 * core)
+left = smooth(0.075 / k, 0.045 / k, d) * body
+bright = x < 0 || y < 0.5 && end < 0.12 / k ? 1 : 0
+col = mix(col, light_color, 0.85 * left * bright)
+col = mix(col, dark_color, 0.40 * left * (1 - bright))
+h = body * (0.10 * smooth(0, 0.10 / k, d) - 0.014 * stripe - 0.02 * knot + 0.02 * core + 0.02 * per(i, "z")) / k
+if nails > 0 {
+  r = hypot(abs(x) - 0.27 / k, end - 0.16 / k) * k
+  nail = smooth(0.050, 0.044, r) * (nails > 0.05)
+  dark_ = smooth(0.072, 0.060, r)
+  col = mix(col, dark_color, 0.7 * dark_ * nails)
+  col = mix(col, mix(#8f98a5, #dfe6ee, smooth(0.02, -0.03, (abs(x) - 0.27 / k + end - 0.16 / k) * k)), nail * nails)
+  h += 0.03 / k * nail * nails
+}
+out color = mix(dark_color * 0.55, col, body)
+out rough = 0.80
+out height = h

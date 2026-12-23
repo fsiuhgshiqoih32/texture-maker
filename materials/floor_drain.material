@@ -1,0 +1,105 @@
+about "A drain in a floor: a metal grate with slots or holes, with the dirt and water marks around it."
+group "Stickers"
+on "concrete"
+choice shape = square | round "Outline of the grate."
+choice grate = slots | holes | cross | rings "Openings."
+dial size = 0.5 "How large the drain is."
+dial rust = 0.25 "Rust on the metal and bleeding out."
+dial grime = 0.45 "Dirt and lime around the drain."
+dial wet = 0.2 "Water still standing round it."
+dial hair = 0.2 "Hair and bits caught in the grate."
+color color = #b4b6b8 "Colour of the metal."
+look "Shower drain": shape=square, grate=slots, rust=0.05, grime=0.3
+look "Round steel": shape=round, grate=holes, wet=0.6
+look "Cellar drain": grate=cross, color=#5b554d, rust=0.8, grime=0.8, size=0.75
+look "Old brass": shape=round, grate=rings, color=#b08d4f, rust=0.1, grime=0.55
+look "Clogged": grate=slots, hair=0.9, grime=0.85, wet=0.7
+look "New": rust=0, grime=0, wet=0, hair=0
+
+x = u - 0.5
+y = v - 0.5
+free = smooth(0.495, 0.45, max(abs(x), abs(y)))
+fine = noise("fine", 40, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+blot = noise("blot", 6, octaves = 6, gain = 0.65)
+R = 0.14 + 0.16 * size
+r = hypot(x, y)
+q = shape == "square" ? max(abs(x), abs(y)) : r
+
+plate = smooth(R + 0.0015, R - 0.0015, q)
+rim = plate * smooth(R * 0.80, R * 0.80 + 0.003, q)
+inside = smooth(R * 0.76, R * 0.755, q)
+moat = plate * smooth(R * 0.758, R * 0.766, q) * smooth(R * 0.802, R * 0.795, q)
+
+open_ = 0 * u
+s = R * 0.76
+if grate == "slots" {
+  p = frac(x / s * 3.5 + 0.5) - 0.5
+  open_ = smooth(0.245, 0.215, abs(p)) * smooth(s * 0.86, s * 0.82, abs(y)) * inside * smooth(s * 0.035, s * 0.06, abs(y) + (shape == "round" ? 1 : 0))
+}
+if grate == "holes" {
+  g = s * 0.30
+  row = floor(y / (g * 0.866) + 0.5)
+  hx = frac(x / g + 0.5 * row + 0.5) - 0.5
+  hy = (y - row * g * 0.866) / g
+  open_ = smooth(0.34, 0.30, hypot(hx, hy)) * smooth(s * 0.98, s * 0.93, q)
+}
+if grate == "cross" {
+  turn = atan2(y, x)
+  a = abs(x + y) * 0.7071
+  b = abs(x - y) * 0.7071
+  bars = smooth(s * 0.07, s * 0.09, min(a, b))
+  p = frac(min(abs(x), abs(y)) / (s * 0.26) + 0.5) - 0.5
+  open_ = bars * smooth(0.27, 0.22, abs(p)) * smooth(s * 0.93, s * 0.89, q)
+}
+if grate == "rings" {
+  band = frac(r / (s * 0.30) + 0.5) - 0.5
+  spokes = smooth(s * 0.055, s * 0.075, min(abs(x), abs(y)))
+  open_ = smooth(0.26, 0.21, abs(band)) * spokes * smooth(s * 0.14, s * 0.17, r) * smooth(s * 0.97, s * 0.92, r)
+}
+screw = smooth(R * 0.042, R * 0.036, hypot(abs(x) - R * (shape == "square" ? 0.885 : 0.63), abs(y) - R * (shape == "square" ? 0.885 : 0.63)))
+
+steel = tint(color, 1 + 0.10 * noise("brush", 3, 80, octaves = 3) + 0.08 * blot + 0.06 * grit)
+col = steel
+col = mix(col, steel * 0.55, screw)
+col = mix(col, steel * 0.45, moat)
+red = cover(noise("rusty", 9, octaves = 6, gain = 0.7) + 0.5 * moat + 0.3 * smooth(0.03, 0.0, abs(q - R)), rust * 0.8, 0.2) * plate
+col = mix(col, tint(mix(#5c2c10, #a4581c, clamp(0.5 + fine + 0.6 * blot)), 1 + 0.2 * grit), red)
+dirty = cover(noise("dirty", 11, octaves = 6, gain = 0.68) + 0.6 * moat + 0.25 * smooth(R * 0.35, 0.0, abs(q - R * 0.9)), grime * 0.8, 0.25) * plate
+col = mix(col, tint(#4a3f2d, 1 + 0.25 * fine), dirty * 0.75)
+col = mix(col, #0b0a09, open_)
+
+// What lies on the floor around it.
+out_ = 1 - plate
+ring_ = smooth(R + 0.10, R + 0.0, q + 0.05 * blot)
+stain = out_ * ring_ * grime * smooth(-0.3, 0.6, blot + 0.4 * fine + 0.5 * ring_)
+lime = out_ * grime * smooth(0.014, 0.002, abs(q - R - 0.045 - 0.03 * blot)) * smooth(-0.1, 0.4, fine + blot)
+bleed = out_ * rust * smooth(R + 0.09, R, q + 0.07 * noise("bleed", 9, octaves = 4)) * smooth(-0.1, 0.5, blot)
+pool = out_ * smooth(0.0, 0.035, R * 0.55 * wet + 0.10 * wet - (q - R) + 0.07 * noise("pool", 6, octaves = 5, gain = 0.6) - 0.04) * (wet > 0.01 ? 1 : 0)
+grout = out_ * smooth(R + 0.014, R + 0.010, q)
+
+floor_c = tint(#3f3522, 1 + 0.3 * fine + 0.2 * grit)
+alpha = max(plate, grout, stain * 0.75)
+col = plate > 0.5 ? col : floor_c
+col = mix(col, tint(#c9c2ad, 1 + 0.1 * grit), lime)
+col = mix(col, tint(#8a4617, 1 + 0.25 * fine), clamp(bleed * 1.5) * (1 - plate))
+col = mix(col, tint(#6e695f, 1 + 0.15 * grit), grout * (1 - 0.6 * grime))
+alpha = max(alpha, lime * 0.8, bleed * 0.75)
+col = mix(col, #2c3438, pool * 0.45)
+alpha = max(alpha, pool * 0.45)
+
+// Hair lies across the openings.
+hairs = strokes("hairs", round(30 + 330 * hair), 0.13, 0.0022, angle = 0.3, spread = 1.0, curve = 0.6)
+hairs = clamp(hairs * 2.2) * smooth(R * 0.95, R * 0.45, r + 0.06 * blot) * (hair > 0.01 ? 1 : 0)
+bits = cells("bits", 46, jitter = 1)
+bit = (per(bits.id, "on") < 0.35 * hair) * smooth(0.34, 0.2, bits.near + 0.2 * fine) * smooth(R * 0.9, R * 0.3, r)
+col = mix(col, tint(#3a2a17, 1 + 0.3 * grit), max(hairs, bit * 0.9))
+alpha = max(alpha, hairs, bit)
+
+h = plate * 0.004 + screw * 0.002 - moat * 0.004 - open_ * 0.028 + grout * -0.002 + lime * 0.0012 + pool * 0.001
+h += hairs * 0.0018 + bit * 0.003 + plate * 0.0003 * grit + dirty * 0.001
+out color = col
+out alpha = clamp(alpha) * free
+out height = h * free
+out rough = clamp(mix(mix(0.30, 0.75, red + dirty * 0.5), 0.05, pool) + 0.45 * (1 - plate) * (1 - pool) + 0.05 * fine)
+out metal = plate * (1 - red) * (1 - open_) * (1 - dirty * 0.8) * (1 - max(hairs, bit))

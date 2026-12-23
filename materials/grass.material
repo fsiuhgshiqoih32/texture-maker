@@ -1,0 +1,258 @@
+about "Grass seen from above: curved blades in tufts over bare earth, with flowers, fallen leaves, frost or snow if you like."
+group "Ground"
+color color = #5c7a2e "Grass colour."
+color dirt_color = #5b4632 "Earth colour."
+dial density = 0.85 "0 = only earth and pebbles, 0.4 = patchy, 0.8 and up = closed lawn."
+dial length = 0.45 "Blade length: 0 = mown short, 1 = long meadow."
+dial dry = 0.2 "Dead blades and brown tips."
+dial clover = 0 "Clover growing in small patches."
+dial flowers = 0 "Flowers in the grass."
+choice flower = daisies | poppies | dandelions | wild "Which flowers grow there."
+dial pebbles = 0.3 "Small stones, seen where the earth is bare."
+choice extra = none | stripes | leaves | frost | snow | path "Mowing stripes, fallen leaves, frost, a little snow, or a trodden path."
+look "Daisy meadow": flowers=0.5, length=0.7, clover=0.4
+look "Golf green": length=0, dry=0, density=1
+look "Dry and patchy": density=0.45, dry=0.7, pebbles=0.6
+look "Football pitch": extra=stripes, length=0.1, dry=0.02, density=1, color=#4f7d2c
+look "Wildflower meadow": flowers=0.9, flower=wild, length=0.8, dry=0.1, density=1
+look "Poppy field": flowers=0.75, flower=poppies, length=0.9, dry=0.35, color=#6f7f3a, density=1
+look "Dandelions": flowers=0.8, flower=dandelions, length=0.3, color=#55802c
+look "Clover field": clover=1, length=0.08, density=1, dry=0, color=#5f8f45
+look "Autumn leaves": extra=leaves, length=0.35, dry=0.35, color=#6b7530
+look "Frosty morning": extra=frost, length=0.55, dry=0.3, color=#5f7a48
+look "First snow": extra=snow, length=0.5, dry=0.35, color=#5a6b34
+look "Trodden path": extra=path, length=0.4, dry=0.3, pebbles=0.7, dirt_color=#7a6048
+look "Savanna": color=#b0924a, dry=1, length=1, density=0.6, dirt_color=#9a5a38, pebbles=0.2
+look "Dead grass": color=#8f7f58, dry=1, length=0.35, density=1, dirt_color=#5f5142
+look "Tall jungle grass": color=#35692a, length=1, dry=0, density=1
+look "Burnt grass": color=#2b2826, dry=0.12, density=0.5, length=0.25, dirt_color=#2a2320, pebbles=0.3
+look "Desert tufts": color=#8f9058, density=0.22, dry=0.6, length=0.8, dirt_color=#b8925f, pebbles=0.5
+look "Blue fairy grass": color=#3a8f9c, dry=0, length=0.8, density=1, flowers=0.35, dirt_color=#2c3547
+
+clods = noise("clods", 12, octaves = 7, gain = 0.62)
+mound = noise("mound", 3, octaves = 4)
+grit = noise("grit", 160, octaves = 3, gain = 0.8)
+col = tint(dirt_color, clamp(0.78 + 0.55 * clods + 0.25 * grit + 0.1 * mound, 0.12, 2), 0.05 * noise("sw", 6, octaves = 3))
+h = 0.0060 * clods + 0.004 * mound + 0.0007 * grit
+rough = 0.94 + 0.04 * grit
+if pebbles {
+  for k in 0..2 {
+    tag = "peb" + (k + 1)
+    h, m, id = pebbles(tag, k ? 38 : 15, (k ? 0.45 : 0.4) * pebbles * 1.4, 0.36, h)
+    col = mix(col, tint(#8b857a, per(id, tag + "v", 0.5, 1.25) * (1 + 0.3 * grit), per(id, tag + "w", -0.06, 0.12)), m)
+    rough = mix(rough, 0.75, m)
+  }
+}
+
+patch = noise("patch", 4, octaves = 5, gain = 0.6)
+live = cover(patch + 0.25 * noise("fray", 22, octaves = 3), min(1, 1.22 * density), 0.10)
+if extra == "path" {
+  // Feet have worn a strip bare that winds down the tile.
+  off = abs(wrap(u - 0.5 + 0.05 * noise("way", 1, 2, 2))) + 0.022 * noise("edge", 9, octaves = 5, gain = 0.6)
+  worn_ = smooth(0.215, 0.145, off)
+  live = live * (1 - worn_)
+  h = h * (1 - 0.6 * worn_) - 0.010 * smooth(0.26, 0.08, off)
+  col = col * (1 + 0.20 * worn_)
+}
+reach = 0.026 + 0.066 * length
+straw = #a8935c
+
+// Old flat stems first: they close the gaps between the living blades.
+scatter plants (74) {
+  keep = rnd() < 0.95 * at(live)
+  angle = rnd(0, TAU)
+  length = reach * rnd(0.6, 1.2)
+  width = rnd(0.0009, 0.0018)
+  bend = gauss(0.35)
+  rise = 0.12
+  droop = 0.2
+  z = at(h) + rnd(0, 0.003)
+  crease = 0.3
+  color = mix(color * 0.55, straw * 0.55, clamp(rnd() * (0.35 + 1.3 * dry))) * rnd(0.5, 1)
+  rough = 0.85
+}
+// Tufts of living blades that lean the same way.
+scatter plants (46, each = 15) {
+  keep = same() < at(live)
+  broad = same() < 0.30
+  lean = same(0, TAU)
+  fan = rnd(0, TAU)
+  root = rnd(0, 0.007)
+  x += root * cos(fan)
+  y += root * sin(fan)
+  angle = atan2(sin(fan) + 0.55 * sin(lean), cos(fan) + 0.55 * cos(lean))
+  length = reach * same(0.72, 1.22) * rnd(0.5, 1.12) * (broad ? 0.9 : 1)
+  width = (broad ? rnd(0.0021, 0.0030) : rnd(0.0011, 0.0019)) * (0.85 + 0.35 * (reach - 0.026) / 0.066)
+  bend = gauss(0.22)
+  rise = rnd(0.75, 1.35)
+  droop = rnd(0.7, 2)
+  z = at(h) + 0.001
+  crease = 0.55
+  tone = same(0.82, 1.18) * rnd(0.74, 1.26) * (broad ? 1.04 : 0.97)
+  own = tint(color, 1.14 * tone, same_gauss(0.055) + gauss(0.05) + (broad ? -0.03 : 0.02))
+  color = rnd() < 0.42 * dry ? mix(own, straw * tone, rnd(0.6, 1)) : own
+  tip = rnd() < 0.15 + 0.8 * dry ? rnd(0.1, 0.45) : 0
+  tip_color = #8f7446
+  rough = 0.56
+}
+if clover {
+  patches = cover(noise("clover", 7, octaves = 3), 0.75 * clover, 0.02)
+  scatter plants (60, each = 3) {
+    keep = same() < at(patches) * 0.85 * smooth(0, 0.6, at(live))
+    size = 0.0145 * same(0.7, 1.2)
+    shape = "clover"
+    angle = same(0, TAU) + i * TAU / 3 + gauss(0.08)
+    length = size
+    width = size * 0.5
+    rise = rnd(0.1, 0.5)
+    droop = 0.5
+    z = at(h) + reach * same(0.34, 0.60)
+    crease = 0.22
+    color = tint(mix(color, #4f7a35, 0.5), same(0.75, 1.2) * rnd(0.92, 1.08), same_gauss(0.03))
+    rough = 0.62
+  }
+}
+if flowers && flower == "daisies" {
+  scatter plants (15, each = 15, tag = "daisy") {
+    keep = same(tag = "is") < 0.75 * flowers
+    size = 0.0125 * same(0.75, 1.2, tag = "size")
+    shape = "petal"
+    angle = same(0, TAU) + i * TAU / 15 + gauss(0.05)
+    z = at(h) + reach * 0.72 + same(0, 0.006, tag = "high") + rnd(0, 0.0006)
+    x += 0.25 * size * cos(angle)
+    y += 0.25 * size * sin(angle)
+    length = size * rnd(0.85, 1.05)
+    width = size * 0.155
+    rise = rnd(0.05, 0.4)
+    droop = 0.45
+    crease = 0.18
+    color = #efece2 * rnd(0.86, 1)
+  }
+  scatter plants (15, tag = "daisy") {
+    keep = same(tag = "is") < 0.75 * flowers
+    size = 0.0125 * same(0.75, 1.2, tag = "size")
+    shape = "disc"
+    z = at(h) + reach * 0.72 + same(0, 0.006, tag = "high") + 0.0012
+    angle = rnd(0, TAU)
+    x -= 0.36 * size * cos(angle)
+    y -= 0.36 * size * sin(angle)
+    length = size * 0.8
+    width = size * 0.36
+    rise = 0.8
+    droop = 1.6
+    crease = -0.6
+    color = #d9a520 * rnd(0.8, 1.05)
+    rough = 0.8
+  }
+}
+
+if flowers && flower != "daisies" {
+  // Poppies: four or five broad petals. Dandelions: many narrow ones in two rings. Wild: all sorts.
+  poppy = flower == "poppies"
+  lion = flower == "dandelions"
+  n = poppy ? 5 : lion ? 26 : 9
+  grid = poppy ? 13 : lion ? 14 : 24
+  scatter plants (grid, each = n, tag = "bloom") {
+    keep = same(tag = "is") < 0.85 * flowers * (0.35 + 0.65 * smooth(0, 0.5, at(live)))
+    size = (poppy ? 0.021 : lion ? 0.0135 : 0.0125) * same(0.7, 1.2, tag = "size")
+    pick = same(tag = "pick")
+    inner = lion && i % 2 == 1
+    narrow = lion || (!poppy && pick > 0.45)
+    shape = "petal"
+    turn = same(0, TAU, tag = "turn")
+    angle = turn + i * TAU / n + gauss(0.07)
+    high = reach * 0.74 + same(0, 0.006, tag = "high")
+    z = at(h) + high + (inner ? 0.0016 : 0) + (i % 2) * 0.0007 + rnd(0, 0.0005)
+    from = poppy ? 0.02 : lion ? 0.05 : 0.20
+    x += from * size * cos(angle)
+    y += from * size * sin(angle)
+    length = size * rnd(0.88, 1.05) * (inner ? 0.62 : 1)
+    width = size * (poppy ? 0.42 : lion ? 0.085 : narrow ? 0.14 : 0.24)
+    rise = (inner ? 0.75 : poppy ? 0.45 : 0.25) + rnd(-0.1, 0.15)
+    droop = poppy ? 0.3 : 0.5
+    crease = poppy ? -0.35 : 0.2
+    tone = poppy ? #c22418 : lion ? #e6b10f : pick < 0.16 ? #d9462f : pick < 0.45 ? #e8c33a : pick < 0.64 ? #4f62c8 : pick < 0.82 ? #ece8f0 : #a85bb8
+    color = tint(tone, same(0.88, 1.1, tag = "tone") * rnd(0.88, 1.08) * (inner ? 0.9 : 1), gauss(0.02))
+    rough = 0.55
+  }
+  if !lion {
+    scatter plants (grid, tag = "bloom") {
+      keep = same(tag = "is") < 0.85 * flowers * (0.35 + 0.65 * smooth(0, 0.5, at(live)))
+      size = (poppy ? 0.021 : 0.0125) * same(0.7, 1.2, tag = "size") * (poppy ? 0.62 : 0.75)
+      pick = same(tag = "pick")
+      shape = "disc"
+      z = at(h) + reach * 0.74 + same(0, 0.006, tag = "high") + (poppy ? 0.0030 : 0.0020)
+      angle = rnd(0, TAU)
+      x -= 0.45 * size * cos(angle)
+      y -= 0.45 * size * sin(angle)
+      length = size
+      width = size * 0.45
+      rise = 0.7
+      droop = 1.4
+      crease = -0.6
+      color = (poppy ? #17130f : pick < 0.45 ? #4a2f18 : pick < 0.64 ? #2a2f6a : #dca824) * rnd(0.8, 1.05)
+      rough = 0.8
+    }
+  }
+}
+
+p = draw(plants)
+top = p.cover > 0.02 ? h + max(p.height - h, 0) * p.cover : h
+// Deep in the lawn it is dark, near the top it is bright.
+deep = smooth(-0.55, 0.45, (top - blur(top, 0.016)) / (0.012 + 0.16 * reach))
+crowd = clamp(blur(p.cover, 0.008) * 1.1)
+final = mix(col * (1 - 0.70 * crowd), p.color * (0.36 + 0.86 * deep) * (1 + 0.14 * patch), p.cover)
+matte = mix(rough, p.rough + 0.12 * (1 - deep), p.cover)
+high = h + 0.6 * (top - h)
+n = mix(normals(h), p.normal * rgb(0.85, 0.85, 1), p.cover)
+if extra == "stripes" {
+  // The mower lays the blades away from you, then towards you.
+  lane = smooth(-0.10, 0.10, sin(TAU * 2 * v) + 0.10 * noise("lane", 12, octaves = 4))
+  final = final * mix(rgb(0.70, 0.76, 0.74), rgb(1.30, 1.24, 1.15), lane)
+}
+if extra == "frost" {
+  // Ice crystals sit on everything that sticks out.
+  rime = clamp(0.25 + 0.75 * deep + 0.22 * patch + 0.35 * noise("rime", 90, octaves = 2)) * clamp(0.35 + crowd)
+  final = mix(final, #dfe8ee, 0.72 * rime)
+  matte = mix(matte, 0.55, rime)
+}
+if extra == "snow" {
+  // Snow fills the hollows; the longest blades still look out.
+  lie = 0.55 * patch + 0.6 * noise("lie", 5, octaves = 5) - 0.10 * noise("puff", 40, octaves = 3)
+  bank = cover(lie, 0.62, 0.35)
+  level = blur(high, 0.02) + 0.016 * (bank - 0.42) + 0.0012 * noise("crust", 60, octaves = 4)
+  snow = smooth(-0.0012, 0.0016, level - high) * smooth(0.05, 0.3, bank)
+  final = mix(final * (1 - 0.2 * bank), #e4eaf0 * (0.95 + 0.05 * noise("grain", 200, octaves = 2)), snow)
+  matte = mix(matte, 0.72, snow)
+  high = mix(high, max(high, level), snow)
+  n = mix(n, normals(blur(high, 0.0015)), snow)
+}
+if extra == "leaves" {
+  scatter fallen (13, each = 2) {
+    keep = rnd() < 0.62
+    shape = "leaf"
+    angle = rnd(0, TAU)
+    length = rnd(0.032, 0.062)
+    width = length * rnd(0.26, 0.38)
+    bend = gauss(0.2)
+    rise = gauss(0.15)
+    droop = gauss(0.35)
+    z = at(high) + 0.012 + rnd(0, 0.012)
+    crease = rnd(0.1, 0.45)
+    pick = rnd()
+    color = tint(pick < 0.4 ? #b5561f : pick < 0.7 ? #c98f2c : pick < 0.9 ? #7a4a28 : #96301c, rnd(0.8, 1.15), gauss(0.04))
+    tip = rnd() < 0.4 ? 0.3 : 0
+    tip_color = #6a3d1e
+    rough = 0.6
+  }
+  f = draw(fallen)
+  shadow = blur(f.cover, 0.006)
+  final = mix(final * (1 - 0.45 * shadow), f.color, f.cover)
+  matte = mix(matte, f.rough, f.cover)
+  high = mix(high, max(high, f.height), f.cover)
+  n = mix(n, f.normal, f.cover)
+}
+out color = final
+out rough = matte
+out height = high
+out normal = n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2)

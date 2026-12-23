@@ -1,0 +1,350 @@
+about "Woodland ground: fallen leaves, twigs and moss on dark soil."
+group "Ground"
+color color = #9a5f2c "Main leaf colour."
+color color2 = #6b4a2c "Colour of the older leaves."
+dial leaves = 0.7 "How many leaves."
+dial twigs = 0.4 "How many twigs."
+dial moss = 0.35 "Moss patches."
+dial needles = 0 "Pine needles."
+choice finds = nothing | mushrooms | cones | acorns | flowers | branches | roots "What there is to find."
+dial plants = 0 "Ferns and small green plants."
+dial snow = 0 "Dusting of snow."
+look "Autumn": color=#c2622a, color2=#b98a33, leaves=1, moss=0.1
+look "Pine forest": leaves=0.05, needles=1, twigs=0.6, moss=0.5
+look "Old wood": color=#7a5636, color2=#54402c, moss=0.7
+look "Mushroom forest": finds=mushrooms, moss=0.75, leaves=0.35, twigs=0.5
+look "Pine cones": finds=cones, needles=1, leaves=0.03, moss=0.1, twigs=0.5
+look "Oak forest": finds=acorns, color=#7c4a2a, color2=#54382a, leaves=0.8, moss=0.25
+look "Birch forest": finds=branches, color=#d9b434, color2=#b98a2a, leaves=0.6, moss=0.45, twigs=0.6
+look "Fern forest": plants=1, moss=0.6, leaves=0.3
+look "Snowy forest": snow=0.65, leaves=0.8, color=#8a5a34, moss=0.1
+look "Spring forest": finds=flowers, plants=0.35, leaves=0.45, color=#7a5c40, moss=0.45, twigs=0.2
+look "Tree roots": finds=roots, color=#8a6236, leaves=0.35, moss=0.6, twigs=0.2
+
+soil = noise("soil", 14, octaves = 7, gain = 0.62)
+mound = noise("mound", 3, octaves = 4)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+h = 0.007 * mound + 0.006 * soil + 0.0008 * grit
+col = tint(#43342a, clamp(0.95 + 0.5 * soil + 0.25 * grit, 0.2, 2), 0.05 * mound)
+rough = 0.93
+
+if moss {
+  tuft = noise("tuft", 80, octaves = 4, gain = 0.75)
+  m = cover(noise("moss", 6, octaves = 6, gain = 0.6) + 0.3 * soil, 0.8 * moss, 0.10)
+  h += m * (0.006 + 0.004 * tuft)
+  green = ramp(0.5 + 0.7 * tuft + 0.3 * mound, 0, #27300f, 0.5, #56662a, 1, #93994e)
+  col = mix(col, green, m)
+}
+if needles {
+  scatter litter (70, each = 3) {
+    keep = rnd() < needles
+    shape = "stick"
+    angle = same(0, TAU) + gauss(0.25)
+    length = rnd(0.02, 0.042)
+    width = rnd(0.0005, 0.0008)
+    bend = gauss(0.12)
+    crease = 0.8
+    z = at(h) + rnd(0.001, 0.005)
+    color = mix(#8a5a30, #5c4630, rnd()) * rnd(0.7, 1.25)
+    rough = 0.75
+  }
+}
+scatter litter (24, each = 2) {
+  keep = rnd() < 0.85 * leaves
+  shape = "leaf"
+  age = rnd()
+  angle = rnd(0, TAU)
+  length = rnd(0.035, 0.066)
+  width = length * rnd(0.17, 0.27)
+  bend = gauss(0.22)
+  rise = rnd(0, 0.45)
+  droop = rnd(0.1, 0.9)
+  z = at(h) + rnd(0.001, 0.010)
+  crease = rnd(-0.1, 0.35)
+  color = tint(mix(color, color2, age), rnd(0.62, 1.15), gauss(0.07))
+  tip = rnd() < 0.3 ? rnd(0.1, 0.4) : 0
+  tip_color = #3d2a1c
+  rough = rnd(0.55, 0.8)
+}
+if twigs {
+  scatter litter (12) {
+    keep = rnd() < 0.8 * twigs
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.05, 0.16)
+    width = rnd(0.0016, 0.0034)
+    bend = gauss(0.18)
+    crease = 1
+    z = at(h) + rnd(0.004, 0.010)
+    color = tint(#5d4a3a, rnd(0.7, 1.3), gauss(0.04))
+    rough = 0.85
+  }
+}
+p = draw(litter)
+top = p.cover > 0.02 ? mix(h, max(h, p.height), p.cover) : h
+// Shade where something lies above.
+shadow = clamp((blur(top, 0.010) - h) / 0.007)
+col = col * (1 - 0.6 * shadow * (1 - p.cover))
+lit = smooth(-0.006, 0.006, top - blur(top, 0.02))
+col = mix(col, p.color * (0.62 + 0.45 * lit), p.cover)
+rough = mix(rough, p.rough, p.cover)
+leafy = p.cover
+low = h
+if finds == "mushrooms" {
+  // Caps from above: large red ones with white dots, brown and pale ones in groups.
+  for k in 0..3 {
+    m = k == 0 ? 24 : k == 1 ? 14 : 7
+    c = cells("cap" + k, m, jitter = 0.85)
+    where = at(noise("group" + min(k, 1), 4, octaves = 3), u - c.x / m, v - c.y / m)
+    on = per(c.id, "on" + k) < (k == 2 ? 0.55 : 0.42 + 0.9 * where)
+    size = per(c.id, "size" + k, 0.24, 0.42)
+    a = atan2(c.y, c.x)
+    wavy = 1 + 0.045 * sin(3 * a + per(c.id, "w" + k, 0, TAU)) + 0.03 * sin(5 * a + per(c.id, "w2" + k, 0, TAU))
+    r = c.near / (size * wavy)
+    here = smooth(1, 0.94, r) * on
+    dome = sqrt(clamp(1 - 0.92 * r * r))
+    shade_ = smooth(1.35, 0.95, r) * on * (1 - here)
+    col = col * (1 - 0.55 * shade_)
+    tone = k == 2 ? tint(#b3261a, per(c.id, "v" + k, 0.8, 1.15), 0.06 * r) : k == 1 ? tint(mix(#a8703c, #7a4f30, per(c.id, "t" + k)), per(c.id, "v" + k, 0.75, 1.2)) : tint(#c9ab7c, per(c.id, "v" + k, 0.75, 1.15))
+    tone = tone * (1 - 0.30 * smooth(0.5, 0, r) * (k < 2)) * (1 + 0.10 * soil)
+    tone = mix(tone, tone * 1.35 + 0.03, 0.5 * smooth(0.80, 0.98, r))
+    lines_ = 0.5 + 0.5 * cos(a * per(c.id, "li" + k, 26, 40))
+    tone = tone * (1 - 0.15 * lines_ * smooth(0.6, 0.95, r))
+    wart = 0 * u
+    if k == 2 {
+      dots = cells("dots", 78, jitter = 0.9)
+      wart = smooth(0.40, 0.30, dots.near / per(dots.id, "ds", 0.6, 1.1)) * (per(dots.id, "d") < 0.62) * smooth(1, 0.9, r)
+      tone = mix(tone, #e6ddca, wart)
+    }
+    cap = blur(h, 0.01) + (0.10 + 0.42 * size * dome + 0.10 * per(c.id, "tall" + k)) / m + 0.0016 * wart
+    col = mix(col, tone, here)
+    rough = mix(rough, k == 2 ? 0.35 + 0.4 * wart : 0.55, here)
+    top = mix(top, max(top, cap), here)
+    leafy = leafy * (1 - here)
+  }
+}
+if finds == "cones" || finds == "acorns" {
+  cone = finds == "cones"
+  for k in 0..2 {
+    m = cone ? (k == 0 ? 9 : 6) : (k == 0 ? 12 : 9)
+    c = cells("nut" + k, m, jitter = 0.85)
+    on = per(c.id, "on" + k) < (cone ? 0.62 : 0.50)
+    turn = per(c.id, "turn" + k, 0, TAU)
+    size = per(c.id, "size" + k, 0.36, 0.47)
+    x = (c.x * cos(turn) + c.y * sin(turn)) / size          // along, -1..1
+    y = (c.y * cos(turn) - c.x * sin(turn)) / size
+    if cone {
+      half = 0.56 * (1 - 0.32 * x) * sqrt(clamp(1 - (0.98 * x) ^ 4))
+    } else {
+      half = x < -0.18 ? 0.60 * sqrt(clamp(1 - ((x + 0.18) / 0.62) ^ 2)) : 0.50 * sqrt(clamp(1 - (clamp((x + 0.18) / 1.05)) ^ 2.6))
+    }
+    q = y / max(half, 0.02)
+    here = smooth(1, 0.90, abs(q)) * on * (abs(x) < 1)
+    round_ = sqrt(clamp(1 - q * q))
+    a = asin(clamp(q, -1, 1)) / PI                          // around, -0.5..0.5
+    near = smooth(0.30, 0, max(abs(y) - half, 0) + max(abs(x) - 0.95, 0)) * on * (1 - here)
+    col = col * (1 - 0.50 * near)
+    if cone {
+      // Scales in crossing spirals, each with a pale, raised tip.
+      p1 = x * 5.2 + a * 4
+      p2 = x * 5.2 - a * 4
+      f1 = p1 - floor(p1) - 0.5
+      f2 = p2 - floor(p2) - 0.5
+      e = 0.5 - max(abs(f1), abs(f2))
+      tipp = smooth(-0.25, 0.75, f1 + f2 + 0.35)
+      tone = tint(#7a5236, per(c.id, "v" + k, 0.75, 1.15) * (0.30 + 0.95 * tipp) * smooth(0, 0.14, e), 0.02)
+      tone = mix(tone, #b59470 * per(c.id, "v" + k, 0.75, 1.15), 0.65 * smooth(0.55, 0.95, tipp) * smooth(0.03, 0.12, e))
+      bump = (0.10 * tipp + 0.05 * smooth(0, 0.2, e)) * round_
+      gloss = 0.70
+    } else {
+      cup = smooth(-0.14, -0.20, x)
+      knob = 0.5 + 0.5 * cos(x * 38) * cos(a * TAU * 6 + floor(x * 38 / PI) * PI)
+      nut = tint(mix(#a99a48, #a8743a, per(c.id, "ripe" + k)), 0.85 + 0.25 * round_ + 0.10 * cos(a * TAU * 9)) * (1 - 0.45 * smooth(0.80, 0.90, x))
+      tone = mix(nut, tint(#a08c68, 0.50 + 0.55 * knob), cup)
+      bump = 0.05 * cup * knob
+      gloss = mix(0.28, 0.85, cup)
+    }
+    lie = blur(h, 0.01) + (0.12 + 0.85 * (half * round_ * 0.62 + 0.62 * bump) * size) / m
+    col = mix(col, tone, here)
+    rough = mix(rough, gloss, here)
+    top = mix(top, max(lie, blur(h, 0.01)), here)
+    leafy = leafy * (1 - here)
+  }
+}
+if finds == "branches" {
+  // Broken birch branches: white bark with short dark marks around it.
+  for k in 0..2 {
+    m = k == 0 ? 6 : 4
+    c = cells("log" + k, m, jitter = 0.6)
+    on = per(c.id, "on" + k) < 0.62
+    turn = per(c.id, "turn" + k, 0, TAU)
+    x = c.x * cos(turn) + c.y * sin(turn)
+    y = c.y * cos(turn) - c.x * sin(turn) + 0.035 * sin(5 * x + per(c.id, "ph" + k, 0, TAU))
+    half = per(c.id, "fat" + k, 0.045, 0.085) * (1 - 0.5 * x)
+    long = per(c.id, "long" + k, 0.34, 0.50)
+    q = y / half
+    e = min(long - abs(x) + 0.012 * noise("snap", 30, octaves = 2), c.edge - 0.015)
+    here = smooth(0, 0.012, e) * smooth(1, 0.92, abs(q)) * on
+    round_ = sqrt(clamp(1 - q * q))
+    a = asin(clamp(q, -1, 1)) / PI
+    near = smooth(0.045, 0, max(abs(y) - half, 0) + max(-e, 0)) * on * (1 - here)
+    col = col * (1 - 0.50 * near)
+    along = x * 0.7 + per(c.id, "o" + k)
+    ring = noise("bark" + k, 60, 3, 4, 0.55, u = along, v = a + per(c.id, "o2" + k))
+    mark = smooth(0.22, 0.40, ring)
+    knot = smooth(0.5, 0.2, noise("knot" + k, 9, 3, 2, u = along, v = a + per(c.id, "o3" + k)) * -1 + 0.75)
+    tone = tint(#d6cfc2, per(c.id, "v" + k, 0.80, 1.05) * (1 + 0.16 * ring + 0.10 * soil))
+    tone = mix(tone, #2b2521, max(0.85 * mark, 0.9 * knot))
+    tone = mix(tone, #8a6a48, 0.8 * smooth(0.030, 0.010, e))
+    lie = blur(h, 0.012) + (0.010 + 1.25 * half * round_) / m - 0.0012 * max(mark, knot)
+    col = mix(col, tone, here)
+    rough = mix(rough, 0.62 + 0.2 * mark, here)
+    top = mix(top, max(lie, blur(h, 0.012)), here)
+    leafy = leafy * (1 - here)
+  }
+}
+if finds == "roots" {
+  // Roots wind along the ground, dive under the leaves and come up again.
+  for k in 0..2 {
+    m = k == 0 ? 6 : 3
+    ra, rb = warp("rw" + k, m * 2, 0.06 / m, 3)
+    f = noise("root" + k, m, octaves = 1, u = ra, v = rb)
+    s_ = slope(f)
+    far = abs(f) / max(hypot(s_.x, s_.y), 0.8 * m)
+    fat = (k == 0 ? 0.011 : 0.030) * (1 + 0.45 * noise("fat" + k, 4, octaves = 2))
+    q = clamp(far / fat)
+    round_ = sqrt(1 - q * q)
+    fibre = noise("fibre", 60, octaves = 4, gain = 0.65)
+    groove = 0.5 + 0.5 * cos(q * 11 + 2.2 * noise("gw", 9, octaves = 3))
+    body = fat * 0.80 * round_ + 0.0016 * (groove + 0.7 * fibre) - 0.004
+    dive = 0.45 * fat * noise("dive" + k, 3, octaves = 3) + 0.10 * fat
+    root = blur(h, 0.03) + body + dive
+    here = smooth(-0.0008, 0.0012, root - mix(h, top, 0.6)) * smooth(1, 0.97, q)
+    near = smooth(2.0, 1.0, far / fat) * smooth(-0.004, 0.004, body + dive + 0.004) * (1 - here)
+    col = col * (1 - 0.45 * near)
+    tone = tint(mix(#5d4a3a, #9a8468, clamp(0.35 + 0.45 * round_ + 0.35 * fibre)), 0.80 + 0.30 * groove + 0.12 * grit)
+    green = moss * smooth(0.0, 0.5, noise("rmoss", 7, octaves = 6, gain = 0.6) + 0.35 * round_ - 0.05)
+    tone = mix(tone, mix(#46551f, #8b9445, clamp(0.5 + 0.8 * fibre)), 0.9 * green)
+    col = mix(col, tone, here)
+    rough = mix(rough, 0.80 + 0.12 * green, here)
+    top = mix(top, max(root + 0.002 * green * (1 + fibre), top - 0.003), here)
+    leafy = leafy * (1 - here)
+  }
+}
+if plants || finds == "flowers" {
+  if plants {
+    scatter herbs (7, each = 32, tag = "fern") {
+      keep = same(tag = "is") < 0.9 * plants
+      way = same(0, TAU, tag = "way")
+      long = same(0.15, 0.26, tag = "long")
+      t = 0.06 + 0.94 * floor(i / 2) / 16
+      side = i % 2 == 0 ? 1 : -1
+      lean = way + 0.45 * same(-1, 1, tag = "lean") * t
+      shape = "leaf"
+      x = x + cos(way + 0.5 * (lean - way)) * t * long
+      y = y + sin(way + 0.5 * (lean - way)) * t * long
+      angle = lean + side * (1.15 - 0.35 * t)
+      length = 0.31 * long * (1 - 0.92 * t) * smooth(-0.25, 0.22, t) + 0.002
+      width = long * 0.0165 * (1 - 0.55 * t) + 0.0003
+      bend = -0.15 * side
+      rise = 0.10
+      droop = 0.35
+      z = at(h) + same(0.012, 0.032, tag = "z") + 0.004 * t
+      crease = 0.3
+      color = tint(#5e8a34, same(0.65, 1.25, tag = "v") * rnd(0.92, 1.08), same_gauss(0.06))
+      rough = 0.65
+    }
+    scatter herbs (7, tag = "fern") {
+      keep = same(tag = "is") < 0.9 * plants
+      shape = "stick"
+      angle = same(0, TAU, tag = "way")
+      length = same(0.15, 0.26, tag = "long")
+      width = 0.0013
+      bend = 0.45 * same(-1, 1, tag = "lean")
+      z = at(h) + same(0.012, 0.032, tag = "z") + 0.003
+      crease = 0.8
+      color = #6f7234
+      rough = 0.7
+    }
+    // Little shrubs: whorls of six leaves.
+    scatter herbs (13, each = 6) {
+      keep = same() < 0.55 * plants
+      shape = "leaf"
+      angle = same(0, TAU) + i * TAU / 6 + gauss(0.12)
+      length = same(0.020, 0.036) * rnd(0.85, 1.1)
+      width = length * 0.30
+      rise = 0.35
+      droop = rnd(0.5, 0.9)
+      z = at(h) + 0.012
+      crease = 0.3
+      color = tint(#4f7a30, same(0.7, 1.25) * rnd(0.92, 1.08), same_gauss(0.06))
+      rough = 0.55
+    }
+  }
+  if finds == "flowers" {
+    scatter herbs (13, each = 3, tag = "flower") {
+      keep = same(tag = "is") < 0.8
+      shape = "leaf"
+      angle = same(0, TAU, tag = "a") + i * TAU / 3 + gauss(0.1)
+      length = 0.0368 * same(0.8, 1.2, tag = "s")
+      width = length * 0.24
+      rise = 0.15
+      droop = 0.4
+      z = at(h) + 0.010
+      crease = 0.25
+      color = tint(#5b8436, rnd(0.75, 1.2))
+      rough = 0.65
+    }
+    scatter herbs (13, each = 7, tag = "flower") {
+      keep = same(tag = "is") < 0.8
+      shape = "petal"
+      angle = same(0, TAU, tag = "a") + i * TAU / 7 + gauss(0.04)
+      length = 0.021 * same(0.8, 1.2, tag = "s")
+      width = 0.0066 * same(0.8, 1.2, tag = "s")
+      rise = 0.25
+      droop = 0.5
+      z = at(h) + 0.018
+      crease = 0.18
+      tone = same(tag = "tone")
+      color = tint(tone < 0.6 ? #eceae8 : tone < 0.85 ? #8f86d0 : #e0c23a, rnd(0.88, 1.04))
+      rough = 0.65
+    }
+    scatter herbs (13, tag = "flower") {
+      keep = same(tag = "is") < 0.8
+      shape = "disc"
+      r = 0.0044 * same(0.8, 1.2, tag = "s")
+      x -= r
+      length = 2 * r
+      width = r
+      z = at(h) + 0.0225
+      crease = 0.5
+      color = #d3a828
+      rough = 0.75
+    }
+  }
+  g = draw(herbs)
+  dim = clamp((blur(mix(top, max(top, g.height), g.cover), 0.012) - top) / 0.012)
+  glad = smooth(-0.008, 0.008, mix(top, g.height, g.cover) - blur(mix(top, g.height, g.cover), 0.02))
+  col = mix(col * (1 - 0.45 * dim), g.color * (0.70 + 0.35 * glad), g.cover)
+  rough = mix(rough, g.rough, g.cover)
+  top = mix(top, max(top, g.height), g.cover)
+}
+if snow {
+  // It lies on what faces up, thick in open places, and leaves the edges of leaves free.
+  drift = noise("drift", 4, octaves = 5, gain = 0.5)
+  powder = noise("powder", 60, octaves = 4, gain = 0.65)
+  upward = blur(top, 0.004) - blur(top, 0.012)
+  lying = cover(0.75 * drift + 0.35 * powder + 45 * upward, 0.95 * snow, 0.22)
+  thick = lying * smooth(-0.35, 0.5, drift + 1.2 * (snow - 0.5))
+  col = mix(col, #e2e9f0 * (0.96 + 0.05 * powder), 0.95 * lying)
+  rough = mix(rough, 0.80, lying)
+  top = mix(top, max(top, blur(top, 0.007) + 0.0025), thick) + lying * (0.0018 + 0.0008 * powder)
+  leafy = leafy * (1 - lying)
+}
+out color = col
+out rough = rough
+out height = top
+n = mix(normals(low), p.normal, p.cover)
+if finds != "nothing" || plants || snow { n = mix(normals(top), p.normal, leafy) }
+if plants || finds == "flowers" { n = mix(n, g.normal, g.cover * (snow ? 1 - lying : 1)) }
+out normal = n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2)

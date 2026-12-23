@@ -1,0 +1,123 @@
+about "A see-through energy shield: glowing cells, ripples and sparks around nothing at all."
+group "Sci-fi"
+color color = #2f9be0 "Colour of the field."
+color edge_color = #c8f2ff "Colour of the brightest lines."
+choice pattern = hexes | triangles | squares | ripples "What the field is made of."
+count across = 8 in 3..20 "Cells across the tile."
+dial fill = 0.3 "How full the cells are: 0 leaves only the lines."
+dial flicker = 0.45 "Some cells are brighter, some fail."
+dial power = 0.75 "Brightness."
+dial solid = 0 "1 makes it a closed, dark wall instead of see-through."
+look "Red alarm": pattern=triangles, color=#e02a1c, edge_color=#ffc08a, across=6, flicker=0.7
+look "Hologram": pattern=squares, color=#2fd0a0, edge_color=#d0fff0, across=12, fill=0.55, flicker=0.9, power=0.6
+look "Magic bubble": pattern=ripples, color=#9a4af0, edge_color=#f0d0ff, across=5, fill=0.5
+look "Golden shield": color=#e09a20, edge_color=#fff0b8, across=4, fill=0.6, flicker=0.2, power=0.9
+look "Failing shield": color=#3a7ae0, edge_color=#e0f0ff, across=7, flicker=1, fill=0.15, power=0.6
+look "Reactor wall": color=#38e06a, edge_color=#e8ffd0, across=10, solid=1, fill=0.45
+
+k = across
+cloud = noise("cloud", 3, octaves = 5, gain = 0.5)
+wisps = ridges("wisps", 5, octaves = 4, sharp = 3)
+fine = noise("fine", 60, octaves = 4, gain = 0.65)
+row = v * 110
+scan = 0.5 + 0.5 * cos(TAU * row)
+
+if pattern == "triangles" {
+  // Three sets of lines; the rows are stretched a little so that they fit.
+  rows = 2 * max(1, round(k * 0.5774))
+  p = u * k * 1.0
+  q = v * rows
+  a = p + 0.5 * q
+  b = p - 0.5 * q
+  fa = a - floor(a)
+  fb = b - floor(b)
+  fq = q - floor(q)
+  // Which of the two triangles, and how far from its sides.
+  e = min(min(fa, 1 - fa), min(fb, 1 - fb), min(fq, 1 - fq)) * 0.866 / k
+  j = floor(q)
+  i = floor(a) + floor(b)
+  id = (i % (2 * k)) + 2 * k * (j % rows)
+  half = 0.2887 / k
+  x = fa - 0.5
+  y = fq - 0.5
+}
+if pattern == "hexes" {
+  t = hexes(k)
+  e = t.d
+  id = t.id
+  half = 0.5 / k
+}
+if pattern == "squares" {
+  t = tiles(k)
+  e = t.d
+  id = t.id
+  half = 0.5 / k
+}
+if pattern == "ripples" {
+  // Rings run out from a few places and mix.
+  wave = 0 * u
+  near = 9 + 0 * u
+  for n in 0..5 {
+    x = wrap(u - rand("rx", n))
+    y = wrap(v - rand("ry", n))
+    r = hypot(x, y) + 0.012 * noise("bend", 4, octaves = 3)
+    fade = exp(-max(r, 0) / 0.20) * smooth(0.5, 0.40, max(abs(x), abs(y)))
+    wave += fade * sin(TAU * (r * k * 2.2 - rand("ph", n)))
+    near = min(near, r)
+  }
+  id = 0 * u
+  e = 0 * u
+  half = 0.5 / k
+}
+
+if pattern == "ripples" {
+  s = slope(wave)
+  line_d = abs(wave - 0.25) / (hypot(s.x, s.y) + 0.8 * k)
+  line_ = smooth(0.0028, 0.0010, line_d) * smooth(0.03, 0.12, abs(cloud + 0.35))
+  halo = exp(-line_d / 0.011)
+  body = clamp(0.5 + 0.5 * wave) ^ 1.5 * (0.6 + 0.5 * wisps)
+  cell = 0.75 + 0.35 * cloud
+  dead = 0 * u
+  h = 0.004 * wave
+} else {
+  thin = max(0.0020, 0.030 * half)
+  line_ = smooth(thin * 1.5, thin * 0.7, e)
+  halo = exp(-e / (0.20 * half))
+  // Every cell glows from its border inward, and has its own power.
+  zone = noise("zone", 3, octaves = 3)
+  cell = per(id, "cell")
+  dead = (per(id, "dead") + 0.45 * zone < 0.42 * flicker - 0.10) * (flicker > 0)
+  strong = (per(id, "strong") < 0.18 * flicker + 0.04)
+  cell = mix(0.75, 0.35 + 0.8 * cell, flicker) + 0.9 * strong * (1 - dead)
+  body = (0.35 + 0.65 * (1 - smooth(0, 0.85 * half, e))) * cell * (0.75 + 0.35 * wisps)
+  // Inner line, like a lens, in the strong cells.
+  inner = smooth(thin * 1.1, thin * 0.5, abs(e - 0.34 * half)) * (per(id, "inner") < 0.30)
+  body = max(body, 0.8 * inner * cell)
+  // Little marks at the corners of some cells.
+  if pattern == "squares" {
+    cross_ = smooth(0.0022, 0.0011, min(abs(t.x), abs(t.y))) * (max(abs(t.x), abs(t.y)) < 0.13 / k) * (per(id, "cr") < 0.35)
+    bars = (frac(t.y * k * 7) < 0.5) * (abs(t.x) * k < per(id * 40 + floor((t.y * k + 0.5) * 7), "bar", 0.05, 0.36)) * (abs(t.y) * k < 0.36) * (per(id, "cr") > 0.80)
+    body = max(body, 1.1 * cross_, 0.9 * bars)
+  }
+  h = 0.010 * smooth(0, 0.8 * half, e) * half * k + 0.004 * cell / k
+}
+spark_n = noise("spark", 40, octaves = 2, gain = 0.6)
+sparks = smooth(0.35, 0.7, spark_n) * line_
+broken = dead * (1 - smooth(-0.1, 0.35, fine + 0.3 * wisps))
+strength = clamp(0.85 + 0.30 * cloud)
+on = (1 - dead) * strength
+beam = line_ * (dead > 0.5 ? 0.35 * smooth(0.1, 0.4, spark_n) + 0.1 : 0.75 + 0.35 * cell) 
+veil = fill * body * on * (0.86 + 0.14 * scan)
+light = beam + 0.42 * halo * on * (0.3 + 0.7 * fill) + 0.75 * veil
+white = clamp(0.80 * line_ * strength + 0.8 * sparks + 0.25 * veil * cell)
+glow_c = mix(color * light * 1.15, edge_color * max(light, white), clamp(white))
+dust = cells("dust", 38, jitter = 1)
+mote = smooth(0.12, 0.05, dust.near) * (per(dust.id, "on") < 0.12)
+glow_c = glow_c + edge_color * 0.7 * mote * (1 - line_)
+
+base = mix(#0c1116, color * 0.10, 0.6) * (1 + 0.25 * fine)
+out color = mix(base, color, clamp(0.55 * light)) + 0.5 * edge_color * clamp(white)
+out glow = glow_c * mix(0.25, 1.25, power)
+out rough = 0.12 + 0.10 * clamp(veil) + 0.05 * fine + 0.25 * dead
+out height = h
+if solid < 0.98 { out alpha = clamp(max(solid, 1.15 * beam + 0.30 * halo * on + 0.85 * veil + mote)) }

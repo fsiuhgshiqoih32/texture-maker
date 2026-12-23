@@ -1,0 +1,216 @@
+about "Bare earth with crumbs, small stones and bits of straw, and tracks, roots, weeds, leaves or frost if you like."
+group "Ground"
+color color = #6a5038 "Earth colour."
+dial crumbs = 0.5 "0 = trodden flat, 1 = freshly dug."
+dial stones = 0.35 "How many small stones."
+dial straw = 0.2 "Straw and twigs lying about."
+dial wet = 0 "Damp patches, darker and shinier."
+choice extra = none | tracks | boots | cracks | roots | grass | leaves | frost "Tyre tracks, boot prints, dry cracks, tree roots, weeds, fallen leaves or frost."
+look "Garden soil": color=#453226, crumbs=1, stones=0.15, straw=0.4
+look "Dry path": color=#9a7f5f, crumbs=0.15, stones=0.5, straw=0.1
+look "After rain": wet=0.8, crumbs=0.4
+look "Dirt road": extra=tracks, color=#94775a, crumbs=0.35, stones=0.25, straw=0
+look "Boot prints": extra=boots, color=#7a5c43, crumbs=0.15, stones=0.08, straw=0
+look "Forest path": extra=roots, color=#5a4331, crumbs=0.35, stones=0.25, straw=0.8
+look "Weedy ground": extra=grass, color=#715841, crumbs=0.6, stones=0.4
+look "Autumn ground": extra=leaves, color=#4d3a2b, crumbs=0.5, stones=0.15, straw=0.6
+look "Frozen ground": extra=frost, color=#5d5249, crumbs=0.7, stones=0.3, straw=0.2
+look "Dried out": extra=cracks, color=#a78c68, crumbs=0.1, stones=0.2, straw=0
+look "Red clay": color=#a5573a, crumbs=0.8, stones=0, straw=0
+look "Stony field": color=#5b4735, stones=1, crumbs=0.7, straw=0
+look "Clay court": color=#c0683f, crumbs=0, stones=0, straw=0
+look "Grey dust": color=#96918b, crumbs=0.2, stones=0.35, straw=0
+look "Black volcanic soil": color=#322f30, crumbs=0.9, stones=0.7, straw=0
+look "Compost": color=#33261c, crumbs=1, stones=0.05, straw=1, wet=0.25
+look "Yellow earth": color=#c29a4e, crumbs=0.5, stones=0.1, straw=0.1
+look "Purple alien soil": color=#6a4a86, crumbs=0.9, stones=0.5, straw=0
+
+mound = noise("mound", 3, octaves = 4)
+clods = noise("clods", 14, octaves = 7, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+loose = cover(noise("loose", 5, octaves = 5, gain = 0.6), 0.2 + 0.8 * crumbs, 0.35) * (0.25 + 0.75 * crumbs)
+
+// Crumbs of three sizes, each with its own height.
+fn crumb(tag, k) {
+  a, b = warp(tag + "w", k * 2, 0.22 / k, 3)
+  c = cells(tag, k, u = a, v = b)
+  size = per(c.id, tag + "s") ^ 2
+  return smooth(0, 0.45, c.edge) ^ 0.6 * size, c.id
+}
+one, id1 = crumb("one", 17)
+two, id2 = crumb("two", 38)
+three, id3 = crumb("three", 80)
+h = 0.006 * mound + 0.0035 * clods + loose * (0.017 * one + 0.0085 * two + 0.004 * three) + 0.0006 * grit
+
+low = worn(h, 0.008)
+shade = 0.92 + 0.22 * clods + 0.16 * grit + 0.10 * mound + 0.20 * low + loose * 0.14 * (per(id2, "v", -1, 1) + per(id1, "v", -1, 1))
+col = tint(color, clamp(shade, 0.18, 2), 0.05 * noise("hue", 6, octaves = 3))
+rough = 0.92 + 0.05 * grit
+
+if extra == "tracks" {
+  // Two wheels of a car, with slanted tread bars.
+  for k in 0..2 {
+    x = wrap(u - 0.27 - 0.46 * k - 0.012 * noise("lane", 1, 2, 3))
+    half = 0.085
+    inside = smooth(half, half - 0.008, abs(x))
+    bank = exp(-((abs(x) - half - 0.012) / 0.014) ^ 2)
+    bars = (v * 24 + abs(x) / half * 1.2 + (x > 0) * 0.5) % 1
+    tread = smooth(0.06, 0.2, bars) * smooth(0.64, 0.5, bars) * smooth(half - 0.005, half - 0.014, abs(x)) * smooth(0.004, 0.010, abs(x))
+    crisp = clamp(0.8 + 0.6 * noise("crisp" + k, 4, octaves = 4))
+    press = 0.0075 * tread * crisp
+    h = mix(h, 0.3 * h - 0.0170 + press, inside) + 0.010 * bank * (0.8 + 0.4 * noise("bank", 30, octaves = 3))
+    col = mix(col, tint(color, 0.70 + 0.34 * tread * crisp + 0.08 * noise("fresh", 60, octaves = 3)), 0.9 * inside)
+  }
+}
+if extra == "boots" {
+  // Boots with a deep tread have gone up and down here.
+  for k in 0..2 {
+    down = k == 0 ? v : 1 - v
+    s = floor(down * 4)
+    left = s % 2 == 0 ? 1 : -1
+    mid = 0.27 + 0.47 * k + per(s, "sway" + k, -0.02, 0.02) + 0.058 * left
+    turn = left * 0.18 + per(s, "turn" + k, -0.12, 0.12)
+    px = wrap(u - mid) * (k == 0 ? 1 : -1) / 0.20
+    py = (frac(down * 4) - 0.5) / 4 / 0.20
+    x = (px * cos(turn) + py * sin(turn)) * left
+    y = py * cos(turn) - px * sin(turn)
+    front = box(x + 0.015 - 0.04 * y, y + 0.17, 0.175 - 0.10 * smooth(-0.05, 0.25, y), 0.32, 0.15)
+    heel = box(x, y - 0.355, 0.135, 0.125, 0.09)
+    sole = max(front, heel)
+    in_ = smooth(-0.008, 0.022, sole)
+    lugs = frac(y * 9.5 + abs(x) * 2.6)
+    grip = smooth(0.05, 0.16, lugs) * smooth(0.62, 0.48, lugs) * smooth(0.012, 0.035, sole) * smooth(0.010, 0.030, abs(abs(x) - 0.07) + 0.012)
+    rim = smooth(-0.075, -0.012, sole) * (1 - in_)
+    h = mix(h, 0.25 * h - 0.0205 + 0.0095 * grip, in_) + 0.0080 * rim * (0.8 + 0.6 * clods)
+    col = mix(col, tint(color, 0.52 + 0.34 * grip + 0.10 * clods), 0.92 * in_)
+    rough = mix(rough, 0.75, in_)
+  }
+}
+if extra == "cracks" {
+  a, b = warp("crw", 6, 0.030, 5)
+  c = cells("crack", 7, u = a, v = b)
+  f = cells("fine", 17, u = a, v = b)
+  gap = smooth(0.055, 0.012, c.edge) * 1
+  thin = smooth(0.045, 0.008, f.edge) * cover(noise("where", 4, octaves = 3), 0.55, 0.2) * 0.6
+  gap = max(gap, thin)
+  h = 0.6 * h + 0.004 * smooth(0, 0.18, c.edge) - 0.014 * gap
+  col = col * (1 + per(c.id, "plate", -0.08, 0.08) + 0.10 * smooth(0.12, 0.05, c.edge)) * (1 - 0.72 * gap)
+}
+if stones {
+  for k in 0..3 {
+    tag = "stone" + k
+    across = k == 0 ? 11 : k == 1 ? 24 : 52
+    h, m, id = pebbles(tag, across, stones * (0.35 + 0.15 * k), 0.36, h)
+    grey_ = tint(#8b857a, per(id, tag + "v", 0.55, 1.2) * (1 + 0.25 * grit), per(id, tag + "w", -0.05, 0.12))
+    col = mix(col, mix(grey_, color, 0.25), m)
+    rough = mix(rough, 0.78, m)
+  }
+}
+if straw {
+  scatter bits (34) {
+    keep = rnd() < 0.6 * straw
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.012, 0.045)
+    width = rnd(0.0006, 0.0013)
+    bend = gauss(0.25)
+    crease = 0.8
+    z = at(h) + 0.0012
+    color = mix(#a08a5c, #5a4630, rnd())
+    rough = 0.8
+  }
+  p = draw(bits)
+  col = mix(col, p.color, p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+}
+if extra == "roots" {
+  // Roots of a big tree cross the path; one of them forks.
+  for k in 0..4 {
+    lane = k * 0.27 + 0.05 + 0.10 * noise("run" + k, 2, 1, 3) + 0.018 * noise("bump" + k, 9, 1, 3)
+    fork = k == 3 ? 0.10 * smooth(-0.2, 0.5, cos(TAU * (u - 0.3))) : 0
+    half = (0.013 + 0.012 * rand("thick", k)) * (1 + 0.45 * noise("girth" + k, 4, 1, 3))
+    d = min(abs(wrap(v - lane)), k == 3 ? abs(wrap(v - lane + fork)) * 1.3 : 1) / half
+    tube = sqrt(clamp(1 - d * d))
+    up = smooth(0.15, 0.5, 0.75 + 0.7 * noise("dive" + k, 3, 1, 3))
+    skin = noise("skin" + k, 34, 80, 4)
+    top = blur(h, 0.02) + (tube * half * 1.15 + 0.0012 * skin) * up - 0.002 - 0.012 * (1 - up)
+    m = smooth(0, 0.0016, top - h) * (d < 1)
+    col = mix(col * (1 - 0.45 * smooth(2.0, 1.0, d) * up), tint(#6a5541, 0.70 + 0.35 * tube + 0.22 * skin + 0.10 * noise("bark", 60, octaves = 4)), m)
+    rough = mix(rough, 0.72, m)
+    h = mix(h, max(h, top), m)
+  }
+}
+if wet {
+  damp = cover(-h / 0.02 + 0.5 * noise("damp", 4, octaves = 5), 0.25 + 0.75 * wet, 0.5) * wet
+  col = col * (1 - 0.5 * damp)
+  rough = mix(rough, 0.32, damp)
+}
+if extra == "frost" {
+  // White on everything that sticks out, thin ice in the hollows.
+  edges = worn(h, 0.006)
+  rime = clamp(0.38 + 0.55 * edges + 0.35 * noise("rime", 5, octaves = 5) + 0.30 * noise("needles", 120, octaves = 2))
+  col = mix(col, #dce5ec, 0.80 * rime)
+  rough = mix(rough, 0.62, rime)
+  pool = cover(-blur(h, 0.012) / 0.01 + 0.4 * noise("pool", 4, octaves = 4), 0.16, 0.05)
+  vein = ridges("vein", 9, octaves = 3, sharp = 8)
+  col = mix(col, mix(#6d7f8a, #dfe9ee, clamp(0.35 + 0.6 * vein + 0.25 * noise("milky", 6, octaves = 4))), 0.88 * pool)
+  rough = mix(rough, 0.12 + 0.15 * vein, pool)
+  h = mix(h, lowest(h) * 0.25 + average(h) * 0.75 - 0.002, pool)
+}
+if extra == "leaves" {
+  scatter fallen (15, each = 2) {
+    keep = rnd() < 0.66
+    shape = "leaf"
+    angle = rnd(0, TAU)
+    length = rnd(0.032, 0.068)
+    width = length * rnd(0.26, 0.38)
+    bend = gauss(0.2)
+    rise = gauss(0.12)
+    droop = gauss(0.35)
+    z = at(h) + 0.003 + rnd(0, 0.010)
+    crease = rnd(0.1, 0.45)
+    pick = rnd()
+    color = tint(pick < 0.35 ? #a9501f : pick < 0.62 ? #c08a2e : pick < 0.88 ? #6f452a : #8c2f1c, rnd(0.75, 1.12), gauss(0.04))
+    tip = rnd() < 0.4 ? 0.3 : 0
+    tip_color = #59351d
+    rough = 0.6
+  }
+  f = draw(fallen)
+  col = mix(col * (1 - 0.5 * blur(f.cover, 0.006)), f.color, f.cover)
+  n = mix(normals(h), f.normal, f.cover)
+  rough = mix(rough, 0.6, f.cover)
+  h = mix(h, max(h, f.height), f.cover)
+  out normal = n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2)
+}
+if extra == "grass" || extra == "tracks" {
+  // Lone tufts, each fanning out from one root.
+  scatter tuft (8, each = 34) {
+    mid = abs(wrap(x - 0.5)) // on a road it grows between the wheels and at the sides
+    keep = same(tag = "is") < (extra == "grass" ? 0.5 : mid < 0.11 || mid > 0.40 ? 0.95 : 0)
+    fan = rnd(0, TAU)
+    root = rnd(0, 0.010)
+    x += root * cos(fan)
+    y += root * sin(fan)
+    angle = fan + gauss(0.35)
+    length = same(0.045, 0.095, tag = "long") * rnd(0.5, 1.1)
+    width = rnd(0.0013, 0.0026)
+    bend = gauss(0.25)
+    rise = rnd(0.5, 1.25)
+    droop = rnd(0.5, 1.6)
+    z = at(h) - 0.001
+    crease = 0.5
+    color = tint(mix(#5f7a2e, #8c9a48, rnd()), same(0.8, 1.15, tag = "tone") * rnd(0.75, 1.2), gauss(0.04))
+    tip = rnd() < 0.5 ? rnd(0.15, 0.4) : 0
+    tip_color = #a08c55
+    rough = 0.6
+  }
+  t = draw(tuft)
+  col = mix(col * (1 - 0.5 * blur(t.cover, 0.008)), t.color * (0.6 + 0.6 * smooth(0, 0.03, t.height - h)), t.cover)
+  n = mix(normals(h), t.normal, t.cover)
+  rough = mix(rough, 0.6, t.cover)
+  h = mix(h, max(h, h + 0.5 * (t.height - h)), t.cover)
+  out normal = n / sqrt(n.x ^ 2 + n.y ^ 2 + n.z ^ 2)
+}
+out color = col
+out rough = rough
+out height = h

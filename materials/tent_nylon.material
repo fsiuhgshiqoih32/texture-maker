@@ -1,0 +1,198 @@
+about "Ripstop tent nylon with its square grid, packing creases, a stitched seam, a sewn patch and dirt."
+group "Cloth and paper"
+color color = #b9621f "Nylon colour."
+color patchcolor = #3f4650 "Patch colour."
+color mud = #7d705e "Mud and grime."
+count grid = 112 in 48..200 step 8 "Ripstop squares across the tile."
+dial folds = 0.55 "Soft folds and packing creases."
+dial fade = 0.3 "Sun bleaching."
+dial dirt = 0.3 "Mud splashes, grime and water marks."
+dial mildew = 0 "Dark mildew specks."
+dial wet = 0 "Water beads."
+choice seam = stitched | none "A flat seam down the tile, sewn twice."
+choice patch = none | sewn "A repair patch."
+look "Weathered olive": color=#566036, patchcolor=#6e6a54, dirt=0.6, fade=0.45, folds=0.6
+look "Patched blue": color=#2c5570, patchcolor=#4f565d, patch=sewn, dirt=0.35, fade=0.35, folds=0.5
+look "Mildewed tan": color=#a49270, mildew=0.85, dirt=0.55, fade=0.2, folds=0.45
+look "Wet green": color=#2e4a36, wet=0.85, dirt=0.25, fade=0.15, folds=0.6
+look "New red": color=#9a2a22, dirt=0.03, fade=0, folds=0.35, seam=none
+look "Muddy grey": color=#7b7f82, dirt=0.95, fade=0.25, folds=0.65, mud=#54452f
+
+// Threads: a heavier cord every square, four fine ones between.
+n = grid
+a, b = warp("sag", 4, 0.0055, 3)
+a, b = warp("jit", 30, 0.0005, 2, a, b)
+x = a * n
+y = b * n
+fx = frac(x)
+fy = frac(y)
+ix = floor(x) % n
+iy = floor(y) % n
+fat = 1 + 0.35 * noise("fat", 60, octaves = 2)
+cx = smooth(0.17 * fat, 0.05, abs(fx - 0.5))
+cy = smooth(0.17 * fat, 0.05, abs(fy - 0.5))
+cord = max(cx * (0.72 + 0.28 * sin(PI * (fy + iy % 2))  ^ 2), cy * (0.72 + 0.28 * sin(PI * (fx + ix % 2)) ^ 2))
+tx = floor(x * 4)
+ty = floor(y * 4)
+sx = 2 * frac(x * 4) - 1
+sy = 2 * frac(y * 4) - 1
+weave = ((tx + ty) % 2 == 0) ? 1 - 0.85 * sx * sx : 1 - 0.85 * sy * sy
+barx = noise("barx", n, 3, octaves = 3)
+bary = noise("bary", 3, n, octaves = 3)
+grit = noise("grit", 230, octaves = 2, gain = 0.85)
+fine = noise("fine", 80, octaves = 3, gain = 0.75)
+
+// Draped folds run aslant; packing creases break the cloth into facets.
+wa, wb = warp("crumple", 4, 0.04, 3)
+drape = noise("drape", 4, 2, octaves = 3, gain = 0.45, u = wa + wb, v = wb)
+drape2 = noise("drape2", 2, 5, octaves = 3, gain = 0.45, u = wa, v = wb - wa)
+c1 = cells("facet", 6, jitter = 1, u = wa, v = wb)
+c2 = cells("facet2", 15, jitter = 1, u = wa, v = wb)
+c3 = cells("facet3", 34, jitter = 1, u = wa, v = wb)
+crump = c1.edge * per(c1.id, "s", -1, 1) / 6 + 0.8 * c2.edge * per(c2.id, "s", -1, 1) / 15 + 0.45 * c3.edge * per(c3.id, "s", -1, 1) / 34
+some = clamp(0.4 + 1.5 * noise("somewhere", 4, octaves = 4))
+ridge = ridges("tension", 3, 6, octaves = 3, sharp = 2.5, u = wa + wb, v = wb)
+h = folds * (0.010 * drape + 0.009 * drape2 + 0.0028 * ridge + some * 0.34 * crump) + 0.003 * noise("slack", 3, octaves = 4)
+line = folds * some * max(smooth(0.06, 0.0, c2.edge) * abs(per(c2.id, "s", -1, 1)), 0.7 * smooth(0.08, 0.0, c3.edge) * abs(per(c3.id, "s", -1, 1)))
+h += 0.0011 * line + 0.00042 * cord + 0.00010 * weave * (1 - cord) + 0.00005 * grit
+
+hollow = clamp((blur(h, 0.018) - h) / 0.0030, -1, 1)
+col = color * (1 - 0.10 * folds * hollow) * (1 + 0.055 * barx + 0.055 * bary + 0.035 * fine + 0.05 * noise("cloud", 4, octaves = 6))
+col = col * (0.89 + 0.14 * weave * (1 - cord) + 0.16 * cord)
+col = col * (1 - 0.10 * smooth(0.16, 0.27, abs(fx - 0.5)) * smooth(0.35, 0.27, abs(fx - 0.5))) * (1 - 0.10 * smooth(0.16, 0.27, abs(fy - 0.5)) * smooth(0.35, 0.27, abs(fy - 0.5)))
+rough = 0.38 + 0.07 * fine + 0.05 * barx - 0.07 * cord + 0.06 * (1 - weave) + 0.05 * noise("gloss", 5, octaves = 5)
+
+// The repair: a second layer with its own threads, sewn round the edge.
+if patch == "sewn" {
+  turn = 0.09 + rand("turn", 0, -0.04, 0.04)
+  dx = wrap(a - 0.27)
+  dy = wrap(b - 0.63)
+  rx = dx * cos(turn) + dy * sin(turn)
+  ry = dy * cos(turn) - dx * sin(turn)
+  dp = box(rx, ry * (1 + 0.5 * rx), 0.115, 0.085, 0.026) + 0.0022 * noise("cut", 14, octaves = 4)
+  on = smooth(-0.0006, 0.0006, dp)
+  gx = frac(rx * n * 1.15)
+  gy = frac(ry * n * 1.15)
+  pcord = max(smooth(0.18, 0.05, abs(gx - 0.5)), smooth(0.18, 0.05, abs(gy - 0.5)))
+  pw = ((floor(rx * n * 4.6) + floor(ry * n * 4.6)) % 2 == 0) ? 1 - 0.85 * (2 * frac(rx * n * 4.6) - 1) ^ 2 : 1 - 0.85 * (2 * frac(ry * n * 4.6) - 1) ^ 2
+  pc = patchcolor * (0.90 + 0.12 * pw + 0.16 * pcord + 0.05 * fine + 0.06 * noise("pmottle", 9, octaves = 5))
+  shadow = smooth(-0.006, 0.0, dp) * (1 - on)
+  col = col * (1 - 0.30 * shadow)
+  col = mix(col, pc, on)
+  h = mix(h, blur(h, 0.008) + 0.0015 + 0.0004 * pcord + 0.0001 * pw + 0.0005 * noise("pwr", 30, octaves = 4), on)
+  h -= 0.0006 * smooth(0.004, 0.0, dp) * on
+  rough = mix(rough, 0.52 + 0.06 * fine, on)
+  along = (0.115 - abs(rx) < 0.085 - abs(ry)) ? ry : rx
+  ph = along / 0.0063 + 0.35 * noise("sjit", 40, octaves = 2)
+  part = frac(ph)
+  body = smooth(0.0, 0.14, part) * smooth(0.80, 0.66, part)
+  off = dp - 0.0085 - 0.0006 * noise("swob", 30, octaves = 3)
+  stitch = smooth(0.00125, 0.0005, abs(off)) * body
+  hole = smooth(0.0016, 0.0006, hypot(off, (part - 0.9) * 0.0063))
+  col = mix(col, tint(patchcolor, 1.7 + 0.3 * fine) + 0.03, stitch)
+  col = col * (1 - 0.6 * hole)
+  h += 0.0009 * stitch - 0.0006 * hole - 0.0005 * exp(-(off / 0.0022) ^ 2)
+}
+
+if seam == "stitched" {
+  d = wrap(u - 0.72 - 0.0045 * noise("seamline", 3, octaves = 3))
+  band = smooth(0.0150, 0.0134, abs(d))
+  near = exp(-abs(d) / 0.030)
+  pucker = noise("pucker", 9, 62, octaves = 3, v = v + 0.6 * d)
+  h = mix(h, blur(h, 0.012) + 0.0022 + 0.0003 * cord, band) + 0.0030 * pucker * near * (1 - 0.6 * band)
+  h -= 0.0009 * smooth(0.004, 0.0, abs(abs(d) - 0.0152))
+  col = col * (1 - 0.40 * smooth(0.0030, 0.0, abs(d - 0.0156))) * (1 - 0.22 * smooth(0.0024, 0.0, abs(d + 0.0153))) * (1 - 0.10 * near * clamp(-pucker))
+  col = col * (1 + 0.04 * band)
+  for k in 0..2 {
+    off = d - (k == 0 ? -0.0085 : 0.0085) - 0.0005 * noise("sw" + k, 2, 30, octaves = 2)
+    ph = v * 104 + 0.3 * noise("sj" + k, 3, 40, octaves = 2) + 0.37 * k
+    part = frac(ph)
+    body = smooth(0.0, 0.16, part) * smooth(0.84, 0.68, part)
+    stitch = smooth(0.0015, 0.0006, abs(off)) * body
+    hole = smooth(0.0017, 0.0007, hypot(off, (part - 0.92) / 104))
+    twist = 0.85 + 0.15 * sin(TAU * (part * 3 + off * 420))
+    col = col * (1 - 0.25 * smooth(0.0030, 0.0008, abs(off)) * (1 - stitch))
+    col = mix(col, tint(color * 0.45 + 0.10, twist * (1 + 0.15 * grit)), stitch)
+    col = col * (1 - 0.55 * hole)
+    h += 0.0009 * stitch * (0.7 + 0.3 * twist) - 0.0005 * hole - 0.0006 * exp(-(off / 0.0024) ^ 2)
+    rough = mix(rough, 0.6, stitch)
+  }
+}
+
+// Sun takes the colour out of the crests and in broad patches.
+crest = clamp((h - blur(h, 0.02)) / 0.0022)
+if fade {
+  sun = clamp(cover(noise("sun", 2, octaves = 6), 0.6, 0.9) * 0.75 + 0.6 * crest + 0.5 * line + 0.25 * cord)
+  pale = saturate(col, 0.55) * 1.3 + 0.035
+  col = mix(col, pale, fade * sun * 0.8)
+  rough += 0.18 * fade * sun
+}
+col = mix(col, saturate(col, 0.75) * 1.3 + 0.02, 0.5 * line)
+rough += 0.10 * line
+
+if dirt {
+  low = clamp((blur(h, 0.014) - h) / 0.0024)
+  film = cover(noise("film", 4, octaves = 8, gain = 0.68) + 0.7 * low, 0.48 * dirt, 0.65)
+  col = mix(col, tint(mud, 0.85 + 0.2 * fine + 0.3 * grit), 0.55 * film * (0.45 + 0.55 * (1 - cord)) * clamp(0.75 + 1.2 * noise("filmpatchy", 22, octaves = 5, gain = 0.7)))
+  rough = mix(rough, 0.8, 0.7 * film)
+  // Dried water marks with a darker tide line.
+  ta, tb = warp("tidew", 9, 0.02, 5)
+  wat = noise("water", 4, octaves = 5, u = ta, v = tb)
+  wet_ = smooth(0.20, 0.215, wat)
+  tide = exp(-((wat - 0.21) / 0.012) ^ 2) * clamp(0.5 + 1.5 * noise("tidefade", 7, octaves = 3))
+  col = col * (1 - 0.07 * wet_ * dirt - 0.30 * tide * dirt)
+  col = mix(col, mud, 0.25 * tide * dirt)
+  wt, wu = warp("splatw", 34, 0.006, 3)
+  splat = 0.75 * cover(noise("splat", 20, octaves = 7, gain = 0.72, u = wt, v = wu) + 0.45 * noise("splatwhere", 4, octaves = 4), 0.05 * dirt, 0.3)
+  sa, sb = warp("smear", 55, 0.011, 4)
+  dots = cells("dots", 44, 66, jitter = 1, u = sa, v = sb)
+  speck = smooth(1.15, 0.75, dots.near * (1 + 1.3 * noise("specky", 140, octaves = 3, gain = 0.8)) / per(dots.id, "r", 0.05, 0.30)) * (per(dots.id, "on") < 0.20 * dirt)
+  cake = max(splat, speck) * clamp(0.7 + 1.1 * noise("thinspot", 55, octaves = 3))
+  col = mix(col, tint(mud, 0.80 + 0.25 * fine + 0.35 * grit), 0.72 * cake * (1 - 0.25 * cord))
+  h += cake * (0.00025 + 0.0003 * fine + 0.0002 * grit)
+  rough = mix(rough, 0.92, cake)
+}
+
+if mildew {
+  where = cover(noise("milwhere", 4, octaves = 7, gain = 0.65) + 0.25 * clamp((blur(h, 0.014) - h) / 0.0024), 0.36 * mildew, 0.6)
+  ma, mb = warp("milw", 90, 0.0018, 3)
+  fuzzy = noise("milfuzz", 230, octaves = 2, gain = 0.8)
+  spot = 0 * u
+  halo = 0 * u
+  for k in 0..3 {
+    m = k == 0 ? 46 : k == 1 ? 105 : 230
+    c = cells("mil" + k, m, jitter = 1, u = ma, v = mb)
+    size = per(c.id, "r", 0.0, 1.0) ^ 3
+    r = c.near * (1 + 0.35 * fuzzy) / (0.07 + (k == 2 ? 0.28 : 0.36) * size)
+    on = per(c.id, "on") < (k == 2 ? 0.55 : 0.45) * clamp(where * 1.3 + 0.03)
+    spot = max(spot, smooth(1.25, 0.35, r) * on * per(c.id, "dark", 0.45, 1.0))
+    halo = max(halo, smooth(2.0, 0.5, r) * on * (k < 2))
+  }
+  cloud_ = clamp(where * (0.55 + 1.3 * noise("milcloud", 18, octaves = 6, gain = 0.72)))
+  col = mix(col, col * rgb(0.62, 0.62, 0.52), 0.55 * cloud_)
+  col = mix(col, col * rgb(0.55, 0.56, 0.44), 0.6 * halo)
+  col = mix(col, #232319, 0.86 * spot * (1 - 0.2 * cord))
+  rough = mix(rough, 0.75, max(cloud_, spot))
+}
+
+if wet {
+  da, db = warp("dropw", 24, 0.004, 3)
+  bead = 0 * u
+  wetmask = 0 * u
+  for k in 0..2 {
+    m = k == 0 ? 34 : 85
+    drops = cells("drop" + k, m, jitter = 1, u = da, v = db)
+    r = drops.near / per(drops.id, "r", 0.10, 0.34)
+    on = per(drops.id, "on") < (k == 0 ? 0.40 : 0.55) * wet
+    bead = max(bead, sqrt(clamp(1 - r * r)) * on * per(drops.id, "r", 0.10, 0.34) / m * 1.9)
+    wetmask = max(wetmask, smooth(1.02, 0.92, r) * on)
+  }
+  soak = cover(noise("soak", 3, octaves = 6, gain = 0.6), 0.45 * wet, 0.4)
+  col = col * (1 - 0.10 * wet - 0.22 * soak) * (1 + 0.12 * wetmask)
+  rough = mix(mix(rough, 0.18, max(0.45 * wet, 0.7 * soak)), 0.03, wetmask)
+  h += bead * 0.42
+}
+
+out color = col
+out height = h
+out rough = clamp(rough, 0.04, 1)

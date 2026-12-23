@@ -1,0 +1,113 @@
+about "Overlapping bird feathers with quills and fine barbs, from raven black to peacock eyes."
+group "Creature"
+color color = #8a6240 "Main colour of the feathers."
+color color2 = #e0cba4 "Colour of the bars, tips and rims."
+color color3 = #3a2a20 "Dark colour near the root and in the markings."
+choice pattern = bars | plain | rims | eyes "Markings on every feather."
+count across = 8 in 4..18 step 2 "Feathers across the tile."
+dial ruffled = 0.3 "How untidy the feathers lie."
+dial shimmer = 0.15 "Colours that change with the light, as on ravens and peacocks."
+dial glow = 0 "Magic birds: feathers that glow from the tips."
+look "Raven": pattern=plain, color=#22242c, color2=#3c4a68, color3=#101116, shimmer=0.9, across=8, ruffled=0.35
+look "Peacock": pattern=eyes, color=#2f7a4a, color2=#c98f35, color3=#1a2f7a, across=6, shimmer=0.7, ruffled=0.15
+look "White dove": pattern=plain, color=#dedbd4, color2=#f0eeea, color3=#b4aea6, across=10, ruffled=0.15, shimmer=0
+look "Parrot": pattern=rims, color=#c22a1c, color2=#e8b92a, color3=#1f4fa0, across=8, shimmer=0.25, ruffled=0.2
+look "Snowy owl": pattern=bars, color=#e4e1da, color2=#f3f1ec, color3=#57504a, across=12, shimmer=0, ruffled=0.45
+look "Phoenix": pattern=rims, color=#c8381a, color2=#ffc04a, color3=#5a1420, across=6, glow=0.8, ruffled=0.6, shimmer=0.3
+look "Flamingo": pattern=plain, color=#e88a90, color2=#f4b6b0, color3=#c4505e, across=12, ruffled=0.7, shimmer=0
+
+k = across
+rows = 2 * max(2, round(k * 0.42))
+long = 2.42 / rows                // length of a feather
+half = 0.77 / k                   // half its width
+fine = noise("fine", 60, octaves = 4, gain = 0.6)
+broad = noise("broad", 3, octaves = 5)
+lie, lie2 = warp("lie", 3, 0.05 * ruffled / k * 4, 2)
+
+// Down between the feathers, hardly ever seen.
+h = 0 * u
+col = color3 * (0.6 + 0.2 * fine)
+rough = 0.9 + 0 * u
+light = 0 * u
+
+// Feathers of the upper rows lie on the lower ones, so draw from below to above.
+for o in 0..3 {
+  for side in 0..2 {
+    j = floor(lie2 * rows) - o
+    s = lie * k + 0.5 * (j % 2)
+    i = 2 * floor((s - side) / 2 + 0.5) + side
+    id = (j % rows) * k + i % k
+    lean = per(id, "lean", -0.34, 0.34) * ruffled + per(id, "l2", -0.05, 0.05)
+    x0 = (s - i) / k + per(id, "dx", -0.13, 0.13) * (0.3 + ruffled) / k
+    y0 = lie2 - j / rows + per(id, "dy", -0.30, 0.10) * (0.35 + 0.65 * ruffled) / rows
+    mid = y0 - 0.7 * long
+    x = x0 * cos(lean) - mid * sin(lean)
+    y = mid * cos(lean) + x0 * sin(lean) + 0.7 * long
+    size_ = per(id, "size", 0.92, 1.06)
+    x = x - 0.35 * per(id, "curve", -1, 1) * (y - 0.7 * long) ^ 2 / long * (0.3 + 1.2 * ruffled)
+    t = y / (long * size_)
+    // Outline: straight sides and a round tip.
+    round_tip = sqrt(clamp(1 - (clamp((t - 0.52) / 0.48)) ^ 2.2))
+    wide = half * size_ * round_tip * smooth(-0.1, 0.25, t)
+    barb = y - 0.95 * abs(x)                   // the same along one barb
+    arm = x > 0
+    tuft = noise("tuft", 46, 7, 2, 0.5, barb, per(id, "t") + 0.3 * arm)
+    gap = smooth(0.42, 0.62, tuft) * smooth(0.25, 0.8, t)        // places where the barbs have come apart
+    inside = (wide - abs(x)) / half - (0.05 + 0.18 * ruffled) * gap * abs(x) / half * 1.6 - 0.05 * tuft * smooth(0.5, 1, abs(x) / half)
+    here = smooth(0, 0.05, inside) * (t < 1.02) * (t > 0)
+    r = clamp(abs(x) / max(wide, 0.001))
+
+    // Colour.
+    lines = 0.5 + 0.5 * sin(TAU * 165 * barb)
+    strand = noise("strand", 150, 3, 2, 0.6, barb, per(id, "st") + 0.4 * arm)
+    c = tint(color, per(id, "v", 0.80, 1.14), per(id, "w", -0.03, 0.03))
+    if pattern == "plain" {
+      c = mix(c, color2, 0.55 * smooth(0.65, 1, t) * (0.6 + 0.4 * r))
+      c = mix(c, color3, 0.5 * smooth(0.75, 0.35, t))
+    }
+    if pattern == "bars" {
+      wavy = t * 3.2 - 0.10 * cos(PI * r) + 0.06 * tuft + per(id, "ph", -0.12, 0.12)
+      c = mix(c, color3, 0.88 * smooth(0.42, 0.28, abs(frac(wavy) - 0.5)) * smooth(0.94, 0.86, t))
+      c = mix(c, color2, 0.85 * smooth(0.88, 0.97, t + 0.05 * r + 0.02 * strand))
+    }
+    if pattern == "rims" {
+      c = mix(c, color3, 0.80 * smooth(0.80, 0.55, t + 0.1 * r))
+      c = mix(c, color2, 0.92 * smooth(0.30, 0.16, inside + 0.05 * strand) * smooth(0.45, 0.65, t))
+      odd = per(id, "odd")
+      c = mix(c, odd < 0.12 ? color3 : color2, 0.75 * (odd < 0.20) * smooth(0.55, 0.75, t))
+    }
+    if pattern == "eyes" {
+      e = hypot(x / half * 1.15, (t - 0.72) * long / half * 0.95 * size_)
+      e2 = hypot(x / half * 1.4, (t - 0.735) * long / half * 1.3 * size_)
+      c = mix(c, mix(color, color2, 0.6), 0.8 * smooth(0.86, 0.72, e))
+      c = mix(c, color, smooth(0.72, 0.66, e))
+      c = mix(c, color2, smooth(0.60, 0.54, e))
+      c = mix(c, #2aa0a8, smooth(0.43, 0.38, e2))
+      notch = hypot(x / half * 1.6, (t - 0.76) * long / half * 1.5 * size_) - 0.10 * smooth(0.25, 0, abs(x) / half) * (t > 0.76)
+      c = mix(c, color3 * 0.8, smooth(0.30, 0.24, notch))
+    }
+    // Light plays differently on the two halves and from barb to barb.
+    if shimmer {
+      play = (arm ? 1 : -1) * 0.55 + 0.7 * strand + 0.8 * (t - 0.7) + 0.4 * broad
+      c = mix(c, hue(c, 46 * play) * (1.25 + 0.5 * play), 0.75 * shimmer)
+      c = c + hue(color2, 70 * play) * 0.10 * shimmer * clamp(0.5 + play)
+    }
+    c = c * (0.86 + 0.16 * lines) * (1 + 0.14 * strand + 0.05 * fine) * (1 - 0.35 * gap)
+    quill_w = max(0.045 * half * (1.25 - t), 0.0011)
+    quill = smooth(quill_w * 1.3, quill_w * 0.6, abs(x)) * (t < 0.93)
+    c = mix(c, mix(color2, color3, pattern == "plain" ? 0.35 : 0.15) * 0.95, 0.75 * quill)
+
+    // Shape: rises towards the tip, sinks towards the sides.
+    top = long * (0.115 * t - 0.050 * r ^ 2 * (0.6 + 0.4 * per(id, "cup")) + 0.05 * ruffled * per(id, "z", -0.3, 1) * t) + 0.00030 * lines + 0.0006 * strand - 0.0010 * gap + 0.0012 * quill
+    shadow = smooth(-0.22, 0.02, inside) * (t > 0.2) * (t < 1.12)
+    col = col * (1 - 0.50 * shadow * (1 - here))
+    col = mix(col, c, here)
+    h = mix(h, top, here)
+    rough = mix(rough, mix(0.66, 0.36, shimmer) + 0.07 * strand + 0.06 * lines - 0.10 * quill, here)
+    light = mix(light, smooth(0.45, 1, t) * (0.55 + 0.45 * lines) * (0.6 + 0.6 * smooth(0.4, 0.1, inside)), here)
+  }
+}
+out color = col * (1 + 0.05 * broad)
+out rough = rough
+out height = h
+if glow { out glow = mix(color, color2, light) * light * glow }

@@ -1,0 +1,69 @@
+about "Corrugated sheet metal, as on sheds and containers."
+group "Metal"
+color color = #9aa2a6 "Metal or paint colour."
+choice shape = round | square "Round waves, or the square ribs of a container."
+count ribs = 10 in 4..32 "Ribs across the tile."
+dial painted = 0 "0 = bare zinc, 1 = painted."
+dial rust = 0.25 "Rust spreading from edges and screws."
+dial dents = 0.2 "Dents."
+look "Shipping container": shape=square, ribs=8, painted=1, color=#a5452c, rust=0.3, dents=0.4
+look "Shanty roof": rust=0.85, dents=0.5
+look "Green shed": painted=1, color=#4e6b52, ribs=14, rust=0.15
+look "New zinc": rust=0, dents=0
+
+k = ribs
+x = u * k % 1
+if shape == "round" { wave = 0.5 + 0.5 * cos(TAU * x) }
+else { wave = smooth(0.06, 0.18, x) * smooth(0.60, 0.48, x) }
+bump = noise("bump", 4, octaves = 3)
+fine = noise("fine", 46, octaves = 5, gain = 0.65)
+grit = noise("grit", 160, octaves = 3, gain = 0.8)
+dent = smooth(0.35, 0.85, noise("dent", 7, octaves = 2)) * dents
+h = (0.30 / k) * wave - 0.012 * dent + 0.0008 * bump
+
+// Crystals in the zinc, seen as facets of slightly different shine.
+z = cells("zinc", 26, jitter = 1)
+flake = per(z.id, "f")
+bare_col = tint(color, 0.88 + 0.22 * flake + 0.05 * fine)
+bare_rough = 0.30 + 0.16 * flake + 0.06 * fine
+paint_col = tint(color, 0.98 + 0.08 * noise("fade", 3, octaves = 6) + 0.03 * fine)
+col = mix(bare_col, paint_col, painted)
+rough = mix(bare_rough, 0.48 + 0.08 * fine, painted)
+metal = 1 - painted
+
+// The sheets overlap once per tile, with a row of screws beside the seam.
+lap = v + 0.0010 * noise("lap", 30, octaves = 3)
+h += 0.0022 * wrap(lap)  // each sheet rises gently towards its lower edge: one step per tile
+seam = exp(-abs(wrap(lap - 0.5)) / 0.006)
+every = shape == "round" ? 2 : 1
+sx = (wrap((u * k - (shape == "round" ? 0 : 0.33)) / every)) * every / k
+sy = wrap(v - 0.47)
+r = hypot(sx, sy)
+washer = smooth(0.0095, 0.0085, r)
+head = smooth(0.0055, 0.0045, r)
+h += 0.0012 * washer + 0.0020 * head
+col = mix(col, #8d9092, 0.8 * washer)
+rough = mix(rough, 0.4, washer)
+metal = max(metal, washer)
+
+if rust {
+  start = 0.9 * seam + 0.8 * exp(-max(r - 0.009, 0) / 0.010) + 0.35 * dent
+  field = noise("rust", 5, 4, 8, 0.6) + 0.7 * start - 0.25 * wave
+  rusty = cover(field, 0.95 * rust, 0.06)
+  run = drip(max(rusty, 0.4 * start * (rust > 0.1)), 0.16) * (0.4 + 0.9 * noise("run", 60, 2, 4))
+  run = clamp(1.3 * run) * min(1, 2 * rust)
+  col = mix(col, #7d4a2c, 0.7 * run)
+  rough += 0.3 * run
+  metal = metal * (1 - 0.8 * run)
+  tone = 0.55 + 0.25 * fine + 0.3 * noise("tone", 8, octaves = 6) + 0.15 * grit
+  col = mix(col, ramp(tone, 0, #2e1b14, 0.4, #5a3422, 0.7, #85512f, 1, #b07a4c), rusty)
+  rough = mix(rough, 0.93, rusty)
+  metal = metal * (1 - rusty)
+  h += rusty * (0.0006 + 0.0009 * fine)
+}
+dirt = smooth(0.5, 0, wave) * smooth(-0.5, 0.7, noise("dirt", 4, 3, 5))
+col = mix(col, col * rgb(0.55, 0.50, 0.44), 0.5 * dirt)
+out color = col
+out rough = rough + 0.15 * dirt
+out metal = clamp(metal * (1 - 0.4 * dirt))
+out height = h

@@ -1,0 +1,49 @@
+about "Overlapping roof tiles, shingles or slates."
+group "Tiles"
+color color = #a0523a "Tile colour."
+count across = 8 in 3..24 "Tiles across."
+count rows = 8 in 4..24 step 2 "Rows of tiles."
+dial roundness = 0.6 "0 = straight lower edge, 1 = half round."
+dial variation = 0.45 "Colour difference between tiles."
+dial weather = 0.35 "Stains, chips and lichen."
+dial wavy = 0 "Curved clay pantiles."
+look "Slate roof": color=#565e66, roundness=0, across=7, rows=12, variation=0.4
+look "Wooden shingles": color=#8a7358, roundness=0, across=11, rows=8, variation=0.8, weather=0.6
+look "Pantiles": wavy=1, roundness=0.15, across=6, rows=6
+look "Fairy-tale house": color=#4f7f8c, roundness=1, across=6, rows=8, weather=0.05
+
+a, b = warp("w", 40, 0.0012 * (0.3 + weather), 3)
+s = scales(across, rows, 0.45 * roundness, a, b)
+fine = noise("fine", 36, octaves = 5, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+chip = smooth(0.3, 0.8, noise("chip", across * 4, octaves = 4)) * weather
+gap = 0.5 * s.w - abs(s.x) - 0.008 / across * (1 + 2 * chip)
+d = min(s.d - 0.05 / rows * chip, gap)
+body = smooth(0, 0.0012, d)
+soft = smooth(0, 0.05 / across, d)
+small = 1 / max(across, rows)
+
+// Every tile rises towards its lower rim, where it lies on the next one.
+curve = wavy * 0.18 / across * cos(TAU * s.x / s.w)
+tilt = per(s.id, "tilt", -1, 1) * s.x * 0.05
+h = (0.10 + 0.22 * s.y) * small + 0.05 * small * soft + tilt + curve + per(s.id, "up", 0, 0.02) * small + 0.0004 * fine
+h = mix((0.02 + 0.1 * s.y) * small + curve, h, body)
+
+value = 1 + variation * per(s.id, "v", -0.42, 0.32) + 0.13 * fine + 0.07 * grit
+col = tint(color, clamp(value, 0.15, 2), variation * per(s.id, "w", -0.1, 0.1))
+col = col * (0.62 + 0.38 * smooth(0, 0.45, s.y))        // darker where the row above ends
+col = mix(col, color * 1.45 + 0.02, 0.35 * (1 - soft) * body)
+rough = 0.78 + 0.05 * grit + per(s.id, "r", -0.08, 0.06)
+if weather {
+  stain = cover(noise("stain", 5, 3, 7, 0.58) + 0.3 * (1 - soft), 0.65 * weather, 0.4)
+  col = mix(col, col * rgb(0.50, 0.49, 0.45), 0.75 * stain)
+  la, lb = warp("lw", 24, 0.01, 4)
+  spots = cells("lichen", 14, u = la, v = lb)
+  spot = smooth(0, 0.05, per(spots.id, "size", -0.5, 0.34) * weather - spots.near + 0.05 * fine)
+  col = mix(col, #a9a785 * (0.85 + 0.3 * grit), 0.8 * spot * body)
+  h += 0.0004 * spot
+  rough = mix(rough, 0.95, max(0.6 * stain, spot))
+}
+out color = mix(color * 0.10, col, body)
+out rough = rough
+out height = h

@@ -1,0 +1,49 @@
+about "Glowing lava under a black, broken crust."
+group "Rock"
+color color = #2b2624 "Colour of the crust."
+color glow_color = #ff5a14 "Colour of the glow."
+dial heat = 0.5 "How much of the lava is open and glowing."
+dial brightness = 0.8 "How strongly it glows."
+count plates = 5 in 2..14 "Crust plates across the tile."
+dial ropes = 0.5 "Folded, rope-like crust."
+look "Almost cold": heat=0.15, brightness=0.6, plates=7
+look "Lava lake": heat=0.95, plates=4
+look "Magic green": glow_color=#39e05a, color=#20262a
+look "Frozen fire": glow_color=#3fa8ff, color=#232733, heat=0.35
+
+k = plates
+a, b = warp("w1", 3, 0.10, 4)
+a, b = warp("w2", k * 4, 0.05 / k, 4, a, b)
+big = cells("big", k, jitter = 1, u = a, v = b)
+small = cells("small", round(k * 2.6), jitter = 1, u = a, v = b)
+fine = noise("fine", 30, octaves = 7, gain = 0.62)
+flow = noise("flow", 3, octaves = 5)
+grit = noise("grit", 150, octaves = 3, gain = 0.8)
+
+open_ = 0.015 + 0.12 * heat + 0.09 * heat * flow
+d = big.edge - open_ + 0.05 * fine
+// Some plates have broken up further.
+d2 = small.edge - 0.02 - 0.16 * heat + 0.05 * fine + 0.30 * per(big.id, "whole") ^ 2
+d = min(d, 0.8 * d2)
+crust = smooth(-0.02, 0.05, d)
+hot = exp(-max(d + 0.04, 0) * mix(15, 7, heat)) * (0.75 + 0.35 * flow + 0.3 * fine)
+
+fa, fb = warp("rope", 5, 0.09, 3)
+rope = 0.5 + 0.5 * sin(TAU * (fb * 24 + 3 * noise("rb", 3, octaves = 3) + per(big.id, "turn", 0, 6)))
+h = 0.012 * crust * smooth(0, 0.35, d) + crust * (0.008 + 0.004 * ropes * rope * smooth(0, 0.2, d) + 0.0045 * fine) + 0.0006 * grit * crust
+h += (1 - crust) * 0.0016 * flow
+
+edge = worn(h, 0.008)
+col = tint(color, clamp(0.95 + 0.28 * fine + 0.25 * edge + 0.16 * grit, 0.2, 2), 0.08 * flow)
+ash = cover(noise("ash", 5, octaves = 6, gain = 0.6) + 0.4 * edge, 0.25, 0.3) * crust
+col = mix(col, #6f6762, 0.35 * ash)
+// From dark red at the crust to yellow in the hottest places.
+t = clamp((1 - crust) * (0.55 + 0.45 * flow + 0.35 * fine))
+light = clamp(hot) * (1 - 0.8 * crust)
+fire = mix(glow_color * 0.35, glow_color, smooth(0, 0.45, t))
+fire = mix(fire, mix(glow_color, #ffe08a, 0.65), smooth(0.45, 1, t))
+col = mix(glow_color * 0.16, col, crust)
+out glow = fire * light * brightness
+out color = col
+out rough = mix(0.45, 0.82 - 0.12 * rope * ropes + 0.08 * fine, crust)
+out height = h

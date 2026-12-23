@@ -1,0 +1,189 @@
+about "Glowing lines on a dark, glossy ground: retro grids, dance floors, arcade carpets and light tunnels."
+group "Sci-fi"
+color color = #e02a9a "Colour of the light."
+color color2 = #28c8f0 "Second light colour."
+color base = #14101f "The dark ground."
+choice pattern = grid | dance_floor | carpet | circuit | waves "What the light draws."
+count across = 8 in 3..20 "Squares or shapes across the tile."
+dial thickness = 0.4 "How thick the lines are."
+dial glow = 0.75 "Brightness and haze around the light."
+dial dirt = 0.2 "Dust, scratches and dead tubes."
+look "Cyber green": pattern=circuit, color=#2af07a, color2=#b8ff5a, base=#0a1410, across=7
+look "Disco floor": pattern=dance_floor, color=#ff3a6a, color2=#3a7aff, across=5, glow=0.7
+look "Arcade carpet": pattern=carpet, color=#ff4ab8, color2=#38e8e0, base=#1a1040, across=6, glow=0.4, dirt=0.1
+look "Ocean of light": pattern=waves, color=#2a6af0, color2=#6af0f0, base=#0a1224, across=9
+look "Orange lanes": color=#ff7a1a, color2=#ffd23a, base=#16110d, across=4, thickness=0.9
+look "Blue hologrid": color=#2a8af0, color2=#a0e0ff, base=#0c1420, across=16, thickness=0.15, dirt=0
+
+k = across
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+cloud = noise("cloud", 4, octaves = 6, gain = 0.55)
+grit = noise("grit", 170, octaves = 2, gain = 0.8)
+w = max(0.0016, mix(0.010, 0.075, thickness) / k)       // half the width of a tube
+far = 1 + 0 * u
+paint = 0 * u                                             // 0 first colour, 1 second colour
+fill = 0 * u                                              // flat light inside shapes
+h = 0 * u
+panel = 0 * u
+
+if pattern == "grid" {
+  // Heavy lines, a light finer grid inside, and bright crossings.
+  t = tiles(k)
+  e = t.d
+  far = e
+  m = k > 10 ? 2 : 4
+  x = (u * k * m) % 1 - 0.5
+  y = (v * k * m) % 1 - 0.5
+  thin = min(0.5 - abs(x), 0.5 - abs(y)) / (k * m)
+  small = smooth(0.0022, 0.0010, thin) * smooth(w, 2.5 * w, e)
+  corner = hypot(0.5 / k - abs(t.x), 0.5 / k - abs(t.y))
+  node = smooth(3.4 * w + 0.002, 2.4 * w + 0.001, corner)
+  lit = per(t.id, "lit") < 0.07
+  fill = 0.20 * small + 0.9 * node + lit * smooth(2.5 * w, 3.5 * w, e) * (0.22 + 0.20 * (frac((t.x + t.y) * k * 5) < 0.45))
+  paint = max(small, node, lit * (e > 2 * w))
+  panel = smooth(w, 1.8 * w, e)
+  h = 0.0022 * panel + 0.0012 * per(t.id, "z") * panel
+}
+if pattern == "dance_floor" {
+  // Glass plates, lit from below in many colours, some of them dark.
+  t = tiles(k)
+  e = t.d - 0.030 / k
+  on = per(t.id, "on") < 0.72
+  tone = per(t.id, "hue")
+  paint = tone
+  r = hypot(t.x, t.y) * k
+  ribs = 0.5 + 0.5 * cos(TAU * 7 * max(abs(t.x), abs(t.y)) * k)
+  lamp = exp(-(r / 0.42) ^ 2)
+  plate = smooth(0, 0.004, e)
+  fill = plate * (on ? 0.38 + 0.62 * lamp + 0.10 * ribs : 0.05 + 0.04 * ribs)
+  far = abs(e) + 0.012 / k + (on ? 0 : 0.3)
+  panel = plate
+  h = 0.0060 * smooth(0, 0.020, e) + 0.0004 * ribs * plate
+}
+if pattern == "carpet" {
+  // The floor of an old arcade: squiggles, triangles, rings and confetti in loud colours.
+  far = 9 + 0 * u
+  paint = 0 * u
+  for n in 0..2 {
+    g = n == 0 ? k : 2 * k
+    c = cells("shape" + n, g, jitter = 0.55)
+    turn = per(c.id, "turn" + n, 0, TAU)
+    x = c.x * cos(turn) + c.y * sin(turn)
+    y = c.y * cos(turn) - c.x * sin(turn)
+    sort = floor(per(c.id, "sort" + n, 0, 4.99))
+    r = hypot(x, y)
+    s = 0.25
+    tri = max(-y - s * 0.55, 0.866 * abs(x) + 0.5 * y - s * 0.55)
+    ring = abs(r - s * 0.75)
+    squig = abs(y - 0.085 * sin(TAU * 2.6 * x)) * 0.62 + max(abs(x) - s * 1.25, 0)
+    cross_ = min(max(abs(x), 3.4 * abs(y)), max(abs(y), 3.4 * abs(x))) - s * 0.8
+    zig = abs(y - 0.12 * (abs((x * 4.2) % 1 - 0.5) * 4 - 1)) * 0.60 + max(abs(x) - s * 1.25, 0)
+    d = sort == 0 ? abs(tri) : sort == 1 ? ring : sort == 2 ? squig : sort == 3 ? abs(cross_) * 0.7 : zig
+    is = per(c.id, "is" + n) < (n == 0 ? 0.95 : 0.40)
+    d = is ? d / g : 9
+    solid_ = is && per(c.id, "solid" + n) < 0.35 && (sort == 0 && tri < 0 || sort == 3 && cross_ < 0)
+    d = solid_ ? 0 : d
+    better = d - w * (n == 0 ? 1.5 : 1) < far
+    paint = better ? per(c.id, "tone" + n) : paint
+    far = min(far, d - w * (n == 0 ? 1.5 : 0.6))
+  }
+  far = max(far + w, 0)
+  specks = cells("speck", k * 9, jitter = 1)
+  dot = smooth(0.20, 0.12, specks.near) * (per(specks.id, "s") < 0.16) * smooth(2 * w, 4 * w, far)
+  paint = dot > 0.05 ? per(specks.id, "st") : paint
+  fill = 0.75 * dot
+  pile = noise("pile", 150, octaves = 3, gain = 0.8)
+  h = 0.0016 * pile + 0.0012 * smooth(w * 1.4, w * 0.6, far)
+}
+if pattern == "circuit" {
+  // Lanes that run straight and turn at right angles, with nodes where they end.
+  far = 9 + 0 * u
+  for n in 0..2 {
+    g = k * (n + 1)
+    t = tiles(g, g, u + 0.5 / g * n, v + 0.5 / g * n)
+    i = t.id % g
+    j = floor(t.id / g)
+    // Every border between two fields is open or closed; both sides read the same number.
+    right = per(i + g * j, "r" + n) < 0.5
+    left = per((i + g - 1) % g + g * j, "r" + n) < 0.5
+    down = per(i + g * j, "d" + n) < 0.5
+    up = per(i + g * ((j + g - 1) % g), "d" + n) < 0.5
+    x = t.x * g
+    y = t.y * g
+    dx = x > 0 ? (right ? abs(y) : 9) : (left ? abs(y) : 9)
+    dy = y > 0 ? (down ? abs(x) : 9) : (up ? abs(x) : 9)
+    ends = right + left + down + up
+    r = hypot(x, y)
+    node = ends == 1 || ends == 4
+    line_ = min(dx, dy, ends > 0 && ends < 3 ? r : 9)
+    d = min(line_, node ? abs(r - 0.17) : 9)
+    d = node && r < 0.17 ? abs(r - 0.17) : d
+    d = d / g + (n == 1 ? 0.5 * w : 0)
+    dot = node * smooth(0.10, 0.07, r)
+    fill = max(fill, dot * (0.9 - 0.3 * n))
+    paint = d < far ? n * 0.8 + 0.2 * per(i + j * g, "tone") : paint
+    paint = dot > 0.2 ? 1 : paint
+    far = min(far, d)
+    panel = max(panel, smooth(2 * w, 3 * w, d) * 0.5)
+  }
+  h = 0.0020 * smooth(1.2 * w, 2.2 * w, far) + 0.0008 * per(floor(u * k * 2) % (2 * k) + 2 * k * floor(v * k * 2), "z")
+  panel = 1 + 0 * u
+}
+if pattern == "waves" {
+  // Lines that swell and meet, like a map of a sea of light.
+  a, b = warp("sea", 3, 0.05, 2)
+  hill = noise("hill", 3, octaves = 2, gain = 0.35, u = a, v = b)
+  f = v * k + 1.1 * hill * k * 0.35
+  s = slope(1.1 * hill * k * 0.35)
+  d = abs(f % 1 - 0.5) / hypot(s.x, k + s.y)
+  far = d
+  g = u * k + 0.9 * at(hill, u + 0.31, v + 0.17) * k * 0.35
+  s2 = slope(0.9 * at(hill, u + 0.31, v + 0.17) * k * 0.35)
+  d2 = abs(g % 1 - 0.5) / hypot(k + s2.x, s2.y)
+  far = min(d, d2)
+  paint = smooth(-0.5, 0.6, hill)
+  fill = 0.10 * smooth(-0.2, 0.8, hill) + smooth(2.6 * w + 0.003, 1.8 * w + 0.002, hypot(d, d2))
+  h = 0.012 * hill
+}
+
+// Light: a white-hot core, the coloured tube, and a haze on the ground.
+if pattern == "dance_floor" || pattern == "carpet" {
+  // Several colours: both given ones, and steps between and beside them.
+  step_ = floor(paint * 4.99)
+  light_c = step_ < 1 ? color : step_ < 2 ? color2 : step_ < 3 ? mix(color, color2, 0.5) + 0.05 : step_ < 4 ? hue(color, 60) : hue(color2, -60)
+} else { light_c = mix(color, color2, paint) }
+tube = smooth(w * 1.15, w * 0.75, far)
+core = smooth(w * 0.62, w * 0.15, far)
+haze = exp(-max(far - w, 0) / (0.019 / sqrt(k / 8) * (0.4 + 0.8 * glow)))
+flat_ = pattern == "carpet" ? 1 : 0
+alive = 1 + 0 * u
+if dirt {
+  // Tired tubes flicker and fade.
+  tired = cover(noise("tired", 5, octaves = 4), 0.45 * dirt, 0.7)
+  alive = 1 - 0.6 * tired
+}
+flicker = 0.92 + 0.08 * noise("hum", 9, octaves = 2)
+light = light_c * (tube * (0.9 - 0.25 * flat_) + 0.30 * haze * (1 - tube) * (1 - flat_ * 0.6) + fill) * alive * flicker
+light = mix(light, light_c * 0.35 + 0.72, 0.85 * core * (1 - flat_) * (pattern != "dance_floor") * alive)
+
+ground = tint(base, 1 + 0.14 * cloud + 0.10 * fine + 0.06 * grit)
+col = mix(ground, ground * 1.45, 0.4 * panel)
+col = mix(col, light_c * 0.55 + 0.12, clamp(max(tube, fill)) * alive)
+rough = mix(0.30, 0.16, panel) + 0.06 * cloud + 0.05 * fine
+if pattern == "carpet" { rough = 0.93 + 0.04 * grit }
+rough = mix(rough, 0.22, tube * (1 - flat_))
+h += 0.0016 * sqrt(clamp(1 - (far / w) ^ 2)) * (1 - flat_) * (pattern != "dance_floor")
+if dirt {
+  dust = cover(noise("dust", 6, octaves = 8, gain = 0.65), 0.8 * dirt, 0.6)
+  col = mix(col, #6a655e * (0.8 + 0.4 * fine), 0.20 * dust)
+  rough = mix(rough, 0.75, 0.55 * dust)
+  scratch = strokes("scr", floor(140 * dirt), 0.12, 0.0010, 0, PI, 0.04)
+  rough += 0.25 * scratch * (1 - flat_)
+  col = mix(col, col * 1.6 + 0.02, 0.4 * scratch * (1 - flat_))
+  light = light * (1 - 0.35 * dust)
+}
+out color = col
+out rough = rough
+out height = h
+out metal = 0 * u
+out glow = light * mix(0.35, 1.25, glow)

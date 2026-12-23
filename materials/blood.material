@@ -1,0 +1,220 @@
+about "Blood on a floor or wall: a splash, a pool, drops, a smear, runs or a thrown line, fresh or dry."
+group "Stickers"
+on "concrete"
+choice form = splash | pool | drops | smear | runs | thrown "How it got there."
+dial amount = 0.5 "How much there is."
+dial dry = 0.2 "Fresh and shiny, or old, dark and cracked."
+dial spray = 0.5 "Fine drops around it."
+color color = #6e0805 "Colour of the blood."
+look "Splash": form=splash, dry=0.05, amount=0.6, spray=0.6
+look "Fresh pool": form=pool, dry=0, amount=0.7, spray=0.15
+look "Dry stain": form=pool, dry=1, amount=0.6, color=#4a120a, spray=0.3
+look "Drops": form=drops, amount=0.55, spray=0.4
+look "Smear": form=smear, dry=0.3, amount=0.6, spray=0.2
+look "Running down": form=runs, amount=0.6, dry=0.15, spray=0.35
+look "Thrown line": form=thrown, amount=0.55, spray=0.3
+look "Green alien blood": form=splash, color=#3f8f1e, amount=0.7, dry=0
+look "Black oil": form=pool, color=#100e0c, dry=0, amount=0.6, spray=0.25
+
+x = u - 0.5
+y = v - 0.5
+r = hypot(x, y)
+free = smooth(0.495, 0.455, max(abs(x), abs(y)))
+ripple = noise("ripple", 9, octaves = 4, gain = 0.55)
+fine = noise("fine", 38, octaves = 4, gain = 0.6)
+ang = atan2(y, x)
+// cover: where blood is (0..1). thick: how deep it stands there.
+cover_ = 0 * u
+thick = 0 * u
+
+if form == "splash" {
+  // A ragged centre where it hit.
+  lumpy = noise("lumpy", 5, octaves = 3, gain = 0.6)
+  core = 0.075 + 0.075 * amount
+  d = core * (1 + 0.45 * lumpy + 0.10 * ripple) - r
+  // Short points that shot out of the rim.
+  for k in 0..26 {
+    turn = rand("point", k, 0, TAU)
+    t = x * cos(turn) + y * sin(turn)
+    s = abs(y * cos(turn) - x * sin(turn) + 0.004 * ripple)
+    long = core * (1.15 + rand("reach", k, 0.0, 0.85) ^ 2)
+    wide = rand("wide", k, 0.004, 0.012) * clamp((long - t) / (long - core * 0.4))
+    d = max(d, (t > 0) * (wide - s) - (t <= 0))
+  }
+  cover_ = smooth(-0.0012, 0.0012, d)
+  thick = smooth(0, 0.05, d)
+  // Throws: rows of drawn-out drops flying away from the centre, smaller the further they get.
+  scatter throws (5, each = 16) {
+    turn = same(0, TAU, "turn") + gauss(0.035)
+    long_ = same(0.16, 0.34, "long") * (0.55 + 0.75 * amount)
+    far = core * 0.95 + long_ * (i / 16 + rnd(0, 0.09)) ^ 1.2
+    far = min(far, 0.44)
+    size = (1 - 0.6 * i / 16) * rnd(0.55, 1.2) * same(0.7, 1.25, "fat")
+    keep = rnd() < 0.45 + 0.5 * amount
+    shape = "petal"
+    length = 0.008 + 0.034 * size * rnd(0.5, 1.2)
+    width = 0.0016 + 0.0050 * size
+    angle = turn + PI
+    x = 0.5 + cos(turn) * (far + length)
+    y = 0.5 + sin(turn) * (far + length)
+    z = 0
+    color = #ffffff
+  }
+  p = draw(throws)
+  cover_ = max(cover_, p.cover)
+  thick = max(thick, 0.35 * p.cover)
+}
+if form == "pool" {
+  // Several round puddles that ran together.
+  d = 0.055 + 0.07 * amount - r
+  // It spread further one way than the other, in rounded tongues.
+  lean = rand("lean", 0, 0, TAU)
+  for k in 0..9 {
+    way = lean + rand("way", k, -2.4, 2.4)
+    out_ = rand("out", k, 0.03, 0.19) * (0.55 + 0.6 * amount)
+    size = rand("cr", k, 0.022, 0.075) * (0.6 + 0.7 * amount)
+    d = soft_max(d, size - hypot(x - cos(way) * out_, y - sin(way) * out_), 0.028)
+  }
+  d += 0.016 * noise("shore", 5, octaves = 3, gain = 0.5) + 0.004 * noise("lip", 17, octaves = 3) + 0.0012 * fine
+  cover_ = smooth(-0.0012, 0.0012, d)
+  thick = smooth(0, 0.07, d)
+}
+if form == "drops" {
+  // Fallen from above: round, with a jagged crown, along the way someone walked.
+  many = round(5 + 11 * amount)
+  for k in 0..18 {
+    if k < many {
+      t = (k + rand("step", k, -0.4, 0.4)) / many
+      cx = -0.33 + 0.66 * t + rand("side", k, -0.07, 0.07)
+      cy = 0.16 * sin(2.6 * t + rand("bend", 0, 0, TAU)) + rand("off", k, -0.08, 0.08)
+      s = rand("size", k, 0.014, 0.047) * (0.65 + 0.7 * amount)
+      dx = x - cx
+      dy = y - cy
+      th = atan2(dy, dx)
+      teeth = round(rand("teeth", k, 9, 17))
+      crown = 1 + rand("crown", k, 0.0, 0.34) * clamp(0.5 + 0.5 * sin(teeth * th + rand("ph", k, 0, TAU))) ^ 8
+      crown += 0.09 * sin(3 * th + rand("p2", k, 0, TAU)) + 0.06 * sin(5 * th + rand("p3", k, 0, TAU))
+      d = s * crown - hypot(dx, dy) + 0.0012 * fine
+      cover_ = max(cover_, smooth(-0.0010, 0.0010, d))
+      thick = max(thick, smooth(0, s * 0.7, d))
+      // Little ones that jumped off it.
+      for j in 0..3 {
+        a = rand("ja", k * 8 + j, 0, TAU)
+        away = s * rand("jd", k * 8 + j, 1.4, 2.6)
+        d2 = s * rand("js", k * 8 + j, 0.08, 0.2) - hypot(dx - cos(a) * away, dy - sin(a) * away)
+        cover_ = max(cover_, smooth(-0.0008, 0.0008, d2))
+      }
+    }
+  }
+  thick = max(thick, 0.3 * cover_)
+}
+if form == "smear" {
+  // Dragged by a hand or a body: thick where it started, streaks with gaps further on.
+  along = clamp((x + 0.38) / 0.76)
+  y0 = y - rand("bow", 0, -0.11, 0.11) * sin(PI * along) - 0.010 * noise("sway", 3, 1, octaves = 2)
+  half = (0.075 + 0.11 * amount) * (1 - 0.28 * along) + 0.012 * ripple
+  inside = smooth(-0.012, 0.012, half - abs(y0))
+  begin = smooth(-0.012, 0.012, x + 0.37 + 0.035 * noise("start", 2, 14, octaves = 3))
+  ends = smooth(-0.02, 0.05, 0.37 - x + 0.10 * noise("end", 2, 22, octaves = 3))
+  lane = noise("lane", 2, 22, octaves = 3, gain = 0.6, v = v + y0 - y)
+  hair = noise("hair", 4, 130, octaves = 3, gain = 0.6, v = v + y0 - y)
+  skip = noise("skip", 14, 30, octaves = 4)
+  load = 1.25 - 1.25 * along + 0.9 * lane + 0.55 * hair + 0.25 * skip * along + 0.3 * (amount - 0.5)
+  body = smooth(0.0, 0.45, load) * inside * begin * ends
+  // Where the hand landed.
+  land = smooth(-0.006, 0.006, 0.070 + 0.05 * amount - hypot((x + 0.31) * 1.15, y0 * 0.85) + 0.018 * ripple)
+  cover_ = max(body, land)
+  thick = max(land * 0.55, smooth(0.45, 1.4, load) * body * 0.6)
+}
+if form == "runs" {
+  // Hit high up on a wall and ran down.
+  top = -0.30
+  d = 0.045 + 0.045 * amount + 0.03 * noise("head", 6, octaves = 4) - hypot(x * 0.55, (y - top) * 1.1)
+  cover_ = smooth(-0.0012, 0.0012, d)
+  thick = smooth(0, 0.05, d)
+  many = round(4 + 9 * amount)
+  for k in 0..14 {
+    if k < many {
+      px = -0.22 + 0.44 * (k + rand("px", k, 0.1, 0.9)) / many
+      wobble = 0.010 * noise("sway" + k, 1, 7, octaves = 3, gain = 0.55)
+      reach_ = rand("end", k, 0.08, 1.0) ^ 1.5 * (0.40 + 0.28 * amount)
+      start = top + rand("from", k, -0.02, 0.03)
+      finish = min(start + 0.06 + reach_, 0.41)
+      f = clamp((y - start) / (finish - start))
+      w = rand("w", k, 0.0028, 0.0085) * (1 - 0.45 * f) * (1 + 0.25 * noise("swell" + k, 1, 16, octaves = 2))
+      dx = x - px - wobble
+      line_ = (y > start) * (y < finish) * (w - abs(dx)) - (y <= start || y >= finish)
+      bead = w * 2.1 - hypot(dx, (y - finish) / 1.45)
+      both = max(line_, bead)
+      cover_ = max(cover_, smooth(-0.0010, 0.0010, both))
+      thick = max(thick, 0.55 * smooth(0, 0.004, line_) + 0.8 * smooth(0, 0.01, bead))
+    }
+  }
+}
+if form == "thrown" {
+  // Flung off something swung: a curved row of drawn-out drops, one or two beside each other.
+  scatter arc (2, each = 60) {
+    t = (i + rnd(0, 0.8)) / 60
+    x0 = same(0.12, 0.30, "x0")
+    y0_ = same(0.22, 0.80, "y0")
+    x1 = same(0.66, 0.88, "x1")
+    y1 = same(0.22, 0.80, "y1")
+    lift = same(-0.26, 0.26, "lift")
+    px = x0 + (x1 - x0) * t
+    py = y0_ + (y1 - y0_) * t + lift * 4 * t * (1 - t)
+    tx = x1 - x0
+    ty = y1 - y0_ + lift * 4 * (1 - 2 * t)
+    turn = atan2(ty, tx)
+    off = gauss(0.008)
+    size = rnd(0.25, 1.0) ^ 1.4 * (1 - 0.45 * t) * (0.55 + 0.9 * amount)
+    keep = rnd() < 0.55 + 0.45 * amount
+    shape = "petal"
+    length = 0.007 + 0.050 * size
+    width = 0.0015 + 0.0080 * size
+    angle = turn + PI + gauss(0.06)
+    x = px - sin(turn) * off + cos(turn) * length * 0.5
+    y = py + cos(turn) * off + sin(turn) * length * 0.5
+    z = 0
+    color = #ffffff
+  }
+  p = draw(arc)
+  cover_ = p.cover
+  thick = 0.4 * p.cover
+}
+if spray {
+  // A mist of fine drops, thinning out from the middle.
+  for j in 0..3 {
+    f = j == 0 ? 17 : j == 1 ? 31 : 57
+    c = cells("spray" + j, f, jitter = 1)
+    near_ = smooth(0.46, 0.12, r)
+    on = per(c.id, "on" + j) < spray * (j == 0 ? 0.20 : j == 1 ? 0.17 : 0.12) * near_
+    s = per(c.id, "s" + j, 0.07, 0.26)
+    dot = on * smooth(s + 0.07, s - 0.05, c.near + 0.06 * fine)
+    cover_ = max(cover_, dot)
+    thick = max(thick, 0.3 * dot)
+  }
+}
+
+cover_ = cover_ * free
+deep = clamp(thick)
+// Thin blood is brighter and lets the wall through; deep blood is nearly black.
+old = mix(color, color * 0.42 + #1a0b06 * 0.5, 0.9 * dry)
+c = mix(old * 1.35, old * 0.45, smooth(0.05, 0.9, deep))
+// Drying starts at the rim, where the colour gathers.
+rim = smooth(0.30, 0.02, deep) * smooth(0.3, 0.9, cover_)
+c = c * (1 - 0.30 * rim * (0.3 + dry))
+// Old blood cracks where it lay thickest.
+split = smooth(0.55, 1.0, dry) * cracks("split", 11, 0.0014, 0.45) * smooth(0.45, 0.95, deep)
+c = mix(c, c * 0.45, split)
+// Brown where it was thin, darker tide lines inside.
+if dry {
+  patchy = noise("patchy", 7, octaves = 5, gain = 0.6)
+  c = tint(c, 1 + 0.30 * dry * patchy, 0.10 * dry * clamp(patchy))
+}
+out color = tint(c, 1 + 0.07 * fine * (0.4 + dry) + 0.05 * ripple)
+solid = mix(0.80, 0.97, smooth(0.0, 0.5, deep))
+solid = mix(solid, 0.55 + 0.42 * smooth(0.0, 0.7, deep) + 0.25 * rim, dry)
+out alpha = clamp(cover_ * solid * (1 - 0.65 * split))
+meniscus = smooth(0.0, 0.22, deep)
+out height = cover_ * (0.0035 * meniscus + 0.0008 * deep) * (1 - 0.75 * dry) - 0.0015 * split + 0.0006 * dry * fine * cover_
+out rough = clamp(mix(0.07, 0.66, dry) + 0.06 * fine * (0.3 + dry) + 0.10 * rim * dry)

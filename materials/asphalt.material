@@ -1,0 +1,162 @@
+about "Road surface with cracks, tar repairs and an optional painted line."
+group "Ground"
+color color = #55565a "Asphalt colour."
+dial wear = 0.4 "Bare stones, stains and fading."
+dial cracks = 0.3 "Cracks."
+dial repairs = 0 "Sealed cracks and darker patches."
+dial wet = 0 "Rain on the road."
+choice line = none | solid | dashed | double | crosswalk | bike | court | checker "Paint on the road."
+color line_color = #d8d5cc "Paint colour of the line."
+dial holes = 0 "Potholes."
+dial leaves = 0 "Fallen leaves."
+look "New road": color=#3f4043, wear=0.05, cracks=0, line=dashed
+look "Old street": wear=0.8, cracks=0.8, repairs=0.6
+look "Rainy night": color=#3c3d42, wet=0.9, line=solid
+look "Yellow line": line=solid, line_color=#d2a52c
+look "Crosswalk": line=crosswalk, wear=0.25, cracks=0.1
+look "Double yellow line": line=double, line_color=#dba520, color=#47484c, wear=0.2, cracks=0.45
+look "Potholes": holes=0.9, wear=0.75, cracks=0.7
+look "Bike lane": line=bike, color=#8f3a30, wear=0.15, cracks=0.05
+look "Basketball court": line=court, color=#2f6f8f, wear=0.1, cracks=0, line_color=#e9e4d6
+look "Finish line": line=checker, color=#3a3b3f, wear=0.2, cracks=0, line_color=#efeeea
+look "Autumn street": leaves=0.8, wear=0.3, wet=0.45, cracks=0.2
+
+grit = noise("grit", 230, octaves = 2, gain = 0.8)
+cloud = noise("cloud", 3, octaves = 7, gain = 0.55)
+// Small stones pressed into tar.
+one = cells("one", 95, jitter = 1)
+two = cells("two", 170, jitter = 1)
+bump = smooth(0, 0.35, one.edge) * per(one.id, "h", 0.2, 1)
+bump2 = smooth(0, 0.35, two.edge) * per(two.id, "h", 0.2, 1)
+worn_ = cover(cloud + 0.25 * noise("w2", 24, octaves = 4), 0.25 + 0.7 * wear, 0.35)
+h = 0.0016 * bump + 0.0008 * bump2 + 0.0016 * cloud
+stone = tint(#8d8a86, per(one.id, "v", 0.55, 1.25), per(one.id, "w", -0.05, 0.09))
+tar = color * (0.80 + 0.14 * cloud + 0.18 * grit)
+col = mix(tar, stone, (0.16 + 0.46 * worn_) * smooth(0.12, 0.3, one.edge) * (bump > 0.35))
+col = mix(col, color * per(two.id, "v2", 0.7, 1.5), 0.4 * smooth(0.1, 0.3, two.edge))
+rough = 0.84 + 0.06 * grit - 0.12 * bump * worn_
+
+oil = cover(noise("oil", 4, octaves = 5, gain = 0.45), 0.16 * wear, 0.12)
+col = col * (1 - 0.35 * oil)
+rough -= 0.22 * oil
+if repairs {
+  p, q = warp("patch", 9, 0.006, 3)
+  field = max(abs(wrap(p - rand("px"))) / rand("pw", 0, 0.12, 0.2), abs(wrap(q - rand("py"))) / rand("ph", 0, 0.14, 0.3))
+  patch = smooth(1, 0.985, field) * (repairs > 0.3)
+  seam = smooth(0.05, 0.02, abs(field - 1)) * (repairs > 0.3)
+  col = mix(col, col * 0.62, patch)
+  h += 0.0016 * patch
+  a, b = warp("sw", 4, 0.05, 4)
+  web = cells("seal", 3, u = a, v = b)
+  strip = smooth(0.011, 0.008, web.edge / 3) * cover(noise("where", 2, octaves = 3), 0.7 * repairs, 0.05)
+  seal = max(strip, seam)
+  col = mix(col, #1d1d1f * (1 + 0.2 * grit), 0.95 * seal)
+  rough = mix(rough, 0.42, seal)
+  h = mix(h, h * 0.3 + 0.0022, seal)
+}
+if line != "none" {
+  long = line == "dashed" ? smooth(0.25, 0.248, abs(v - 0.5)) : 1
+  a, b = warp("lw", 40, 0.0012, 3)
+  paint = smooth(0.040, 0.0385, abs(a - 0.5)) * long
+  // Everything else is painted from distances: `s` is above 0 inside the shape.
+  x = a - 0.5
+  y = b - 0.5
+  fn bar(x0, y0, x1, y1, half) {                            // a thick line between two points
+    ex = x1 - x0
+    ey = y1 - y0
+    t = clamp(((x - x0) * ex + (y - y0) * ey) / (ex * ex + ey * ey))
+    return half - hypot(x - x0 - t * ex, y - y0 - t * ey)
+  }
+  if line == "double" { paint = smooth(-0.0008, 0.0008, 0.024 - abs(abs(x) - 0.046)) }
+  if line == "crosswalk" { paint = smooth(-0.0008, 0.0008, min(0.0625 - abs(frac(a * 4) - 0.5) / 4, 0.37 - abs(y))) }
+  if line == "checker" {
+    paint = smooth(-0.0008, 0.0008, 0.3125 - abs(y)) * ((floor(a * 8) + floor((b + 0.0625) * 8)) % 2)
+    col = mix(col, #141416, 0.75 * smooth(-0.0008, 0.0008, 0.3125 - abs(y)) * (1 - paint))
+  }
+  if line == "court" {
+    r = hypot(x, y)
+    s = max(0.011 - abs(r - 0.30), 0.011 - abs(y), 0.011 - abs(r - 0.115))
+    paint = smooth(-0.0008, 0.0008, s)
+    ring = smooth(-0.0008, 0.0008, 0.30 - r)
+    col = mix(col, #b5532c * (0.88 + 0.10 * cloud + 0.16 * grit) * (0.9 + 0.25 * bump), 0.85 * ring * (1 - paint))
+  }
+  if line == "bike" {
+    w1 = 0.013 - abs(hypot(x + 0.150, y - 0.080) - 0.098)
+    w2 = 0.013 - abs(hypot(x - 0.150, y - 0.080) - 0.098)
+    s = max(w1, w2, bar(-0.150, 0.080, -0.070, -0.075, 0.012), bar(-0.070, -0.075, 0.095, -0.075, 0.012), bar(-0.150, 0.080, 0.0, 0.080, 0.012))
+    s = max(s, bar(0.0, 0.080, 0.095, -0.075, 0.012), bar(0.0, 0.080, -0.085, -0.120, 0.012), bar(-0.125, -0.122, -0.050, -0.122, 0.014))
+    s = max(s, bar(0.150, 0.080, 0.085, -0.130, 0.012), bar(0.085, -0.130, 0.140, -0.145, 0.012), 0.024 - abs(abs(x) - 0.42))
+    paint = smooth(-0.0008, 0.0008, s)
+  }
+  gone = cover(noise("gone", 9, octaves = 7, gain = 0.65) + 0.5 * bump, 0.10 + 0.55 * wear, 0.10)
+  paint = paint * (1 - gone)
+  col = mix(col, line_color * (0.92 + 0.10 * cloud - 0.12 * wear * worn_), paint)
+  rough = mix(rough, 0.62, paint)
+  h += 0.0005 * paint
+}
+crack = max(cracks("crack", 4, 0.0028, cracks), cracks("fine", 9, 0.0014, 0.8 * cracks))
+col = mix(col, #17171a, 0.9 * crack)
+h -= 0.0045 * crack
+rough = mix(rough, 0.95, crack)
+if holes {
+  // Potholes: the top layer has broken out, loose stones lie on the earth below.
+  a, b = warp("hw", 6, 0.030, 4)
+  a, b = warp("hw2", 26, 0.006, 3, a, b)
+  deep = 0 * u
+  for j in 0..2 {
+    n = j == 0 ? 3 : 6
+    c = cells("hole" + j, n, jitter = 0.9, u = a, v = b)
+    r = per(c.id, "hr" + j, 0.20, 0.42) * (per(c.id, "hi" + j) < holes * (j == 0 ? 0.75 : 0.55))
+    deep = max(deep, clamp((r - c.near) / n / 0.022))
+  }
+  rim = smooth(0, 0.35, deep)
+  c = cells("loose", 46, jitter = 1)
+  c2 = cells("loose2", 88, jitter = 1)
+  lump = sqrt(clamp(1 - (c.near / per(c.id, "lr", 0.30, 0.62)) ^ 2)) * (per(c.id, "l") < 0.75)
+  lump2 = sqrt(clamp(1 - (c2.near / 0.55) ^ 2))
+  dirt = tint(#6a5a47, 0.75 + 0.25 * cloud + 0.30 * grit)
+  pebble = tint(lump > 0 ? #8f8a82 : #756a5c, (lump > 0 ? per(c.id, "lv", 0.6, 1.25) : per(c2.id, "lv", 0.6, 1.1)) * (0.6 + 0.5 * max(lump, lump2)))
+  bottom = mix(dirt, pebble, max(lump > 0, 0.7 * (lump2 > 0.3)))
+  wall_ = smooth(0, 0.3, deep) * smooth(1, 0.5, deep)
+  col = mix(col, bottom * (1 - 0.45 * wall_), rim)
+  col = col * (1 - 0.25 * smooth(0, 0.5, blur(deep, 0.012)) * (1 - rim))
+  h = mix(h, h - 0.016 * sqrt(clamp(deep)), smooth(0, 0.1, deep)) + rim * (0.0065 * lump + 0.0022 * lump2)
+  rough = mix(rough, 0.94, rim)
+}
+if wet {
+  damp = clamp(wet * (0.8 + 0.4 * cloud))
+  col = col * (1 - 0.48 * damp)
+  rough = mix(rough, 0.24, damp)
+  pool = cover(-blur(h, 0.01) - 0.004 * noise("pool", 3, octaves = 3), 0.35 * wet, 0.0008)
+  rough = mix(rough, 0.03, pool)
+  col = mix(col, col * 0.7, pool)
+  h = mix(h, blur(h, 0.02) + 0.001, pool)
+}
+if leaves {
+  drift = noise("drift", 3, octaves = 4)
+  scatter fallen (17, each = 4) {
+    keep = rnd() < 1.05 * leaves + 0.45 * at(drift) - 0.15
+    shape = "leaf"
+    angle = rnd(0, TAU)
+    length = rnd(0.045, 0.085)
+    width = length * rnd(0.24, 0.36)
+    bend = gauss(0.16)
+    rise = rnd(0, 0.20)
+    droop = rnd(-0.3, 0.6)
+    z = at(h) + 0.001 + rnd(0, 0.006)
+    crease = rnd(0.05, 0.35)
+    pick = rnd()
+    color = tint(pick < 0.35 ? #b8761f : pick < 0.6 ? #a5401f : pick < 0.85 ? #c9a032 : #6e4a26, rnd(0.7, 1.15), gauss(0.05))
+    tip = rnd(0, 0.5)
+    tip_color = #6a3a1c
+    rough = 0.55
+  }
+  f = draw(fallen)
+  col = mix(col * (1 - 0.40 * blur(f.cover, 0.006)), f.color, f.cover)
+  rough = mix(rough, 0.55 - 0.25 * wet, f.cover)
+  h = mix(h, max(h, h + 0.5 * (f.height - h)), f.cover)
+  out normal = mix(normals(h), f.normal, f.cover)
+}
+out color = col
+out rough = rough
+out height = h

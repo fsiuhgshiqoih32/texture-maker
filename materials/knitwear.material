@@ -1,0 +1,59 @@
+about "Knitted wool: rows of V-shaped stitches."
+group "Cloth and paper"
+color color = #b9574a "Wool colour."
+color color2 = #e6ddcb "Second colour, for patterns."
+choice pattern = plain | stripes | nordic | ribbed "Pattern of the knitting."
+count stitches = 24 in 8..80 step 8 "Stitches across the tile."
+dial fuzz = 0.5 "Loose fibres."
+look "Christmas sweater": pattern=nordic, color=#9c2b2f, stitches=48
+look "Sailor stripes": pattern=stripes, color=#24364f, color2=#e9e6dc, stitches=40
+look "Thick grey scarf": pattern=ribbed, color=#8a8a88, stitches=16, fuzz=0.8
+
+k = stitches
+rows = round(k * 1.25 / 2) * 2
+a, b = warp("sag", 5, 0.004, 3)
+x = a * k
+i = floor(x)
+fx = (x - i - 0.5) * 2          // -1..1 across the stitch
+arm = fx < 0 ? -1 : 1
+// Every stitch is a V of two slanted loops; each row hides the feet of the row above.
+lean = 0.62
+y = b * rows + abs(fx) * lean
+j = floor(y)
+fy = y - j
+px = abs(fx) - 0.5
+strand = 1 - (px / 0.52) ^ 2
+loop = sqrt(clamp(strand)) * (0.62 + 0.38 * sin(PI * clamp(fy * 0.92 + 0.08)))
+swell = 0.55 + 0.45 * smooth(0, 0.5, fy) * smooth(1.05, 0.7, fy)
+top = loop * swell
+// Twisted yarn: fine lines slanting along each arm.
+ply = 0.5 + 0.5 * sin(TAU * (fy * 2.0 + px * 2.2 * arm))
+fibre = noise("fibre", k * 9, k * 9, 3, 0.8)
+id = (j % rows) * k + i % k
+rib = pattern == "ribbed" ? (floor(i / 2) % 2 == 0 ? 1 : 0.28) : 1
+h = (0.34 * top * rib + 0.030 * ply * top + 0.05 * fuzz * fibre) / k
+
+if pattern == "plain" || pattern == "ribbed" { second = 0 }
+if pattern == "stripes" { second = floor((j % rows) / (rows / 10)) % 2 }
+if pattern == "nordic" {
+  // A band of small and large diamonds, drawn stitch by stitch.
+  p = i % 8 - 3.5
+  big = abs(p) - 0.5
+  r = (j % rows) % 20
+  dia = abs(r - 5)
+  second = big + dia <= 4 && big + dia >= 3 || big + dia <= 1
+  dots = (r == 12 || r == 18) * ((i % 2) == 0)
+  zig = (r > 12 && r < 18) * (abs(r - 15) == abs((i % 4) - 2))
+  second = max(second * (r <= 9), max(dots, zig))
+}
+base = mix(color, color2, second)
+col = tint(base, per(id, "v", 0.92, 1.08) * (0.94 + 0.10 * ply + 0.16 * fibre))
+col = col * mix(0.30, 1.05, smooth(0.05, 0.75, top)) * (0.6 + 0.4 * rib)
+if fuzz {
+  lint = max(strokes("lint", floor(1400 * fuzz), 0.030, 0.0005, 0, PI, 0.014), 0.8 * strokes("lint2", floor(900 * fuzz), 0.018, 0.0005, 0, PI, 0.012))
+  col = mix(col, base * 1.35 + 0.02, 0.5 * lint)
+  h += 0.03 / k * lint
+}
+out color = col
+out rough = 0.90 + 0.05 * fibre
+out height = h + 0.0020 * noise("folds", 2, 3, 3)

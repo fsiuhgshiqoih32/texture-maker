@@ -1,0 +1,243 @@
+about "Old stone with carved magic signs that glow: rows of runes, temple blocks or a whole magic circle."
+group "Magic"
+color color = #6a6a6c "The stone."
+color light = #38b8f0 "Colour of the light in the signs, or of their inlay."
+choice layout = rows | blocks | circle "Lines of writing, one sign on every block, or a magic circle."
+count signs = 6 in 3..10 "Rows of signs, blocks, or parts of the circle."
+dial glow = 0.8 "How strongly the signs shine. 0 is only carved."
+dial inlay = 0 "Fills the signs with polished metal."
+dial wear = 0.35 "Chips, cracks and signs that have gone out."
+dial moss = 0 "Moss and lichen."
+look "Fire runes": color=#3c3634, light=#ff6a1a, layout=blocks, signs=4, wear=0.6
+look "Magic circle": layout=circle, color=#4a4652, light=#a85af8, signs=7, wear=0.25
+look "Ancient writing": color=#a09a86, light=#5a5040, signs=4, glow=0, moss=0.5, wear=0.6
+look "Golden runes": layout=blocks, color=#3a4a6a, light=#f0b040, signs=6, glow=0, inlay=1, wear=0.2
+look "Ice runes": color=#7f9fb4, light=#8af4ff, signs=3, glow=1, wear=0.2
+look "Demon gate": layout=circle, color=#2a2426, light=#ff2a1a, signs=5, wear=0.7, glow=1
+
+// How far a place is from a straight line between two points.
+fn seg(x, y, ax, ay, bx, by) {
+  dx = bx - ax
+  dy = by - ay
+  t = clamp(((x - ax) * dx + (y - ay) * dy) / max(dx * dx + dy * dy, 0.0001))
+  return hypot(x - ax - t * dx, y - ay - t * dy)
+}
+// An invented sign for every id: one or two staves with twigs, hooks and dots. It is 2 high and about 1.2 wide.
+fn sign_(id, x, y) {
+  side = per(id, "side") < 0.5 ? 1 : -1
+  form = per(id, "form")
+  sx = x * side
+  stave = form < 0.35 ? 0 : -0.45
+  d = seg(sx, y, stave, -1, stave, 1)
+  a = floor(per(id, "a", 0, 3.99)) * 0.5 - 1
+  b = floor(per(id, "b", 0, 3.99)) * 0.5 - 0.5
+  up = per(id, "up") < 0.5 ? 0.5 : -0.5
+  // Twigs on one side, or on both sides of a stave in the middle.
+  d = min(d, seg(sx, y, stave, a, stave + 0.55, a + up))
+  d = min(d, form < 0.35 ? seg(sx, y, stave, a, stave - 0.55, a - up) : 9)
+  d = min(d, per(id, "second") < 0.6 ? seg(sx, y, stave, b, stave + 0.55, b + up) : 9)
+  d = min(d, per(id, "third") < 0.35 ? seg(sx, y, stave, b, stave - 0.55 * (form < 0.35), b - up) : 9)
+  // A hook that comes back to the stave, or a second stave.
+  hook = form > 0.35 && form < 0.70
+  d = min(d, hook ? seg(sx, y, stave + 0.55, a + up, stave, a + 2 * up) : 9)
+  two = form > 0.80
+  d = min(d, two ? seg(sx, y, 0.45, -1, 0.45, 1) : 9)
+  d = min(d, two ? seg(sx, y, stave, -up, 0.45, up) : 9)
+  // Caps and feet, small rings and dots make it a writing of its own.
+  cap = per(id, "cap")
+  d = min(d, cap < 0.20 ? seg(sx, y, stave - 0.28, -1, stave + 0.28, -1) : cap > 0.80 ? seg(sx, y, stave - 0.28, 1, stave + 0.28, 1) : 9)
+  mark = per(id, "mark")
+  d = min(d, mark < 0.24 ? abs(hypot(sx - stave - 0.62, y + up * 1.3) - 0.17) : mark < 0.36 ? hypot(sx - stave - 0.60, y - up * 1.3) : 9)
+  return d
+}
+
+n = signs
+fine = noise("fine", 50, octaves = 6, gain = 0.66)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+broad = noise("broad", 3, octaves = 6, gain = 0.55)
+blotch = noise("blotch", 9, octaves = 6, gain = 0.6)
+a, b = warp("shake", 26, 0.0016 + 0.0016 * wear, 4)
+
+// The place of every sign, and the shape of the stone.
+d = 9 + 0 * u                 // distance to the middle of the nearest carved line, in tile widths
+line_ = 0.006 + 0 * u         // half the width of the line
+gap = 0 * u                   // joints between stones
+face = 0 * u                  // height of the stone face
+stone = 0 * u                 // number of the stone
+sid = 0 * u                   // number of the sign
+if layout == "rows" {
+  // Tall slabs; the writing runs across between two scored lines.
+  rows = n
+  across = 2 * n
+  j = floor(b * rows)
+  p = a * across + 0.37 * per(j, "row")
+  i = floor(p)
+  x = p - i - 0.5
+  y = (b * rows) % 1 - 0.5
+  sid = (i % across) + across * j
+  size = 0.30 / rows
+  space = per(sid, "space") < 0.10
+  d = space ? min(hypot(x / across, (y - 0.12) / rows), hypot(x / across, (y + 0.12) / rows)) : sign_(sid, x / across / size, y / rows / size) * size
+  line_ = 0.105 * size + 0 * u
+  rule = (0.5 - abs(y)) / rows
+  d = min(d, rule + 0.45 * line_)
+  t = bricks(2, max(2, round(n / 2)), 0.5)
+  gap = smooth(0.0045, 0.0015, t.d + 0.0025 * fine)
+  gap = gap * (per(t.id, "x") < 2)
+  stone = t.id
+  face = 0.0030 * per(stone, "z") + 0.004 * (1 - exp(-max(t.d, 0) / 0.006))
+}
+if layout == "blocks" {
+  t = bricks(n, n, 0.5)
+  stone = t.id
+  sid = t.id + 500
+  s2 = bricks(n, n, 0.5, a, b)
+  size = 0.27 / n
+  tip = per(stone, "tip", -0.05, 0.05)
+  // Most blocks have one large sign in a frame, some a pattern of rings.
+  d = sign_(sid, (s2.x + tip * s2.y) / size, (s2.y - tip * s2.x) / size) * size
+  ring = hypot(s2.x, s2.y)
+  rings = min(abs(ring - 0.27 / n), abs(ring - 0.14 / n))
+  rays = max(abs(((atan2(s2.y, s2.x) / TAU * 8) % 1) - 0.5) / 8 * TAU * ring, max(0.17 / n - ring, ring - 0.24 / n))
+  sun_ = min(rings, rays, ring)
+  d = per(stone, "sort") < 0.22 ? sun_ : d
+  line_ = 0.105 * size + 0 * u
+  frame = abs(0.5 / n - max(abs(s2.x), abs(s2.y)) - 0.085 / n)
+  d = min(d, frame + 0.4 * line_)
+  gap = smooth(0.0050, 0.0020, t.d + 0.0025 * fine)
+  face = 0.006 * per(stone, "z") + 0.010 * (1 - exp(-max(t.d, 0) / (0.035 / n)))
+}
+if layout == "circle" {
+  x = a - 0.5
+  y = b - 0.5
+  r = hypot(x, y)
+  ang = atan2(y, x) / TAU + 0.5
+  line_ = 0.0042 + 0 * u
+  // Two bands with writing.
+  for k in 0..2 {
+    mid = k == 0 ? 0.415 : 0.262
+    high = k == 0 ? 0.030 : 0.017
+    many = k == 0 ? 5 * n : 4 * n
+    p = ang * many
+    i = floor(p) % many
+    q = (p % 1 - 0.5) / many * TAU * mid
+    e = sign_(i + 300 * k + 40, q / high, (mid - r) / high) * high
+    e = max(e, abs(r - mid) - high * 1.1)
+    d = min(d, e)
+    d = min(d, abs(r - mid - high * 1.55), abs(r - mid + high * 1.55))
+  }
+  d = min(d, abs(r - 0.474))
+  // A star between the bands, drawn in one line.
+  R = 0.262 - 0.017 * 1.55
+  hop = floor((n - 1) / 2)
+  far = R * cos(PI * hop / n)
+  star = 9 + 0 * u
+  for k in 0..n {
+    w = TAU * k / n + PI / 2
+    star = min(star, abs(x * cos(w) + y * sin(w) - far))
+  }
+  d = min(d, max(star, r - R))
+  // Small rings with a sign where the outer bands meet the points of the star.
+  p = (atan2(y, x) / TAU + (n % 2 == 1 ? 0.25 : 0.25 + 0.5 / n) + 1) * n
+  k_ = floor(p + 0.5)
+  w = (p - k_) / n * TAU
+  rx = r * sin(w)
+  ry = r * cos(w) - 0.330
+  rr = hypot(rx, ry)
+  d = rr < 0.031 ? sign_((k_ % n) + 900, rx / 0.015, ry / 0.015) * 0.015 : d
+  d = min(d, abs(rr - 0.031))
+  // The sign in the middle.
+  hole = far * 0.62
+  d = r < hole ? sign_(777, x / (hole * 0.52), y / (hole * 0.52)) * hole * 0.52 : d
+  d = min(d, abs(r - hole))
+  // Corners: quarter rings that meet over the tile edge.
+  cx = wrap(a)
+  cy = wrap(b)
+  cr = hypot(cx, cy)
+  ca = (atan2(cy, cx) / TAU * 8) % 1 - 0.5
+  d = min(d, abs(cr - 0.135), abs(cr - 0.060), max(abs(ca) / 8 * TAU * cr, max(0.060 - cr, cr - 0.135)))
+  d = min(d, cr < 0.05 ? sign_(778, cx / 0.026, cy / 0.026) * 0.026 : 9)
+  t = tiles(2, 2, u + 0.25, v + 0.25)
+  gap = smooth(0.0040, 0.0014, t.d + 0.0025 * fine)
+  stone = t.id
+  sid = floor(ang * n * 2)
+  face = 0.0020 * per(stone, "z") + 0.003 * (1 - exp(-max(t.d, 0) / 0.006))
+}
+
+// Stone.
+veins = ridges("veins", 5, octaves = 5, sharp = 5)
+specks = cells("specks", 90, jitter = 1)
+tone = tint(color, per(stone, "tone", 0.86, 1.10) * (1 + 0.16 * broad + 0.14 * blotch + 0.12 * fine + 0.10 * grit), 0.025 * broad)
+tone = mix(tone, tone * (per(specks.id, "s") < 0.5 ? 0.72 : 1.28), 0.45 * smooth(0.45, 0.2, specks.near) * (per(specks.id, "on") < 0.4))
+tone = mix(tone, tone * 1.22, 0.4 * veins)
+h = face + 0.0040 * broad + 0.0022 * blotch + 0.0014 * fine + 0.0005 * grit
+rough = 0.80 + 0.07 * fine + 0.05 * grit
+
+// Carved lines with a flat floor and worn rims.
+soft = d + 0.0010 * fine
+cut_ = smooth(line_ * 1.45, line_ * 0.70, soft) * (1 - gap)
+floor_ = smooth(line_ * 0.95, line_ * 0.60, soft) * (1 - gap)
+rim = smooth(line_ * 2.6, line_ * 1.4, soft) * (1 - cut_)
+chip = 0 * u
+if wear {
+  // Flakes along edges and signs, and a few cracks through everything.
+  flake = noise("flake", 20, octaves = 5, gain = 0.6)
+  near_edge = max(rim, smooth(0, 0.4, gap) * 0.8, 0.12)
+  chip = cover(flake + 0.9 * near_edge - 0.45, 0.42 * wear, 0.12)
+  crack = cracks("crack", 4, 0.0030, 0.75 * wear)
+  hair = cracks("hair", 11, 0.0016, 0.45 * wear)
+  h -= 0.0045 * chip * (1 - cut_) + 0.0070 * crack + 0.0018 * hair
+  tone = mix(tone, tone * 1.18, 0.6 * chip * (1 - cut_))
+  tone = mix(tone, color * 0.22, max(0.85 * crack, 0.55 * hair))
+}
+depth = 0.0095 * clamp(line_ / 0.006, 0.6, 1.5)
+h -= depth * cut_ * (1 - 0.72 * inlay)
+h -= 0.014 * gap
+tone = mix(tone, tone * 0.34, cut_)
+tone = mix(tone, tone * 1.14, 0.7 * rim)
+tone = mix(tone, color * 0.20 * (1 + 0.4 * fine), 0.9 * gap)
+
+// Dirt from long ago runs down from the lines.
+grime = cover(noise("grime", 5, octaves = 7, gain = 0.6), 0.45, 0.6)
+tone = mix(tone, tone * rgb(0.66, 0.60, 0.52), 0.45 * grime)
+
+// Every sign has its own strength; with wear some have gone out.
+power = noise("power", 3, octaves = 3)
+alive = per(sid, "alive") > 0.35 * wear - 0.05 ? 1 : 0.10
+near_alive = blur(alive, 0.012)
+strength = alive * (0.80 + 0.35 * power) * (1 - 0.7 * chip)
+metal = 0 * u
+if inlay {
+  worn_ = cover(noise("off", 14, octaves = 5, gain = 0.6), 0.45 * wear, 0.12)
+  gold = floor_ * inlay * (1 - worn_)
+  tone = mix(tone, tint(light, 0.96 + 0.12 * fine + 0.15 * broad), gold)
+  metal = gold
+  rough = mix(rough, 0.28 + 0.12 * fine + 0.10 * blotch, gold)
+}
+if moss {
+  hollow = clamp((blur(h, 0.012) - h) / 0.004, -1, 1)
+  tuft = noise("tuft", 110, octaves = 4, gain = 0.75)
+  green = cover(noise("moss", 4, octaves = 7, gain = 0.58) + 0.42 * hollow + 0.12 * tuft, 0.60 * moss, 0.14)
+  tone = mix(tone, mix(#3f4f1e, #83903a, 0.5 + 0.5 * tuft) * (0.85 + 0.25 * broad), 0.92 * green)
+  h += green * (0.0020 + 0.0022 * tuft)
+  rough = mix(rough, 0.96, green)
+  metal = metal * (1 - green)
+  strength = strength * (1 - 0.8 * green)
+  lich = cells("lich", 17, jitter = 1)
+  spot = smooth(0.30, 0.24, lich.near + 0.09 * fine) * (per(lich.id, "on") < 0.45 * moss) * (1 - green)
+  tone = mix(tone, mix(#b8b89a, #c08a3a, per(lich.id, "c") < 0.3 ? 1 : 0) * (0.85 + 0.25 * fine), 0.65 * spot)
+}
+out metal = clamp(metal)
+if glow {
+  core = floor_ * strength
+  around = strength / alive * near_alive
+  halo = exp(-max(d - line_, 0) / (line_ * 2.2)) * (1 - floor_) * around * (1 - gap)
+  wide = exp(-max(d - line_, 0) / 0.030) * around
+  hot = smooth(line_ * 0.55, 0, d)
+  lamp = mix(light, light * 0.4 + 0.65, 0.65 * hot) * core * 1.1 + light * tone * (0.65 * halo + 0.22 * wide) * 1.6
+  out glow = lamp * glow
+  tone = mix(tone, light * 0.6, 0.6 * core * glow)
+}
+out color = tone
+out rough = rough
+out height = h

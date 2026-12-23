@@ -1,0 +1,225 @@
+about "Wet, churned mud with puddles and optional tyre tracks."
+group "Ground"
+color color = #5b4735 "Mud colour."
+dial churned = 0.5 "How rough and stirred up it is."
+dial water = 0.35 "Puddles in the low places."
+count tracks = 0 in 0..3 "Tyre tracks running down the tile."
+dial dry = 0.1 "Drying, paler and more matte."
+choice prints = none | boots | hooves | paws | birds "Who has walked here."
+dial cracked = 0 "Dried up and split."
+dial bubbles = 0 "Bubbles that rise and burst."
+dial litter = 0 "Fallen leaves and straw trodden into it."
+look "Farm track": tracks=2, water=0.3, churned=0.4
+look "Swamp": water=0.75, color=#3f3a28, churned=0.7
+look "Clay": color=#8a5a3d, water=0.15, dry=0.4
+look "Boot prints": prints=boots, water=0.03, churned=0.15, color=#6a5038
+look "Horse paddock": prints=hooves, water=0.1, churned=0.45, color=#4f3d2c, litter=0.15
+look "Dried mud": cracked=0.75, dry=1, water=0, churned=0.25, color=#7d6448, prints=boots
+look "Bubbling mud": bubbles=0.9, color=#77756e, water=0.05, churned=0.1, dry=0
+look "Leafy mud": litter=1, water=0.35, color=#4a3a2b, churned=0.4
+look "Riverbank": prints=birds, color=#7f7768, water=0.22, churned=0.12, dry=0.25
+look "Red clay road": tracks=3, color=#a0492a, water=0.12, churned=0.3, dry=0.55
+look "Paw prints": prints=paws, color=#5d4a36, water=0, churned=0.08, dry=0
+
+a, b = warp("w", 5, 0.04, 4)
+lump = noise("lump", 6, octaves = 7, gain = 0.55, u = a, v = b)
+fold = ridges("fold", 5, octaves = 3, sharp = 3, u = a, v = b)
+fine = noise("fine", 50, octaves = 5, gain = 0.6)
+grit = noise("grit", 180, octaves = 2, gain = 0.8)
+h = (0.006 + 0.018 * churned) * lump + 0.012 * churned * (fold - 0.4) + 0.0010 * fine + 0.00012 * grit
+
+for k in 0..tracks {
+  place = (k + 0.5) / tracks + 0.012 * noise("lane" + k, 1, 2, 3)
+  x = wrap(u - place)
+  half = 0.075
+  inside = smooth(half, half - 0.008, abs(x))
+  bank = exp(-((abs(x) - half - 0.012) / 0.014) ^ 2)
+  // Slanted tread bars, mirrored left and right.
+  bars = (v * 22 + abs(x) / half * 1.1 + (x > 0) * 0.5) % 1
+  tread = smooth(0.08, 0.2, bars) * smooth(0.62, 0.5, bars) * smooth(half - 0.006, half - 0.016, abs(x)) * smooth(0.004, 0.010, abs(x))
+  crisp = clamp(0.75 + 0.6 * noise("crisp" + k, 4, octaves = 4))
+  h = mix(h, 0.35 * h - 0.013 + 0.010 * tread * crisp, inside) + 0.008 * bank * (0.7 + 0.5 * lump)
+}
+
+// Shapes of prints. x and y are in lengths of the print, toes up; above 0 is inside.
+fn boot(x, y, side) {
+  bent = x - side * 0.05 * cos(PI * y)
+  front = 0.17 * (1 - hypot(bent / 0.17, (y + 0.20) / 0.30))
+  heel = 0.13 * (1 - hypot(bent / 0.135, (y - 0.33) / 0.17))
+  waist = box(bent, y - 0.10, 0.095, 0.26, 0.06)
+  return max(front, heel, waist)
+}
+fn sole(x, y) {
+  // Zigzag bars, a gap in front of the heel and a rim all around.
+  bar = (y * 9 + abs((x * 6) % 1 - 0.5) * 1.3) % 1
+  return smooth(0.10, 0.25, bar) * smooth(0.72, 0.57, bar) * smooth(0.012, 0.03, abs(y - 0.16))
+}
+fn seg(x, y, ax, ay, bx, by) {
+  dx = bx - ax
+  dy = by - ay
+  t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+  return hypot(x - ax - t * dx, y - ay - t * dy)
+}
+fn hoof(x, y) {
+  r = hypot(x * 1.08, y)
+  iron = 0.10 - abs(r - 0.38)
+  open_ = y > 0.22 ? 0.30 * (abs(x) - 0.16) : 9
+  frog = 0.09 - abs(x) * 1.6 - max(0.05 - y, 0) * 0.5 - max(y - 0.36, 0)
+  return max(min(iron, open_), 0.5 * frog), min(0.48 - r, 0.36 - y + 0.25 * abs(x))
+}
+fn paw(x, y) {
+  pad = 0.20 * (1 - hypot(x / 0.23, (y - 0.17 + 0.5 * abs(x) ^ 1.5) / 0.19))
+  inner = 0.10 * (1 - hypot((abs(x) - 0.125) / 0.095, (y + 0.27) / 0.145))
+  outer = 0.10 * (1 - hypot((abs(x) - 0.33) / 0.090, (y + 0.06) / 0.135))
+  claw = 0.030 - hypot(abs(x) - 0.125, (y + 0.46) * 0.6)
+  return max(pad, inner, outer, claw)
+}
+fn bird(x, y) {
+  d = min(seg(x, y, 0, 0.12, 0, -0.48), seg(x, y, 0, 0.12, 0.34, -0.30), seg(x, y, 0, 0.12, -0.34, -0.30))
+  return 0.045 - min(d, seg(x, y, 0, 0.12, 0, 0.42))
+}
+// Where the prints of trail k lie: left (s = 0) and right (s = 1) in turn, `steps` of each along the tile.
+fn walk(k, s, trails, steps, size, apart) {
+  start = rand("start", k)
+  q = v * steps + 0.5 * s + start
+  j = floor(q)
+  id = (j % steps) + steps * s + 100 * k
+  way = 0.035 * sin(TAU * ((j + 0.5 - 0.5 * s) % steps) / steps + TAU * rand("bend", k))
+  x = wrap(u - (k + 0.5) / trails - rand("beside", k, -0.12, 0.12) / trails - way - (s - 0.5) * 2 * apart)
+  y = (q - j - 0.5) / steps - per(id, "ahead", -0.012, 0.012)
+  turn = per(id, "turn", -0.16, 0.16) + (k % 2) * PI + (s - 0.5) * 0.18 * (1 - 2 * (k % 2))
+  return (x * cos(turn) + y * sin(turn)) / size, (y * cos(turn) - x * sin(turn)) / size, id
+}
+if prints != "none" {
+  // Every sort has its own size, number of trails and gait.
+  size = prints == "boots" ? 0.170 : prints == "hooves" ? 0.095 : prints == "paws" ? 0.085 : 0.060
+  trails = prints == "boots" ? 3 : prints == "hooves" ? 6 : prints == "paws" ? 5 : 7
+  steps = prints == "boots" ? 3 : prints == "hooves" ? 6 : prints == "paws" ? 6 : 8
+  apart = prints == "boots" ? 0.045 : prints == "hooves" ? 0.040 : prints == "paws" ? 0.032 : 0.018
+  soft = 0.0012 * noise("rag", 40, octaves = 3)
+  for k in 0..trails {
+    for s in 0..2 {
+      x, y, id = walk(k, s, trails, steps, size, apart)
+      if prints == "boots" {
+        d = boot(x, y, 2 * s - 1) * size + soft
+        floor_ = d
+        relief = 0.0075 * sole(x, y) * smooth(0.004, 0.009, d)
+      }
+      if prints == "hooves" {
+        d, whole = hoof(x, y)
+        d = d * size + soft
+        floor_ = whole * size + soft
+        relief = 0.0100 * smooth(0.003, -0.002, d)
+      }
+      if prints == "paws" {
+        d = paw(x, y) * size + 0.5 * soft
+        floor_ = d
+        relief = 0 * u
+      }
+      if prints == "birds" {
+        d = bird(x, y) * size + 0.4 * soft
+        floor_ = d
+        relief = 0 * u
+      }
+      depth = per(id, "deep", 0.7, 1.15) * (prints == "boots" ? 0.017 : prints == "hooves" ? 0.018 : prints == "paws" ? 0.011 : 0.0055)
+      edge = prints == "boots" || prints == "hooves" ? 0.0035 : 0.0025
+      inside = smooth(-edge, edge, floor_)
+      bank = exp(-((floor_ + 2.6 * edge) / (1.8 * edge)) ^ 2) * (1 - inside)
+      h = mix(h, 0.35 * h - depth + relief, inside) + 0.35 * depth * bank * (0.8 + 0.5 * lump)
+    }
+  }
+}
+blister = 0 * u
+if bubbles {
+  // Round bubbles of three sizes; burst ones leave a crater with rings that run outward.
+  for k in 0..3 {
+    n = k == 0 ? 24 : k == 1 ? 11 : 5
+    c = cells("bub" + k, n, jitter = 0.85)
+    size = per(c.id, "bs" + k, 0.22, 0.40)
+    here = per(c.id, "bon" + k) < (k == 2 ? 0.9 : 0.55) * bubbles
+    burst = per(c.id, "burst" + k) < 0.45
+    r = c.near / size
+    dome = sqrt(clamp(1 - r * r)) * here
+    rings = cos(TAU * 1.6 * r) * exp(-1.1 * max(r - 0.6, 0)) * smooth(0.02, 0.18, c.edge) * here * smooth(0.4, 0.7, r)
+    lip = exp(-((r - 0.62) / 0.13) ^ 2) * here
+    whole = 0.42 * dome * size / n
+    crater = (0.20 * lip - 0.16 * smooth(0.62, 0.1, r) * here) * size / n
+    h = burst ? h + crater : mix(h, average(h) + whole, smooth(1.02, 0.96, r) * here)
+    h += 0.07 * rings * size / n
+    blister = burst ? blister : max(blister, smooth(1, 0.9, r) * here)
+  }
+}
+split = 0 * u
+if cracked {
+  ca, cb = warp("cw", 7, 0.012, 4)
+  big = cells("plate", 6, jitter = 0.95, u = ca, v = cb)
+  small = cells("shard", 15, jitter = 0.95, u = ca, v = cb)
+  gap = 0.011 * cracked * (1 + 0.5 * noise("gap", 9, octaves = 3))
+  d = min(big.edge / 6 - gap, small.edge / 15 - 0.42 * gap * per(big.id, "sp", 0, 1.6))
+  split = smooth(0.0016, -0.0016, d)
+  h += 0.0030 * cracked * exp(-max(d, 0) / 0.012) * (1 - split) - 0.016 * cracked * split + per(big.id, "lift", 0, 0.004) * cracked
+}
+
+low = worn(h, 0.012)
+col = tint(color, clamp(0.92 + 0.16 * lump + 0.16 * low + 0.10 * fine + 0.05 * grit, 0.2, 2), 0.05 * noise("hue", 4, octaves = 4))
+damp = 0.5 - 0.45 * low + 0.35 * noise("damp", 3, octaves = 5)
+rough = mix(0.62, 0.30, clamp(damp)) + 0.06 * fine
+if dry {
+  crust = cover(low * 0.6 + noise("crust", 4, octaves = 6, gain = 0.55), dry, 0.3)
+  col = mix(col, color * 1.55 + 0.02, 0.6 * crust)
+  rough = mix(rough, 0.92, crust)
+}
+if cracked {
+  col = mix(col, color * 0.16, 0.92 * split)
+  rough = rough - 0.16 * cracked * clamp(0.5 + 0.6 * lump + 0.3 * fine) * (1 - split)
+}
+if bubbles { rough = mix(mix(rough, 0.26, 0.8 * min(1, 2 * bubbles)), 0.12, blister) }
+if water {
+  field = blur(h, 0.004)
+  wet = cover(-field, 0.7 * water, 0.0010)
+  shore = cover(-field, min(1, 0.7 * water + 0.10), 0.004)
+  level = highest(wet > 0.5 ? field : -1)
+  col = mix(col * (1 - 0.35 * shore), color * 0.34, wet)
+  rough = mix(mix(rough, 0.22, shore), 0.03, wet)
+  h = mix(h, level + 0.0002 * noise("ripple", 5, octaves = 2), wet)
+}
+if litter {
+  scatter bits (17, each = 2) {
+    keep = rnd() < 0.8 * litter
+    shape = "leaf"
+    angle = rnd(0, TAU)
+    length = rnd(0.040, 0.075)
+    width = length * rnd(0.20, 0.30)
+    bend = gauss(0.2)
+    rise = rnd(0, 0.25)
+    droop = rnd(0.1, 0.6)
+    z = at(h) + rnd(0.0005, 0.004)
+    crease = rnd(-0.1, 0.3)
+    color = tint(mix(#a8632a, #6e4a2a, rnd()), rnd(0.55, 1.15), gauss(0.08))
+    tip = rnd() < 0.4 ? rnd(0.1, 0.4) : 0
+    tip_color = #33241a
+    rough = rnd(0.35, 0.7)
+  }
+  scatter bits (26, each = 2) {
+    keep = rnd() < 0.55 * litter
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.02, 0.075)
+    width = rnd(0.0007, 0.0013)
+    bend = gauss(0.15)
+    crease = 0.8
+    z = at(h) + rnd(0.0002, 0.002)
+    color = tint(#b0925a, rnd(0.55, 1.1), gauss(0.05))
+    rough = 0.7
+  }
+  p = draw(bits)
+  // Half of it has sunk in, so mud lies over parts.
+  sunk = p.cover * smooth(0.55, 0.25, noise("sunk", 24, octaves = 4) - 0.25 * litter + 0.15)
+  shadow = clamp((blur(mix(h, max(h, p.height), sunk), 0.008) - h) / 0.005)
+  col = mix(col * (1 - 0.45 * shadow), p.color, sunk)
+  rough = mix(rough, p.rough, sunk)
+  h = mix(h, max(h, p.height), sunk)
+}
+out color = col
+out rough = rough
+out height = h

@@ -1,0 +1,89 @@
+about "A handful of fallen leaves, petals or pine needles to scatter on any ground."
+group "Stickers"
+on "concrete"
+choice leaves = autumn | oak | maple | green | dry | petals | needles "What fell."
+dial amount = 0.5 "How many."
+dial spread = 0.55 "How far they lie from the middle."
+dial size = 0.55 "How big each one is."
+dial curl = 0.4 "Dried up and curled."
+dial shadow = 0.5 "Shade under them."
+color color = #b4601c "Colour of the leaves."
+look "Autumn": leaves=autumn
+look "Oak leaves": leaves=oak, color=#8a5a24, curl=0.55
+look "Red maple": leaves=maple, color=#a83418, amount=0.45
+look "Fresh green": leaves=green, color=#4f7a22, curl=0.1
+look "Dead and brown": leaves=dry, color=#6e4a2a, curl=0.85, amount=0.65
+look "Pink petals": leaves=petals, color=#e59ab4, size=0.45, amount=0.65
+look "Pine needles": leaves=needles, color=#8a5f30, amount=0.8
+
+reach = 0.08 + 0.23 * spread
+kind = leaves == "oak" ? 0 : leaves == "maple" ? 1 : leaves == "green" ? 2 : leaves == "dry" ? 3 : leaves == "petals" ? 4 : leaves == "needles" ? 5 : 6
+
+// One kind of leaf at a time: a shape is fixed for a whole throw.
+for w in 0..5 {
+  share = kind == w ? 1 : kind == 6 && (w == 0 || w == 1 || w == 3) ? 0.36 : 0
+  if share > 0 {
+    // scatter counts across: n throws n x n pieces.
+    scatter fallen (round(sqrt((10 + 130 * amount) * share)), tag = "leaf" + w) {
+      pick = rnd()
+      shape = w == 0 ? "oak" : w == 1 ? "maple" : w == 2 ? "leaf" : w == 3 ? "dry" : "petal"
+      long = (0.040 + 0.065 * size) * rnd(0.6, 1.15) * (w == 4 ? 0.55 : 1)
+      length = long
+      width = long * (w == 0 ? rnd(0.24, 0.33) : w == 1 ? rnd(0.44, 0.52) : w == 2 ? rnd(0.24, 0.34) : w == 3 ? rnd(0.22, 0.34) : rnd(0.36, 0.5))
+      angle = rnd(0, TAU)
+      far = sqrt(rnd()) * reach * 1.25 + gauss(reach * 0.22)
+      far = min(abs(far), 0.34)
+      turn = rnd(0, TAU)
+      x = 0.5 + cos(turn) * far - cos(angle) * long * 0.5
+      y = 0.5 + sin(turn) * far - sin(angle) * long * 0.5
+      bend = gauss(0.10 + 0.08 * curl)
+      rise = gauss(0.04 + 0.16 * curl)
+      droop = gauss(0.06 + 0.40 * curl)
+      crease = rnd(0.05, 0.25) + 0.55 * curl * rnd()
+      z = 0.001 + rnd(0, 0.006)
+      autumn_ = pick < 0.3 ? color : pick < 0.55 ? mix(color, #d7a11c, 0.75) : pick < 0.78 ? mix(color, #7d1d0c, 0.6) : mix(color, #5a3a1c, 0.75)
+      tone = kind == 6 ? autumn_ : color
+      color = tint(tone, rnd(0.70, 1.30), gauss(0.035))
+      tip = w == 4 ? 0.45 : rnd() < 0.45 ? rnd(0.08, 0.45) : 0
+      tip_color = w == 4 ? mix(tone, #fff4f2, 0.55) : w == 2 ? mix(tone, #c9b02a, 0.7) : tone * 0.45
+      rough = w == 4 ? rnd(0.5, 0.7) : rnd(0.55, 0.85)
+    }
+  }
+}
+scatter fallen (round(sqrt(30 + 230 * amount)), each = 2) {
+  keep = kind == 5
+  shape = "stick"
+  length = (0.05 + 0.09 * size) * rnd(0.7, 1.15)
+  width = rnd(0.0009, 0.0017) * (0.7 + 0.6 * size)
+  angle = same(0, TAU) + (i - 0.5) * same(0.12, 0.5, "open")
+  far = sqrt(same(0, 1, "far")) * reach * 1.2 + same_gauss(reach * 0.2, "off")
+  far = min(abs(far), 0.31)
+  turn = same(0, TAU, "where")
+  x = 0.5 + cos(turn) * far - cos(angle - (i - 0.5) * same(0.12, 0.5, "open")) * 0.04
+  y = 0.5 + sin(turn) * far - sin(angle - (i - 0.5) * same(0.12, 0.5, "open")) * 0.04
+  bend = same_gauss(0.08)
+  crease = 0.8
+  z = 0.001 + same(0, 0.006, "up")
+  color = tint(color, same(0.6, 1.4, "tone"), same_gauss(0.03, "hue"))
+  rough = 0.7
+}
+p = draw(fallen)
+
+vein = noise("vein", 46, octaves = 4, gain = 0.7)
+spots = cover(noise("spots", 20, octaves = 4, gain = 0.7), 0.10 + 0.20 * curl, 0.08) * (leaves == "petals" || leaves == "needles" ? 0.3 : 1)
+col = tint(p.color, 1 + 0.16 * vein)
+col = mix(col, col * 0.45, spots * 0.6)
+// Leaves lying on leaves and on the ground throw shade.
+moved = at(p.cover, u - 0.006, v - 0.008)
+soft = blur(moved, 0.008)
+shade_on = clamp((blur(at(p.height, u - 0.006, v - 0.008), 0.006) - p.height) * 90)
+col = col * (1 - 0.45 * shadow * shade_on * p.cover)
+under = (1 - p.cover) * soft * 0.75 * shadow
+alpha = max(p.cover, under)
+col = p.cover > 0.02 ? col : #171008
+
+out color = col
+out alpha = clamp(alpha)
+out height = p.cover * p.height
+out rough = clamp(p.cover > 0.02 ? p.rough : 0.9)
+out normal = p.normal

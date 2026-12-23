@@ -1,0 +1,102 @@
+about "Beeswax honeycomb: open cells, cells full of glossy honey and cells sealed with wax."
+group "Nature"
+color wax = #d8a244 "Wax colour of the walls."
+color honey_color = #d98a10 "Colour of the honey."
+color cap_color = #ecca8a "Wax lids over the ripe cells."
+count across = 8 in 4..20 step 2 "Cells across."
+dial honey = 0.45 "Share of cells filled with honey."
+dial capped = 0.28 "Share of cells sealed with wax."
+dial spilled = 0.35 "Honey smeared over the rims."
+dial age = 0.25 "Old, brown comb."
+dial light = 0.08 "Light shining through from behind."
+look "Fresh white comb": wax=#ead29a, cap_color=#efe3c4, honey_color=#d08a1e, age=0
+look "All honey": honey=0.95, capped=0.05, spilled=0.6
+look "Sealed frame": honey=0.08, capped=0.88, spilled=0.1
+look "Against the light": light=0.6, honey=0.6, age=0.1
+look "Old brood comb": age=0.95, honey=0.05, capped=0.1, spilled=0
+
+// Bees build by feel: the grid is slightly bent.
+a, b = warp("bend", 3, 0.09 / across, 3)
+a, b = warp("bend2", across * 2, 0.022 / across, 3, a, b)
+t = hexes(across, a, b)
+R = t.w / 2
+e = t.d / R
+r = hypot(t.x, t.y) / R
+in_ = min(e, 1.05 - r)
+fine = noise("fine", 60, octaves = 5, gain = 0.6)
+soft = noise("soft", 4, octaves = 5)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+
+// One value per cell, read at its centre, so that sealed cells lie together.
+patch = noise("patch", 3, octaves = 3)
+zone = at(patch, a - t.x, b - t.y) + per(t.id, "stray", -0.35, 0.35)
+lid = cover(zone, capped, 0) > 0.5
+full = (cover(zone, min(capped + honey, 1), 0) > 0.5) * (1 - lid)
+open_ = 1 - lid - full
+
+// Shape: rounded rims, deep cells.
+D = 0.78 * R
+thick = 0.10 + 0.025 * noise("thick", across * 2, octaves = 3)
+inside = smooth(thick * 0.75, thick * 1.35, in_)
+rim = D * (1 - 0.10 * smooth(0, thick * 1.3, e) ^ 2 + 0.035 * fine + 0.05 * soft)
+
+// The floor of a cell is three rhombs that meet in the middle.
+ang = atan2(t.y, t.x) + PI / 6
+third = floor(ang / (TAU / 3)) 
+local = (ang - third * TAU / 3) - PI / 3
+facet = cos(local) * r
+seam = smooth(0.05, 0.0, abs(abs(local) - PI / 3) * r)
+deep = D * (0.10 + 0.22 * facet + 0.5 * smooth(0.45, 0.10, in_))
+
+level = per(t.id, "level", 0.62, 0.84)
+creep = exp(-max(in_ - thick, 0) / 0.09)
+pool = D * (level + 0.12 * creep + 0.012 * soft)
+
+// Lids: thin wax skin, pulled into faint folds, dished or domed, with pinholes.
+wrinkle = 0.6 * noise("wrinkle", across * 3, octaves = 3) + 0.5 * ridges("fold", across * 2, octaves = 3, sharp = 3, u = a, v = b) - 0.25
+hole = cells("hole", across * 7)
+pin = smooth(0.16, 0.06, hole.near) * (per(hole.id, "pin") < 0.06)
+bulge = per(t.id, "bulge", -0.10, 0.13)
+cap_h = D * (0.93 + bulge * smooth(0.1, 0.9, in_) + 0.10 * wrinkle + 0.012 * fine - 0.10 * pin)
+
+seal = smooth(thick * 0.3, thick * 2.6, in_)
+h = mix(rim, open_ * deep + full * pool + lid * cap_h, mix(inside, seal, lid))
+
+// Colour.
+edge = worn(h, 0.006)
+c_wax = tint(wax, (1 + 0.10 * soft + 0.08 * fine + 0.05 * grit) * per(t.id, "wv", 0.93, 1.07), 0.03 * soft)
+c_wax = mix(c_wax, c_wax * rgb(0.42, 0.28, 0.17), age * (0.65 + 0.35 * soft))
+c_open = c_wax * mix(rgb(0.85, 0.68, 0.40), rgb(0.30, 0.17, 0.07), smooth(0.08, 0.55, in_)) * (0.85 + 0.25 * facet) * (1 - 0.25 * seam)
+thin = clamp(creep * 0.9 + 0.25 * (1 - level) + 0.2 * soft + 0.10 * noise("cloud", across, octaves = 3))
+c_honey = ramp(thin + per(t.id, "hv", -0.12, 0.28), 0, honey_color * rgb(0.40, 0.27, 0.1), 0.25, honey_color * rgb(0.75, 0.62, 0.3), 0.55, honey_color, 1, mix(honey_color, #ffc64a, 0.6))
+// The floor shimmers through.
+c_honey *= 0.90 + 0.22 * facet - 0.05 * seam
+c_lid = tint(cap_color, (1 + 0.16 * wrinkle + 0.03 * grit + 0.05 * fine) * per(t.id, "lv", 0.86, 1.08) * (1 - 0.5 * pin), per(t.id, "lw", 0.0, 0.07))
+c_lid = mix(c_lid, c_wax, 0.7 * smooth(0.4, 0.08, in_))
+c_lid = mix(c_lid, c_lid * rgb(0.55, 0.38, 0.24), 0.7 * age)
+
+bub = cells("bub", across * 9)
+br = (0.08 + 0.36 * per(bub.id, "br") ^ 2.5) * (per(bub.id, "bp") < 0.16 * smooth(-0.1, 0.5, noise("foam", 6)))
+ring = smooth(br, br * 0.8, bub.near) * (br > 0) * full * inside
+c_honey = mix(c_honey, #f3c879, ring * (0.2 + 0.5 * smooth(br * 0.4, br, bub.near)))
+
+col = mix(c_wax * (1 + 0.10 * edge), open_ * c_open + full * c_honey + lid * c_lid, mix(inside, seal, lid))
+rough = mix(0.48 + 0.08 * fine, open_ * 0.55 + full * 0.04 + lid * (0.52 + 0.10 * wrinkle), inside)
+
+// Honey that has run over rims and lids: a thick, clear film, amber where it is deep.
+bent, bent2 = warp("run", 6, 0.02, 3)
+source = cover(noise("wet", 6, octaves = 2, u = bent, v = bent2), 0.16 * spilled, 0.03)
+trail = drip(source * smooth(-0.1, 0.35, noise("lane", 22, 2, octaves = 2)), 0.16)
+film = clamp(max(source, 1.3 * trail - 0.15))
+film = smooth(0.15, 0.75, blur(film, 0.005)) * (spilled > 0)
+body = sqrt(film)
+level_h = blur(max(h, D * 0.8), 0.25 * R) + 0.10 * D * body
+h = mix(h + 0.0002 * grit * (1 - full * inside), max(level_h, h * 0.4 + level_h * 0.6), body)
+depth = body * (0.45 + 0.55 * smooth(0.0, 0.5 * D, level_h - mix(rim, deep, open_ * inside)))
+col = mix(col, honey_color * rgb(0.92, 1, 0.6) * (0.42 + 0.75 * sqrt(grey(col))), clamp(1.1 * depth))
+rough = mix(rough, 0.05, smooth(0.05, 0.35, film))
+
+out color = col
+out rough = rough
+out height = h
+out glow = honey_color * light * (max(full * inside, depth) * 0.5 + 0.12 * lid * inside) * (0.6 + 0.8 * thin)

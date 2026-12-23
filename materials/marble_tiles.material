@@ -1,0 +1,80 @@
+about "Polished marble, as floor tiles or one slab."
+group "Tiles"
+color color = #e9e6e0 "Stone colour."
+color vein_color = #6f6c6b "Vein colour."
+color color2 = #2b2c2e "Second stone colour (checker only)."
+color grout_color = #8f8b84 "Grout colour."
+choice pattern = plain | checker "All tiles alike, or two colours."
+count tiles = 2 in 0..10 "Tiles across. 0 = one slab with no joints. Checker needs an even number."
+dial veins = 0.5 "How many veins."
+dial gloss = 0.85 "0 = honed, 1 = mirror polish."
+dial wear = 0.15 "Fine scratches and dull traffic marks."
+look "Checkerboard": pattern=checker, tiles=4, gloss=1
+look "Black slab": color=#2a2a2d, vein_color=#d8d4cc, tiles=0
+look "Green slab": color=#3f5f4d, vein_color=#c3d2c4, tiles=0, veins=0.7
+
+k = pattern == "checker" ? tiles + tiles % 2 : tiles
+a = u
+b = v
+if k {
+  i = floor(u * k)
+  j = floor(v * k)
+  id = j * k + i
+  fx = (u * k - i - 0.5) / k
+  fy = (v * k - j - 0.5) / k
+  d = box(fx, fy, 0.5 / k - 0.0022, 0.5 / k - 0.0022, 0.0025)
+  // Each tile is cut from somewhere else in the slab, at its own turn.
+  turn = floor(per(id, "turn", 0, 4))
+  a = turn % 2 == 0 ? u : v
+  b = turn % 2 == 0 ? v : u
+  a = (turn > 1 ? -a : a) + per(id, "su")
+  b += per(id, "sv")
+}
+
+wa, wb = warp("w1", 2, 0.11, 4, a, b)
+wa, wb = warp("w2", 9, 0.016, 5, wa, wb)
+body = noise("body", 3, octaves = 7, gain = 0.6, u = wa, v = wb)
+swell = smooth(-0.7, 0.8, noise("swell", 4, octaves = 3, u = a, v = b))
+slant = wa + wb
+n1 = abs(noise("v1", 3, 1, 3, 0.4, slant, wb))
+n2 = abs(noise("v2", 7, 3, 3, 0.5, slant, wb))
+n3 = abs(noise("v3", 15, 8, 3, 0.5, slant, wb))
+drift = smooth(-0.35, 0.9, noise("drift", 5, 2, 6, 0.6, slant, wb))
+q = veins
+big = exp(-n1 * mix(55, 20, q) / (0.35 + swell)) * (q > 0)
+halo = exp(-n1 * 6) * (0.35 + 0.65 * swell)
+mid = exp(-n2 * mix(110, 42, q)) * smooth(0.45 - 0.5 * q, 1, swell)
+hair = exp(-n3 * 70) * smooth(0.9 - 0.6 * q, 1.1, 1 - swell) * q
+vein = clamp(0.80 * big + 0.50 * mid + 0.35 * hair)
+
+fn stone(base, line, cloudiness) {
+  s = base * (1 + cloudiness * body)
+  s = mix(s, mix(base, line, 0.55), clamp(0.55 * halo * min(1, 1.6 * q) + 0.42 * drift * q))
+  return mix(s, line, vein)
+}
+col = stone(color, vein_color, 0.07)
+if pattern == "checker" && k {
+  col = mix(col, stone(color2, mix(color2, color, 0.6), 0.35), (i + j) % 2)
+}
+rough = mix(0.46, 0.045, gloss) + 0.05 * vein + 0.015 * body
+h = 0.00012 * body - 0.00018 * vein
+if wear {
+  dull = smooth(-0.1, 0.8, noise("dull", 3, octaves = 6, gain = 0.6)) * wear
+  fine = strokes("fine", floor(240 * wear), 0.12, 0.0005, 0, PI, 0.04)
+  rough += 0.30 * dull + 0.16 * fine
+  h -= 0.0001 * fine
+  col = col * (1 - 0.14 * dull)
+}
+if k {
+  col = tint(col, per(id, "val", 0.93, 1.03))
+  sand = noise("sand", 180, octaves = 3, gain = 0.8)
+  grout = smooth(0.0006, -0.0006, d)
+  col = mix(col, grout_color * (0.8 + 0.3 * sand + 0.3 * noise("gd", 8, octaves = 4)), grout)
+  rough = mix(rough, 0.93, grout)
+  bevel = 1 - smooth(0, 0.0028, d)
+  level = (per(id, "tx", -1, 1) * fx + per(id, "ty", -1, 1) * fy) * 0.004
+  h = (h + level - 0.0009 * bevel ^ 2) * (1 - grout) + grout * (-0.0032 + 0.0003 * sand)
+}
+out color = col
+out rough = rough
+out height = h

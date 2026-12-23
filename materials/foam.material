@@ -1,0 +1,58 @@
+about "White water foam with holes, to lay over water. Everything else is see-through. The tile is 2 x 2 m."
+group "Game"
+color color = #f1f6f5 "Colour of the foam."
+color thin_color = #b8dcdc "Colour where it is thin."
+dial amount = 0.5 "How much foam: single threads or an almost closed cover."
+count holes = 7 in 3..14 "Large holes across the tile."
+dial bubbles = 0.6 "Small bubbles in it."
+dial soft = 0.35 "Soft, see-through edges."
+look "Foam on the shore": amount=0.55
+look "Waterfall": amount=0.85, holes=11, bubbles=1, soft=0.6
+look "Thin threads": amount=0.2, holes=5, bubbles=0.4
+
+a, b = warp("big", 4, 0.045, 3)
+a, b = warp("small", 16, 0.008, 3, a, b)
+thick = 0.5 + 0.5 * noise("thick", 3, octaves = 4)          // where the foam lies close together
+
+// Round holes of three sizes with foam between them. They are small and rare where the foam is thick.
+fn hole(tag, m, lo, hi, share, wall) {
+  c = cells(tag, m, jitter = 0.95, u = a, v = b)
+  size = per(c.id, tag + "s", lo, hi) * (1.45 - 0.75 * amount - 0.45 * thick * amount)
+  on = per(c.id, tag + "on") < share
+  return on ? min(c.edge - wall * per(c.id, tag + "t", 0.4, 1.4), size - c.near) / m : -0.02
+}
+open_ = hole("one", holes, 0.50, 0.85, 1.1 - 0.5 * amount * thick, 0.045 + 0.13 * amount)
+open_ = max(open_, hole("two", round(holes * 2.3), 0.22, 0.62, 0.75 - 0.35 * amount, 0.06 + 0.10 * amount))
+open_ = max(open_, hole("three", holes * 5, 0.15, 0.52, 0.55 - 0.15 * amount, 0.08))
+gone = cover(noise("gone", 3, octaves = 6, gain = 0.6) - 0.6 * thick, 0.55 * (1 - amount) ^ 1.5, 0.10)
+d = -open_ - 0.010 * gone                                 // above 0: foam
+
+edge_ = 0.0016 + 0.009 * soft
+body = smooth(-0.35 * edge_, edge_, d) * (1 - 0.92 * gone)
+full = smooth(0, 0.012, d)
+froth = noise("froth", 60, octaves = 5, gain = 0.7)
+
+shine = 0 * u
+if bubbles {
+  // Little bubbles: a bright rim around a see-through middle.
+  for k in 0..2 {
+    m = k == 0 ? 74 : 42
+    c = cells("bub" + k, m, jitter = 0.9)
+    size = per(c.id, "bs" + k, 0.22, 0.46)
+    on = per(c.id, "on" + k) < 0.75 * bubbles
+    r = c.near / size
+    ring = smooth(0.55, 0.85, r) * smooth(1.08, 0.95, r) * on
+    mid = smooth(0.80, 0.55, r) * on
+    near_ = smooth(-0.006, 0.001, d) * (1 - gone)
+    body = max(body, 0.75 * ring * near_)
+    body = body * (1 - 0.45 * mid * (1 - 0.6 * full))
+    shine = max(shine, ring * near_)
+  }
+}
+alpha = clamp(body * (0.80 + 0.30 * full + 0.14 * froth))
+col = mix(thin_color, color, clamp(0.45 + 0.75 * full + 0.20 * froth + 0.5 * shine))
+
+out color = col
+out alpha = alpha
+out height = 0.0065 * full * alpha + 0.0012 * froth * body + 0.0014 * shine
+out rough = 0.55 - 0.15 * shine + 0.10 * froth

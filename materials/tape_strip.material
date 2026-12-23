@@ -1,0 +1,156 @@
+about "Strips of sticky tape on a wall, box or window: masking, silver, clear, black or striped warning tape."
+group "Stickers"
+on "plaster"
+choice tape = masking | silver | clear | black | warning | paper "What kind of tape."
+choice laid = one | cross | corner | frame "How it was stuck down."
+dial length = 0.65 "How long the strips are."
+dial width = 0.5 "How broad the tape is."
+dial creased = 0.45 "Wrinkles and trapped air."
+dial old = 0.25 "Yellowed, dirty and lifting at the ends."
+dial turn = 0.45 "Which way it lies."
+color color = #d8c28a "Colour of the tape."
+look "Masking tape": tape=masking, color=#d8c28a
+look "Silver patch": tape=silver, laid=cross, color=#9ea3a8, width=0.65, creased=0.7
+look "Clear tape": tape=clear, color=#d9d6c8, width=0.35, old=0.45
+look "Black cross": tape=black, laid=cross, color=#141414
+look "Warning stripes": tape=warning, color=#e3b510, width=0.75, length=1
+look "Poster corners": tape=paper, laid=frame, color=#cbb489, length=0.45, width=0.4
+look "Old and peeling": old=0.9, creased=0.8, laid=corner
+
+x = u - 0.5
+y = v - 0.5
+fine = noise("fine", 46, octaves = 4, gain = 0.65)
+grit = noise("grit", 130, octaves = 2, gain = 0.7)
+big = noise("big", 6, octaves = 5, gain = 0.6)
+half = 0.030 + 0.070 * width
+base_way = (turn - 0.5) * PI
+
+// One strip: returns where it is, the place along it, across it, and how near a torn end.
+fn strip(cx, cy, way, long, k) {
+  dx = x - cx
+  dy = y - cy
+  a = dx * cos(way) + dy * sin(way)
+  b = dy * cos(way) - dx * sin(way) + 0.0025 * noise("sway" + k, 3, octaves = 2)
+  // Ends are torn: ragged and slanted.
+  jag = 0.010 * noise("tear" + k, 3, 40, octaves = 3, gain = 0.6, u = a, v = b) + 0.004 * noise("tooth" + k, 3, 120, u = a, v = b)
+  lean = rand("lean", k, -0.25, 0.25)
+  d = min(half - abs(b), long * 0.5 - abs(a + lean * b) + jag)
+  return smooth(-0.0011, 0.0011, d), a, b / half, long * 0.5 - abs(a)
+}
+
+room = 0.90
+long = min(0.30 + 0.56 * length, room)
+on = 0 * u
+along = 0 * u
+across = 0 * u
+endd = 0 * u
+layers = 0 * u
+h = 0 * u
+many = laid == "one" ? 1 : laid == "cross" ? 2 : laid == "corner" ? 2 : 4
+for k in 0..4 {
+  if k < many {
+    cx = rand("cx", k, -0.02, 0.02)
+    cy = rand("cy", k, -0.02, 0.02)
+    way = base_way + rand("way", k, -0.06, 0.06)
+    l = long
+    if laid == "cross" {
+      way = base_way + (k == 0 ? 0.785 : -0.785) + rand("way", k, -0.10, 0.10)
+      l = min(long, 0.80)
+    }
+    if laid == "corner" {
+      way = base_way + (k == 0 ? 0 : PI / 2) + rand("way", k, -0.05, 0.05)
+      l = min(long, 0.66)
+      cx += k == 0 ? 0.02 : -l * 0.42
+      cy += k == 0 ? -l * 0.42 : 0.02
+    }
+    if laid == "frame" {
+      // Across the four corners of something.
+      sx = k % 2 == 0 ? -1 : 1
+      sy = k < 2 ? -1 : 1
+      cx = sx * 0.27
+      cy = sy * 0.27
+      way = sx * sy * -0.785 + rand("way", k, -0.14, 0.14) + base_way * 0.1
+      l = 0.12 + 0.16 * length
+    }
+    s = strip(cx, cy, way, l, k)
+    layers += s.x
+    along = s.x > 0.5 ? s.y : along
+    across = s.x > 0.5 ? s.id : across
+    endd = s.x > 0.5 ? s.d : endd
+    h = max(h, s.x * (0.0016 + 0.0011 * k))
+    on = max(on, s.x)
+  }
+}
+
+// Wrinkles run slantwise across the tape; bubbles hide under it.
+wrinkle = noise("wrinkle", 30, 9, octaves = 4, gain = 0.6, u = u + 0.5 * v)
+fold = smooth(0.16, 0.0, abs(wrinkle)) * smooth(0.0, 0.5, noise("folds", 7, octaves = 3) + creased - 0.55)
+air = cells("air", 17, jitter = 1)
+bubble = (per(air.id, "on") < 0.22 * creased) * sqrt(clamp(1 - (air.near / per(air.id, "r", 0.16, 0.42)) ^ 2))
+lift = old * smooth(0.075, 0.0, endd) * smooth(-0.3, 0.6, big + 0.2)
+
+col = color * 1.0
+alpha = on * 1.0
+rough = 0.6
+metal = 0 * u
+if tape == "masking" {
+  crepe = noise("crepe", 90, 26, octaves = 3, gain = 0.7, u = u + 0.3 * v)
+  col = tint(color, 1 + 0.10 * crepe + 0.06 * grit + 0.06 * big)
+  h += on * 0.0005 * crepe
+  alpha = on * (0.94 + 0.06 * grit)
+  rough = 0.82 + 0.1 * grit
+}
+if tape == "silver" {
+  weave = max(smooth(0.35, 0.0, abs(frac(along * 62) - 0.5)), smooth(0.35, 0.0, abs(frac(across * half * 62) - 0.5)))
+  col = tint(color, 1 + 0.12 * big + 0.05 * fine - 0.14 * weave)
+  h += on * 0.0005 * weave
+  rough = 0.34 + 0.12 * weave + 0.1 * clamp(0.5 + fine)
+  metal = on * 0.75
+}
+if tape == "clear" {
+  edge = smooth(0.80, 1.0, abs(across))
+  glint = smooth(0.25, 0.75, noise("glint", 3, 14, octaves = 3, u = u + 0.6 * v))
+  col = tint(mix(color, #fdfaf0, glint * 0.6), 1 + 0.05 * fine)
+  alpha = on * clamp(0.33 + 0.36 * edge + 0.26 * glint + 0.45 * fold + 0.35 * bubble + 0.28 * old * clamp(0.5 + big))
+  col = mix(col, #b08a3a, old * 0.75)
+  rough = 0.05 + 0.1 * clamp(0.5 + big)
+}
+if tape == "black" {
+  col = tint(color, 1 + 0.10 * fine + 0.05 * grit)
+  rough = 0.36 + 0.15 * clamp(0.5 + big)
+}
+if tape == "warning" {
+  stripe = smooth(-0.04, 0.04, sin(TAU * (along * 9 + across * half * 9)))
+  col = mix(tint(color, 1 + 0.06 * fine), tint(#171512, 1 + 0.1 * fine), stripe)
+  rough = 0.4 + 0.1 * grit
+}
+if tape == "paper" {
+  col = tint(color, 1 + 0.10 * fine + 0.08 * grit + 0.05 * big)
+  fibre = strokes("fibre", 900, 0.022, 0.0008, spread = 1.0, curve = 0.4)
+  col = mix(col, col * 0.72, fibre * 0.6)
+  h += on * 0.0004 * fine
+  alpha = on * 0.97
+  rough = 0.88
+}
+
+// Doubled layers look denser; age browns the whole strip and gathers dirt at its edges.
+dirt = old * smooth(0.55, 1.0, abs(across) + 0.35 * fine) * smooth(-0.2, 0.5, big + fine)
+col = mix(col, col * mix(#ffffff, #c9a45c, 0.85), old * (0.45 + 0.4 * clamp(0.5 + big)) * (tape == "black" ? 0.3 : 1))
+col = mix(col, #4a3c28, dirt * 0.65 * on)
+col = col * (1 + 0.22 * fold - 0.14 * smooth(0.0, 0.5, at(fold, u - 0.004, v - 0.006)))
+col = tint(col, 1 + 0.12 * bubble)
+if tape == "clear" {
+  alpha = alpha * on
+}
+
+// A lifted end throws a little shade on the wall.
+shade_ = (1 - on) * clamp(at(on * lift, u - 0.010, v - 0.014) * 1.3) * 0.55
+alpha = max(alpha, shade_)
+col = shade_ > 0.02 && on < 0.5 ? #1d1810 : col
+h += on * (fold * 0.0022 * creased + bubble * 0.005 * creased + lift * 0.014)
+
+out color = col
+out alpha = clamp(alpha) * smooth(0.497, 0.475, max(abs(x), abs(y)))
+out height = h
+out rough = clamp(rough + 0.25 * dirt)
+out metal = metal * (1 - dirt)

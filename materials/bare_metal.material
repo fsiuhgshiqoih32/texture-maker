@@ -1,0 +1,148 @@
+about "Bare metal of camp and workshop: spangled zinc sheet, dented aluminium, tarnished brass and welded steel."
+group "Metal"
+color color = #b9bec2 "The bare metal."
+choice kind = galvanized | aluminium | brass | welded "Which metal and how it was worked."
+dial dents = 0.3 "Knocks and dents."
+dial scratches = 0.45 "Scratches."
+dial tarnish = 0.35 "Dull oxide, stains and dark film."
+dial rust = 0 "Rust breaking through."
+dial soot = 0 "Black soot from the fire."
+dial grime = 0.3 "Greasy dirt in the low places."
+look "Old zinc roof": color=#a9adb0, tarnish=0.75, rust=0.25, grime=0.55, dents=0.4
+look "Dented aluminium": kind=aluminium, color=#cdd0d3, dents=0.75, scratches=0.7, tarnish=0.25
+look "Cooking pot": kind=aluminium, color=#bfc0bf, soot=0.6, dents=0.45, scratches=0.55, grime=0.4
+look "Tarnished brass": kind=brass, color=#c7a256, tarnish=0.7, scratches=0.5, dents=0.2
+look "Welded steel": kind=welded, color=#8c8a86, tarnish=0.4, scratches=0.55, grime=0.45
+look "Rusty welds": kind=welded, color=#807b76, rust=0.65, tarnish=0.6, grime=0.5
+
+fine = noise("fine", 120, octaves = 3, gain = 0.7)
+grit = noise("grit", 240, octaves = 2, gain = 0.7)
+broad = noise("broad", 3, octaves = 5)
+mid = noise("mid", 14, octaves = 4, gain = 0.6)
+h = 0.0016 * broad
+col = color * (1 + 0.04 * broad + 0.02 * fine)
+rough = 0.34 + 0.07 * mid + 0.03 * fine
+metal = 0 * u + 1
+if kind == "galvanized" {
+  // The zinc froze in crystals: each one flat, with its own shine and faint feathery lines.
+  a, b = warp("z", 22, 0.006, 3)
+  c = cells("spangle", 17, jitter = 1, u = a, v = b)
+  t = per(c.id, "turn", 0, PI)
+  across_ = c.x * cos(t) + c.y * sin(t)
+  along_ = c.y * cos(t) - c.x * sin(t)
+  feather = noise("feather", 130, 22, octaves = 3, gain = 0.6, u = across_ / 17 + per(c.id, "fu"), v = along_ / 17 + per(c.id, "fv"))
+  col = col * (1 + per(c.id, "v", -0.17, 0.14) + 0.07 * feather)
+  rough = rough + per(c.id, "r", -0.14, 0.16) + 0.06 * feather
+  h += 0.00018 * smooth(0.06, 0.0, c.edge) + 0.00008 * feather
+}
+if kind == "aluminium" {
+  // Rolled soft metal: fine lines from the rolling, and it shows every knock.
+  roll = noise("roll", 5, 210, octaves = 3, gain = 0.6)
+  col = col * (1 + 0.035 * roll)
+  rough = rough + 0.09 * roll + 0.06
+  h += 0.00006 * roll
+}
+if kind == "brass" {
+  spin = noise("spin", 4, 170, octaves = 3, gain = 0.6)
+  col = col * (1 + 0.04 * spin)
+  rough = rough - 0.04 + 0.06 * spin
+}
+if kind == "welded" {
+  // Plate with mill scale, and weld beads laid across it like stacked coins.
+  scale_ = noise("scale", 7, octaves = 7, gain = 0.62)
+  col = col * (0.84 + 0.13 * smooth(-0.3, 0.5, scale_) + 0.05 * grit)
+  rough = rough + 0.14 + 0.10 * smooth(0.3, -0.3, scale_)
+  h += 0.0006 * scale_
+  wob = 0.006 * noise("wob", 3, 3, octaves = 3)
+  d1 = wrap(v - 0.27 + wob)
+  d2 = wrap(u - 0.71 + 0.006 * noise("wob2", 3, 3, octaves = 3))
+  bead1 = smooth(0.030, 0.012, abs(d1))
+  bead2 = smooth(0.028, 0.011, abs(d2)) * (1 - bead1)
+  bead = max(bead1, bead2)
+  along_ = bead1 > 0 ? u : v
+  side = bead1 > 0 ? d1 : d2
+  phase = along_ * 52 + 3.0 * (side / 0.03) ^ 2 + 0.5 * noise("pace", 14, 14, octaves = 2)
+  coin = frac(phase)
+  ripple = 0.55 + 0.45 * sqrt(max(0, 1 - coin))
+  dome = sqrt(max(0, 1 - clamp(abs(side) / 0.030) ^ 2))
+  h += bead * (0.011 * dome * (0.72 + 0.28 * ripple) + 0.0012 * fine)
+  near = min(abs(d1), abs(d2))
+  haz = smooth(0.085, 0.028, near) * (1 - bead)
+  ht = clamp((near - 0.028) / 0.06)
+  heat = mix(ramp(ht, 0, #4c4a52, 0.3, #35507a, 0.6, #6e4a62, 0.85, #a9874f, 1, #9a8a6c), col, smooth(0.75, 1.0, ht))
+  col = mix(col, heat, haz * 0.75)
+  col = mix(col, color * (0.72 + 0.22 * ripple + 0.15 * fine), bead)
+  rough = mix(rough, 0.38 + 0.2 * (1 - ripple) + 0.1 * fine, bead)
+  spat = cells("spat", 70, jitter = 1)
+  drop = smooth(0.20, 0.10, spat.near / (per(spat.id, "s", 0.5, 1.3))) * (per(spat.id, "on") < 0.12) * smooth(0.09, 0.035, near) * (1 - bead)
+  h += 0.0022 * drop
+  col = mix(col, color * 1.05, drop)
+}
+if dents {
+  c1 = cells("dent", 5, jitter = 1)
+  c2 = cells("dent2", 13, jitter = 1)
+  on1 = per(c1.id, "on") < 0.65 * dents + 0.1
+  on2 = per(c2.id, "on") < 0.45 * dents
+  d1_ = smooth(0.48, 0.05, c1.near / per(c1.id, "s", 0.6, 1.1)) * on1
+  d2_ = smooth(0.34, 0.02, c2.near / per(c2.id, "s", 0.5, 1.1)) * on2
+  buckle = noise("buckle", 7, octaves = 3, gain = 0.5)
+  h -= dents * (0.010 * d1_ * per(c1.id, "d", 0.4, 1) + 0.0045 * d2_ * per(c2.id, "d", 0.4, 1)) - 0.005 * dents * buckle
+}
+hollow = clamp((blur(h, 0.02) - h) / 0.004)
+high = clamp((h - blur(h, 0.018)) / 0.004)
+if scratches {
+  l1 = strokes("s1", round(200 * scratches) + 8, 0.16, 0.0006, spread = PI, curve = 0.35)
+  l2 = strokes("s2", round(700 * scratches) + 20, 0.035, 0.0005, spread = PI)
+  wear = cover(noise("wear", 6, octaves = 6, gain = 0.65) + 0.9 * high, 0.35 * scratches, 0.3)
+  line = clamp(l1 * (0.55 + 0.45 * wear) + l2 * (0.25 + 0.75 * wear))
+  col = mix(col, color * 1.22, line * 0.7)
+  rough = mix(rough, 0.20, line * 0.75)
+  h -= 0.00028 * line
+}
+if tarnish {
+  cloud = noise("tarn", 4, octaves = 8, gain = 0.68) + 0.9 * hollow - 0.6 * high + 0.25 * grit
+  film = cover(cloud, 0.75 * tarnish, 0.45)
+  deep = cover(cloud + 0.3 * fine, 0.30 * tarnish, 0.12)
+  tone = kind == "brass" ? mix(#7b5a2b, #4a4a2c, smooth(-0.2, 0.4, noise("verd", 9, octaves = 5))) : kind == "galvanized" ? #8b9096 : #83807a
+  col = mix(col, tone * (0.85 + 0.2 * fine + 0.15 * grit), film * (0.45 + 0.35 * tarnish))
+  col = mix(col, tone * 0.58, deep * 0.6)
+  rough = mix(rough, 0.62 + 0.1 * grit, film * tarnish ^ 0.5)
+  speck = smooth(0.58, 0.8, noise("speck", 110, octaves = 3, gain = 0.75)) * film
+  col = mix(col, col * 0.62, speck)
+  if kind == "brass" {
+    green_ = cover(noise("green", 9, octaves = 8, gain = 0.72) + 1.6 * hollow + 0.3 * grit, 0.08 * tarnish, 0.45)
+    col = mix(col, #5d7c66 * (0.8 + 0.4 * grit), 0.85 * green_)
+    metal = mix(metal, 0, green_)
+    rough = mix(rough, 0.85, green_)
+  }
+}
+if rust {
+  r = noise("rust", 5, octaves = 9, gain = 0.66) + 0.8 * hollow + 0.2 * grit
+  if kind == "welded" { r += 0.9 * bead + 0.6 * haz }
+  spread_ = cover(r, 0.60 * rust, 0.20)
+  core = cover(r + 0.4 * fine, 0.32 * rust, 0.08)
+  run = drip(core * smooth(0.0, 0.5, noise("runat", 24, 8, octaves = 4)), 0.18)
+  col = mix(col, #8a5a33, clamp(run * 1.2) * 0.55 * rust)
+  col = mix(col, ramp(0.5 + 0.55 * noise("rtone", 22, octaves = 5, gain = 0.7) + 0.2 * grit, 0, #3b1f12, 0.45, #6e3318, 0.75, #9a5526, 1, #b97b3c), spread_ * (0.55 + 0.45 * core))
+  metal = mix(metal, 0.0, core)
+  rough = mix(rough, 0.82 + 0.1 * grit, spread_)
+  h += core * (0.0007 * grit + 0.0004 * fine) - 0.0009 * core
+}
+if grime {
+  dirt = cover(noise("dirt", 7, octaves = 7, gain = 0.66) + 2.0 * hollow - 0.5 * high, 0.45 * grime, 0.4)
+  col = mix(col, #2e2a24 * (1 + 0.3 * grit), dirt * (0.25 + 0.5 * grime))
+  metal = mix(metal, 0.25, dirt * grime)
+  rough = mix(rough, 0.6 + 0.15 * fine, dirt * 0.8)
+}
+if soot {
+  s = cover(noise("soot", 3, octaves = 9, gain = 0.68) + 0.7 * hollow - 0.55 * high + 0.18 * grit, soot, 0.95)
+  brown = smooth(0.15, 0.55, s) * smooth(0.95, 0.55, s)
+  col = mix(col, #6a4a28, brown * 0.6 * soot)
+  col = mix(col, #1d1a17 * (1 + 0.6 * grit + 0.4 * fine), 0.93 * smooth(0.35, 1.0, s + 0.12 * grit))
+  metal = mix(metal, 0.0, smooth(0.5, 1.0, s))
+  rough = mix(rough, 0.72 + 0.15 * mid, smooth(0.3, 0.9, s))
+}
+out color = col
+out rough = clamp(rough, 0.05, 1)
+out metal = metal
+out height = h

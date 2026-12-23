@@ -1,0 +1,106 @@
+about "Electronic circuit board with copper tracks, chips and solder."
+group "Sci-fi"
+color color = #1f5a38 "Board colour."
+count tracks = 12 in 4..32 step 4 "Track cells across the tile. Higher is finer."
+dial chips = 0.5 "How many chips and parts."
+dial glow = 0 "Tracks that light up."
+color glow_color = #38ffc2 "Colour of the glowing tracks."
+look "Blue board": color=#1d3f7a
+look "Black gaming board": color=#17191c, chips=0.7
+look "Cyber circuit": color=#0e1418, glow=1, chips=0.3, tracks=16
+look "Hologram red": color=#160e10, glow=1, glow_color=#ff4338, chips=0
+
+k = tracks
+t = tiles(k)
+x = t.x * k
+y = t.y * k
+kind = per(t.id, "kind")
+// Three tracks enter every side of a cell at the same places, so cells always join up.
+fn rail(p) = min(abs(p), abs(p - 0.25), abs(p + 0.25))
+turn1 = rail(abs(x - y) - 0.5) * 0.7071
+turn2 = rail(abs(x + y) - 0.5) * 0.7071
+fn ends(p, q) = hypot(abs(p) - 0.41, q - clamp(round(q * 4) / 4, -0.25, 0.25))
+down_ = min(rail(x), max(rail(y), 0.41 - abs(x)))
+flat_ = min(rail(y), max(rail(x), 0.41 - abs(y)))
+straight = kind < 0.75
+d = kind < 0.28 ? turn1 : kind < 0.56 ? turn2 : straight ? down_ : flat_
+hole = kind < 0.56 ? 1 : straight ? ends(x, y) : ends(y, x)
+track = smooth(0.042, 0.034, d)
+pad = smooth(0.088, 0.078, hole)
+drill = smooth(0.042, 0.034, hole)
+
+fine = noise("fine", 90, octaves = 4, gain = 0.7)
+cloud = noise("cloud", 4, octaves = 5)
+glass = 0.5 + 0.25 * (sin(TAU * u * 128) + sin(TAU * v * 128))
+col = tint(color, 0.88 + 0.06 * cloud + 0.05 * glass)
+rough = 0.34 + 0.04 * cloud + 0.05 * glass
+metal = 0
+h = 0.0004 * cloud
+col = mix(col, color * 1.55 + rgb(0.012, 0.016, 0.006), track)
+h += 0.0011 * track
+col = mix(col, #d9b36a * (0.95 + 0.1 * fine), pad)
+metal = pad
+rough = mix(rough, 0.28, pad)
+h += 0.0009 * pad
+col = mix(col, #0a0a0a, drill)
+metal = metal * (1 - drill)
+h -= 0.004 * drill
+lit = max(track, pad) * (1 - drill)
+
+if chips {
+  // Small parts lying across a cell.
+  s = tiles(k * 2)
+  sx = s.x * k * 2
+  sy = s.y * k * 2
+  side = per(s.id, "side") < 0.5
+  px = side ? sx : sy
+  py = side ? sy : sx
+  here = per(s.id, "part") < 0.13 * chips
+  body = smooth(0, 0.04, box(px, py, 0.34, 0.19, 0.03)) * here
+  cap = body * (abs(px) > 0.21)
+  tone = per(s.id, "tone") < 0.5 ? #1c1c1e : #a58a66
+  col = mix(col, mix(tone, #c9cbcd, cap), body)
+  metal = mix(metal, cap, body)
+  rough = mix(rough, 0.38, body)
+  h += (0.10 + 0.02 * cap) / k * body
+  lit = lit * (1 - body)
+
+  // Chips with rows of legs.
+  c = tiles(k / 4)
+  cx = c.x * k / 4
+  cy = c.y * k / 4
+  turned = per(c.id, "turn") < 0.5
+  qx = turned ? cx : cy
+  qy = turned ? cy : cx
+  here = per(c.id, "chip") < 0.62 * chips
+  hw = 0.17 + 0.14 * per(c.id, "w")
+  hh = 0.13 + 0.05 * per(c.id, "h")
+  dist = box(qx, qy, hw, hh, 0.012)
+  chip = smooth(0, 0.012, dist) * here
+  leg = smooth(0.30, 0.22, abs(frac(qx * 20) - 0.5)) * (abs(qx) < hw - 0.02) * smooth(0.060, 0.052, abs(qy) - hh) * (abs(qy) > hh - 0.02) * here
+  shade = smooth(-0.09, 0, dist) * here
+  col = col * (1 - 0.35 * shade)
+  h += 0.10 / k * leg
+  col = mix(col, #cfd1d3, leg)
+  metal = mix(metal, 1, leg)
+  rough = mix(rough, 0.3, leg)
+  // Printed marking: a dot for pin one and lines of small letters.
+  dot = smooth(0.022, 0.016, hypot(qx + hw - 0.05, qy - hh + 0.05))
+  row_ = floor(qy * 26)
+  letters = (abs(frac(qy * 26) - 0.5) < 0.28) * (abs(qy) < 0.06) * (abs(qx) < hw * 0.62) * (per(floor(qx * 110) * 7 + row_ * 131 + c.id * 977, "letter") < 0.62)
+  col = mix(col, tint(#202226, 0.9 + 0.3 * fine) * (1 + 0.6 * smooth(0.03, 0.0, dist)), chip)
+  col = mix(col, #a9acad, 0.55 * chip * max(letters, 0.4 * dot))
+  metal = metal * (1 - chip)
+  rough = mix(rough, 0.55 + 0.08 * fine, chip)
+  h = mix(h, 0.26 / k + 0.0002 * fine - 0.02 / k * dot, chip)
+  lit = lit * (1 - max(chip, leg))
+}
+if glow {
+  pulse = 0.35 + 0.65 * smooth(-0.4, 0.6, noise("pulse", 3, octaves = 3))
+  out glow = glow_color * lit * glow * pulse
+  col = mix(col, glow_color * 0.35, lit * glow)
+}
+out color = col
+out rough = rough
+out metal = metal
+out height = h

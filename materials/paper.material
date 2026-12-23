@@ -1,0 +1,172 @@
+about "Paper: old parchment, crumpled sheets, notebook and graph paper, blueprints and newspaper."
+group "Cloth and paper"
+color color = #cbb283 "The paper."
+color ink = #4a3524 "Lines, print and writing. Blank paper has none."
+choice print = blank | lines | grid | plan | newspaper | letter "What is on it."
+count rows = 16 in 6..40 "Lines or squares across the tile, if it is not blank."
+dial crumpled = 0.4 "How badly it was crumpled up."
+dial age = 0.6 "Yellowed, stained and spotted."
+look "Crumpled paper": color=#dedbd2, crumpled=1, age=0
+look "Notebook page": print=lines, color=#e6e4dc, ink=#6286bd, rows=18, crumpled=0.08, age=0.05
+look "Graph paper": print=grid, color=#e2e6e0, ink=#3f9478, rows=16, crumpled=0.05, age=0
+look "Blueprint": print=plan, color=#2c4f86, ink=#c8d8ea, rows=12, crumpled=0.25, age=0.15
+look "Old newspaper": print=newspaper, color=#c9bfa6, ink=#2b2a28, rows=30, crumpled=0.35, age=0.4
+look "Love letter": print=letter, color=#d8c6a0, ink=#3a2a4a, rows=14, crumpled=0.2, age=0.45
+
+fine = noise("fine", 50, octaves = 6, gain = 0.65)
+grit = noise("grit", 180, octaves = 3, gain = 0.8)
+broad = noise("broad", 3, octaves = 6)
+a, b = warp("bend", 4, 0.012 * crumpled, 3)
+
+// Creases: flat facets that meet in sharp folds.
+ca, cb = warp("cw", 5, 0.02, 3)
+fn facet(tag, n) {
+  c = cells(tag, n, jitter = 1, u = ca, v = cb)
+  lean = per(c.id, tag + "x", -1, 1) * c.x + per(c.id, tag + "y", -1, 1) * c.y
+  return (per(c.id, tag, -1, 1) + 0.7 * lean) * min(c.edge, 0.34) / n
+}
+f = facet("f1", 4) + facet("f2", 7) + 0.9 * facet("f3", 13) + 0.7 * facet("f4", 25)
+sheet = blur(f, 0.0016)
+sharp = worn(sheet, 0.004)
+h = crumpled * 0.34 * sheet + 0.00016 * fine + 0.00006 * grit
+
+// Fibres and clouds of the paper itself.
+fibres = max(strokes("fib", 260, 0.03, 0.0009, 0, PI, 0.02), 0.6 * strokes("fib2", 500, 0.016, 0.0009, 0, PI, 0.012))
+col = tint(color, 1 + 0.035 * broad + 0.045 * fine + 0.03 * grit, 0.015 * broad)
+col = mix(col, color * 0.80, 0.28 * fibres)
+
+// What is printed. `mark` is the ink, 0..1.
+mark = 0 * u
+fn line(d, w) = smooth(w + 0.0007, w - 0.0007, abs(d))
+press = clamp(0.88 + 0.25 * fine + 0.25 * noise("press", 8, octaves = 4))
+red = 0 * u
+if print == "lines" {
+  mark = 0.95 * line(((b * rows) % 1 - 0.5) / rows, 0.0020)
+  red = 0.85 * line(wrap(a - 0.12), 0.0020)
+}
+if print == "grid" {
+  x = ((a * rows * 2) % 1 - 0.5) / rows / 2
+  y = ((b * rows * 2) % 1 - 0.5) / rows / 2
+  mark = 0.55 * max(line(x, 0.0012), line(y, 0.0012))
+  i = floor(a * rows * 2) % (rows * 2)
+  j = floor(b * rows * 2) % (rows * 2)
+  mark = max(mark, line(x, 0.0022) * (i % 8 == 0), line(y, 0.0022) * (j % 8 == 0))
+}
+if print == "plan" {
+  // A drawing board grid, and an engineer's plan made of rooms, circles and measuring lines.
+  mark = 0.16 * max(line(((a * rows * 2) % 1 - 0.5) / rows / 2, 0.0010), line(((b * rows * 2) % 1 - 0.5) / rows / 2, 0.0010))
+  t = tiles(4, 4, a, b)
+  i = floor(a * 4) % 4
+  j = floor(b * 4) % 4
+  // Walls between rooms, some with a door.
+  fn wall(along, off, id, tag) {
+    is = per(id, tag) < 0.62
+    door = per(id, tag + "d") < 0.55
+    gap = door * (abs(along - 0.02) < 0.034)
+    return is * (1 - gap) * max(line(abs(off) - 0.0065, 0.0014), 0.35 * line(off, 0.0045)), is * gap
+  }
+  right = wrap(a - round(a * 4) / 4)
+  down = wrap(b - round(b * 4) / 4)
+  vid = round(a * 4) % 4 + 4 * j
+  hid = i + 4 * (round(b * 4) % 4)
+  w1, d1 = wall(t.y, right, vid, "vw")
+  w2, d2 = wall(t.x, down, hid, "hw")
+  mark = max(mark, w1, w2)
+  // Things in the rooms.
+  sort = per(t.id, "sort")
+  r = hypot(t.x, t.y)
+  ang = atan2(t.y, t.x)
+  size_ = per(t.id, "size", 0.045, 0.085)
+  gear = size_ * (1 + 0.12 * smooth(-0.3, 0.3, cos(12 * ang)))
+  wheel = max(line(r - gear, 0.0015), line(r - size_ * 0.72, 0.0012), line(r - size_ * 0.22, 0.0015))
+  cross_ = max(line(t.x, 0.0010), line(t.y, 0.0010)) * (r < size_ * 1.45) * ((r * 60) % 1 < 0.7)
+  plate = box(t.x, t.y, size_, size_ * 0.6, 0.012)
+  plate2 = max(line(plate, 0.0015), line(plate - 0.014, 0.0011) * (abs(t.x) < size_ * 0.5), line(hypot(abs(t.x) - size_ * 0.75, abs(t.y) - size_ * 0.35) - 0.008, 0.0012))
+  hatch = 0.6 * line((((t.x + t.y) * 70) % 1 - 0.5) / 99, 0.0011) * (plate > 0.003) * (abs(t.x) < size_ * 0.35)
+  stairs = line(((t.x * 60) % 1 - 0.5) / 60, 0.0012) * (abs(t.y) < 0.04) * (abs(t.x) < 0.075) 
+  thing = sort < 0.34 ? max(wheel, 0.8 * cross_) : sort < 0.62 ? max(plate2, hatch) : sort < 0.78 ? max(stairs, line(box(t.x, t.y, 0.075, 0.04), 0.0014)) : 0
+  mark = max(mark, thing)
+  // Measuring lines with arrows and small numbers.
+  my = t.y - 0.106
+  has = per(t.id, "measure") < 0.7
+  digits = noise("digits", 190, 150, 1) > 0.05
+  arrow = line(my, 0.0011) * (abs(t.x) < 0.095) * (abs(t.x) > 0.022)
+  ends = line(abs(t.x) - 0.095, 0.0013) * (abs(my) < 0.008)
+  tip = (abs(my) < (0.095 - abs(t.x)) * 0.35) * (abs(t.x) > 0.083) * (abs(t.x) < 0.095)
+  mark = max(mark, has * max(0.9 * arrow, ends, tip, 0.8 * digits * (abs(t.x) < 0.017) * (abs(my) < 0.0055)))
+}
+if print == "newspaper" {
+  // Columns with headlines, pictures and grey text; the words are only dots and dashes.
+  t = tiles(4, 1, a, b)
+  colw = 0.25
+  c = floor(a * 4) % 4
+  lines_ = rows * 3
+  y = (b + per(c, "shift")) % 1
+  j = floor(y * lines_)
+  fy = y * lines_ - j - 0.5
+  lx = t.x / colw + 0.5                         // 0..1 across the column
+  block = floor(j / 11)
+  inside = smooth(0.045, 0.06, lx) * smooth(0.955, 0.94, lx)
+  id = c * 100 + block
+  what = per(id, "what")
+  sub = j % 11
+  // Words of random length.
+  wx = lx * 9 + per(j + 1000 * c, "ws") * 3
+  gap_ = abs((wx + 0.8 * at(noise("wl", 40, octaves = 1), a, (j + 0.5) / lines_)) % 1 - 0.5) < 0.42
+  stops = sub == 10 ? lx < per(id, "end", 0.3, 0.9) : 1
+  letters = smooth(-0.35, 0.25, noise("letters", 230, lines_, 1, 0.5, a, y)) * smooth(0.36, 0.22, abs(fy))
+  small = letters * gap_ * stops * inside * (sub > 0) * 0.92
+  head = (sub < 4) * (what < 0.42)
+  hy = (y * lines_ / 11 - block) * 11 / 4        // 0..1 down the headline
+  big = smooth(-0.15, 0.05, noise("bigl", 64, 1, 1, 0.5, a, per(id, "bl") + 0 * u)) * smooth(0.30, 0.26, abs(hy - 0.52)) * (abs((lx * 3.2 + per(id, "bw")) % 1 - 0.5) < 0.44)
+  strokes_ = 1 - 0.8 * smooth(0.05, 0.02, abs(abs(hy - 0.52) - 0.09)) * (per(floor(a * 64) % 64 + 64 * id, "bar") < 0.6)
+  photo_ = (what > 0.80) * (sub < 9) * (sub > 0)
+  scene = 0.5 + 0.55 * noise("scene", 7, octaves = 5, u = a + per(id, "sx"), v = b) - 0.25 * (sub / 9)
+  raster = 0.5 + 0.5 * sin(TAU * 128 * (a + b)) * sin(TAU * 128 * (a - b))
+  shot = smooth(-0.12, 0.12, scene - raster * 0.9) * smooth(0.05, 0.055, lx) * smooth(0.95, 0.945, lx)
+  mark = head ? big * strokes_ * inside : photo_ ? shot : small
+  mark = max(mark, 0.8 * line(wrap(a - round(a * 4) / 4), 0.0011) * (per(c, "rule") < 2))
+}
+if print == "letter" {
+  // Flowing handwriting: a wavy pen line, cut into words.
+  y = b * rows
+  j = floor(y)
+  fy = y - j - 0.55
+  jj = j % rows
+  shear = a + 0.35 * fy / rows
+  wave = noise("pen", rows * 6, rows, 1, 0.5, shear, (j + 0.5) / rows)
+  wave2 = noise("pen2", rows * 3, rows, 1, 0.5, shear, (j + 0.5) / rows)
+  pos = 0.17 * wave + 0.10 * sin(TAU * rows * 3 * shear + 5 * wave2) + (wave2 > 0.45 ? -0.22 * (wave2 - 0.45) / 0.3 : wave2 < -0.5 ? 0.22 * (-wave2 - 0.5) / 0.3 : 0)
+  off = (fy - pos) / rows
+  steep = slope(pos / rows)
+  d = abs(off) / hypot(1, min(abs(steep.x), 6))
+  word = noise("words", rows * 1.0, rows, 1, 0.5, a, (j + 0.5) / rows) > -0.32
+  thick = 0.0016 + 0.0008 * clamp(steep.x * 0.3, -0.7, 1)
+  mark = smooth(thick + 0.0010, thick - 0.0006, d) * word * (abs(fy) < 0.48) * (per(jj, "empty") > 0.12)
+}
+mark = clamp(mark) * (print == "newspaper" ? 0.9 : 1)
+
+// Age: yellow clouds, brown rings, foxing.
+if age {
+  cloud = cover(noise("cloud", 3, octaves = 7, gain = 0.6) - 0.15 * sharp * crumpled, 0.9 * age, 0.8)
+  col = mix(col, col * #d8b278, 0.75 * cloud * age)
+  mark = mark * (1 - 0.35 * age * cloud)
+  // Water marks: the edge of a dried puddle is darker than its middle.
+  damp = noise("damp", 3, octaves = 5, gain = 0.45)
+  wet = cover(damp, 0.42 * age, 0.02)
+  rim = wet * smooth(0.30, 0.0, at(blur(wet, 0.018), u, v) - 0.45)
+  col = mix(col, col * #b98a58, smooth(0.1, 0.5, age) * (0.10 * wet + 0.34 * rim * (0.6 + 0.6 * broad + 0.5 * fine)))
+  spots = cells("fox", 26, jitter = 1)
+  spot = smooth(0.30, 0.04, spots.near / per(spots.id, "fs", 0.25, 1.1)) * (per(spots.id, "f") < 0.22 * age)
+  col = mix(col, #8a5a30, 0.40 * spot)
+}
+col = mix(col, ink * (0.95 + 0.12 * fine), 0.92 * mark * press)
+col = mix(col, #b8504a, red * press)
+// Folds are rubbed: ink breaks away on the ridges, dirt settles in the valleys.
+ridge = clamp(sharp) * crumpled
+valley = clamp(-sharp) * crumpled
+col = mix(col, color * 1.10 + 0.02, 0.38 * ridge)
+col = col * (1 - 0.16 * valley * (0.5 + 0.5 * age))
+out color = col
+out rough = 0.86 + 0.05 * fine + 0.03 * grit - 0.12 * mark - 0.05 * ridge
+out height = h

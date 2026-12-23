@@ -1,0 +1,140 @@
+about "Quilted cloth or leather: soft pads held down by rows of stitches or buttons."
+group "Cloth and paper"
+color color = #59664a "Cloth or leather."
+color thread = #b9ad84 "Stitches and buttons."
+choice pattern = diamonds | squares | channels | tufted "How it is sewn. Tufted is held by buttons, like an old sofa."
+choice cloth = nylon | cotton | leather "What it is made of."
+count across = 6 in 2..14 "Pads across the tile."
+dial puff = 0.55 "How thick the filling is."
+dial creases = 0.5 "Folds and puckers along the seams."
+dial patchwork = 0 "Every pad from another piece of cloth."
+look "Leather sofa": pattern=tufted, cloth=leather, color=#6b3a24, thread=#5a2f1d, across=4, puff=0.9, creases=0.6
+look "Puffer jacket": pattern=channels, color=#b5482a, thread=#7a2c1a, across=5, puff=1, creases=0.9
+look "Patchwork quilt": pattern=squares, cloth=cotton, color=#a85a55, thread=#e8dfc8, across=6, patchwork=1, puff=0.4
+look "Padded cell": pattern=tufted, cloth=cotton, color=#c9c0a6, thread=#a59a7c, across=2, puff=1, creases=0.8
+look "Racing seat": cloth=leather, color=#26262a, thread=#c4232a, across=11, puff=0.5, creases=0.2
+look "White bedspread": pattern=squares, cloth=cotton, color=#dcd8ce, thread=#f0ece2, across=10, puff=0.7
+
+k = across
+a, b = warp("hand", k, 0.02 / k, 2)
+// p and q count the pads in the two directions of the seams.
+slanted = pattern == "diamonds" || pattern == "tufted"
+p = slanted ? k * (a + b) : k * a
+q = slanted ? k * (a - b) : k * b
+unit_ = slanted ? 0.7071 / k : 1 / k      // from seam to seam, in tile widths
+fp = p - floor(p)
+fq = q - floor(q)
+id = slanted ? (floor(p) + floor(q)) % (2 * k) + 2 * k * ((floor(p) - floor(q)) % (2 * k)) : floor(p) % k + k * (floor(q) % k)
+e1 = min(fp, 1 - fp) * 2                  // 0 at a seam, 1 in the middle of a pad
+e2 = min(fq, 1 - fq) * 2
+if pattern == "channels" {
+  e1 = 1 + 0 * u
+  id = floor(q) % k
+}
+
+fn round_(x) = sqrt(clamp(1 - (1 - clamp(x)) ^ 2))
+broad = noise("broad", 3, octaves = 5)
+body = round_(e1) * round_(e2)
+body = 0.75 * body ^ 0.7 + 0.25 * e1 * e2
+fill = 0.8 + 0.35 * per(id, "fill", -1, 1) * 0.5 + 0.12 * broad
+
+// The cloth is gathered by the thread: small folds that run away from every seam.
+g = slanted ? 1 : 1
+near1 = exp(-e1 / 0.34) * smooth(0, 0.10, e1)
+near2 = exp(-e2 / 0.34) * smooth(0, 0.10, e2)
+pa = slanted ? a - b : b
+pb = slanted ? a + b : a
+puck1 = noise("puck1", k * 9, k, 3, 0.55, pa, pb)
+puck2 = noise("puck2", k, k * 9, 3, 0.55, pa, pb)
+if pattern == "channels" {
+  puck2 = noise("puck3", k * 9, k, 3, 0.55, a, b)
+  near1 = 0 * u
+}
+wa, wb = warp("fold", 4, 0.05, 3)
+fold = noise("folds", k * 2, octaves = 4, gain = 0.45, u = wa, v = wb)
+slack = ridges("slack", k + 2, octaves = 3, sharp = 3, u = wa, v = wb)
+h = (0.30 * body * fill + creases * (0.085 * (near1 * puck1 + near2 * puck2) + body * (0.030 * fold + 0.028 * slack))) * mix(0.18, 0.62, puff) * unit_
+
+// Stitches: short raised threads in the groove.
+dash = max(2, round(unit_ / 0.0165))
+w = max(0.0022, 0.022 * unit_)
+fn stitches(e, along) {
+  dist = e * 0.5 * unit_
+  s = (along * dash) % 1 - 0.5
+  long = (abs(s) - 0.33) / dash * unit_
+  return smooth(w, w * 0.35, hypot(dist, max(long, 0)))
+}
+sewn = pattern == "tufted" ? 0 * u : max(stitches(e2, pattern == "channels" ? a * k : p), pattern == "channels" ? 0 * u : stitches(e1, q))
+groove = max(exp(-e1 * unit_ / 0.006), exp(-e2 * unit_ / 0.006))
+if pattern == "channels" { groove = exp(-e2 * unit_ / 0.006) }
+
+// Buttons where four pads meet, pulled deep into the filling.
+knob = 0 * u
+hollow = 0 * u
+if pattern == "tufted" {
+  dp = p - round(p)
+  dq = q - round(q)
+  bx = (dp + dq) / (2 * k)
+  by = (dp - dq) / (2 * k)
+  r = hypot(bx, by) * k
+  knob = smooth(0.105, 0.085, r)
+  hollow = exp(-(r / 0.16) ^ 2)
+  fan = 0.5 + 0.5 * noise("fan", 40, 3, 2, 0.5, atan2(by, bx) / TAU + 0.5, per(floor(p + 0.5) % k + k * (floor(q + 0.5) % k), "fan"))
+  h = h * (1 - 0.75 * hollow) - 0.05 * mix(0.4, 1, puff) * unit_ * hollow * (1 + 0.5 * creases * fan)
+  h = mix(h, lowest(h) + (0.03 + 0.07 * round_(1 - r / 0.105)) * unit_ + 0.02 * unit_, knob)
+}
+
+// The cloth itself.
+fine = noise("fine", 60, octaves = 5, gain = 0.65)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+base = tint(color, 1 + 0.07 * broad + 0.05 * per(id, "tone", -1, 1), 0.02 * broad)
+if patchwork {
+  // Plain, dotted, striped and checked pieces.
+  turn = per(id, "hue")
+  one = hue(color, floor(turn * 7.99) * 45 * patchwork) * per(id, "pv", 0.75, 1.35)
+  one = mix(one, #e4dac2, 0.65 * (per(id, "pale") < 0.3 * patchwork))
+  two = mix(one * 0.45, #f1e9d6, per(id, "light") < 0.6)
+  sort = floor(per(id, "sort", 0, 4.99))
+  dx = (fp * 5) % 1 - 0.5
+  dy = ((fq * 5) + 0.5 * (floor(fp * 5) % 2)) % 1 - 0.5
+  dots = smooth(0.24, 0.17, hypot(dx, dy))
+  stripes = smooth(0.42, 0.5, abs((fp * 6) % 1 - 0.5) * 2)
+  check = 0.5 * ((fp * 8) % 1 < 0.5) + 0.5 * ((fq * 8) % 1 < 0.5)
+  bloom = smooth(0.02, -0.03, hypot(dx, dy) - 0.24 - 0.10 * cos(5 * atan2(dy, dx)))
+  print = sort == 0 ? 0 : sort == 1 ? dots : sort == 2 ? stripes : sort == 3 ? check : bloom
+  base = mix(base, mix(one, two, 0.9 * print) * (1 + 0.05 * broad), patchwork)
+}
+high = worn(h, 0.12 * unit_)
+if cloth == "cotton" {
+  weave = 0.5 + 0.5 * sin(TAU * 150 * u) * sin(TAU * 150 * v)
+  threads = 0.5 * noise("t1", 150, 20, 2) + 0.5 * noise("t2", 20, 150, 2)
+  col = base * (0.94 + 0.10 * weave + 0.12 * threads + 0.06 * grit)
+  rough = 0.88 + 0.05 * grit
+  h += 0.00022 * weave + 0.0002 * threads
+}
+if cloth == "nylon" {
+  weave = 0.5 + 0.5 * sin(TAU * 170 * (u + v)) * sin(TAU * 170 * (u - v))
+  col = base * (0.96 + 0.06 * weave + 0.04 * fine + 0.10 * high)
+  rough = 0.40 + 0.06 * fine + 0.05 * weave - 0.05 * high
+  h += 0.00007 * weave
+}
+if cloth == "leather" {
+  gx, gy = warp("grainw", 60, 0.004, 2)
+  c = cells("grain", 85, jitter = 1, u = gx, v = gy)
+  pebble = smooth(0, 0.22, c.edge)
+  rub = clamp(high)
+  col = base * (0.80 + 0.22 * pebble + 0.07 * fine) * (1 + 0.28 * rub)
+  rough = 0.42 + 0.14 * (1 - pebble) + 0.06 * fine - 0.10 * rub
+  h += 0.0004 * pebble
+}
+// Dust and shadow settle along the seams.
+low = max(groove, clamp(-high) * 0.5)
+col = col * (1 - 0.42 * low) * (0.86 + 0.18 * body)
+rough = rough + 0.12 * low
+if pattern == "tufted" { col = mix(col * (1 - 0.35 * hollow), tint(thread, 0.9 + 0.1 * fine + 0.25 * high), knob) }
+twist = 0.5 + 0.5 * sin(TAU * 260 * (u + 0.4 * v))
+col = mix(col, thread * (0.82 + 0.3 * twist), sewn)
+h += 0.0016 * sewn
+out color = col
+out rough = mix(rough, 0.7, sewn)
+out height = h

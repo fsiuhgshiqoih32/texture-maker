@@ -1,0 +1,148 @@
+about "Dried-out ground, split into curling plates."
+group "Ground"
+color color = #a98a66 "Earth colour."
+count plates = 6 in 2..16 "Plates across the tile."
+dial cracks = 0.5 "How wide the cracks are."
+dial curl = 0.5 "How far the edges of the plates curl up."
+dial dust = 0.3 "Pale dust and crumbs."
+choice filling = nothing | grass | lava | water | salt "What is in the cracks."
+dial flakes = 0 "Thin top layer that peels off in curled shards."
+dial stones = 0 "Stones lying on it."
+look "Salt lake": color=#d8d0c0, plates=5, cracks=0.2, curl=0.9, dust=0.1
+look "Red desert": color=#a65f3d, plates=8, cracks=0.7
+look "Dark river mud": color=#5f4f3f, plates=4, cracks=0.8, dust=0.05
+look "Grassy cracks": filling=grass, plates=5, cracks=0.8, color=#94795a, curl=0.2
+look "Lava cracks": filling=lava, plates=5, cracks=0.6, color=#3c3634, curl=0.1, dust=0.1
+look "Mudflat": filling=water, plates=9, cracks=1, color=#857c6c, curl=0, dust=0
+look "Salt flat": filling=salt, plates=5, cracks=0.3, color=#c9ab92, curl=0.1, dust=0.2
+look "Peeling clay": flakes=1, plates=5, cracks=0.4, color=#bfa68a, curl=1, dust=0
+look "Stony desert": stones=0.8, plates=9, cracks=0.35, color=#b28a5e, curl=0.2
+look "Cracked ice": filling=water, plates=3, cracks=0.35, color=#b4d0dc, curl=0, dust=0.1
+look "Fine cracks": plates=16, cracks=0.25, color=#8a6f58, curl=0.15, dust=0.5
+
+k = plates
+a, b = warp("w1", k, 0.10 / k, 4)
+a, b = warp("w2", k * 6, 0.02 / k, 3, a, b)
+big = cells("big", k, jitter = 0.95, u = a, v = b)
+small = cells("small", round(k * 2.3), jitter = 0.95, u = a, v = b)
+gap = mix(0.018, 0.075, cracks) * (1 + 0.35 * noise("gap", k * 2, octaves = 3))
+d = (big.edge - gap) / k
+// Smaller cracks run through some of the plates.
+thin = small.edge / (k * 2.3) - 0.35 * gap / k * per(big.id, "split", 0.2, 1.4)
+fine = noise("fine", 40, octaves = 5, gain = 0.6)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+cloud = noise("cloud", 4, octaves = 6)
+
+plate = smooth(0, 0.010 / k, d)
+inner = smooth(0, 0.006 / k, thin)
+rim = exp(-max(d, 0) * k * 9)
+deep = (0.10 + 0.12 * cracks) / k
+h = deep * (plate * (0.55 + 0.45 * inner) + 0.35 * curl * rim * plate) + per(big.id, "lift", 0, 0.02) / k
+h += 0.0010 * cloud + 0.0008 * fine * plate + 0.00025 * grit
+
+value = 0.98 + per(big.id, "v", -0.10, 0.10) + per(small.id, "v2", -0.05, 0.05) + 0.12 * cloud + 0.10 * fine + 0.08 * grit
+col = tint(color, value + 0.14 * curl * rim * plate, 0.04 * cloud + per(big.id, "w", -0.02, 0.02))
+col = mix(color * 0.20, col, smooth(-0.012 / k, 0.012 / k, d))
+col = mix(color * 0.34, col, 0.25 + 0.75 * inner)
+rough = 0.90 + 0.05 * grit - 0.05 * plate
+if dust {
+  pale = cover(noise("dust", 5, octaves = 6, gain = 0.6) + 0.3 * fine, 0.8 * dust, 0.4)
+  col = mix(col, color * 1.25 + 0.05, 0.4 * pale * plate)
+  h, m, id = pebbles("crumbs", 42, 0.35 * dust, 0.34, h)
+  col = mix(col, tint(color, per(id, "cv", 0.7, 1.15)), m)
+}
+if flakes {
+  // Shards with rims that roll upward; below them lies the damp, darker layer.
+  fa, fb = warp("f1", k * 3, 0.06 / k, 3)
+  col = mix(col, color * 0.55 * (1 + 0.2 * fine), 0.75 * flakes * plate)
+  for q in 0..2 {
+    n = q == 0 ? k * 4 : round(k * 2.4)
+    c = cells("flake" + q, n, jitter = 1, u = fa, v = fb)
+    on = per(c.id, "on" + q) < (q == 0 ? 0.25 : 0.85) * flakes
+    e = c.edge - 0.05 - 0.05 * per(c.id, "gap" + q)
+    here = smooth(0, 0.035, e) * on * smooth(-0.004 / k, 0.004 / k, d)
+    roll = exp(-max(e, 0) * per(c.id, "roll" + q, 7, 14))
+    top = blur(h, 0.02 / k) + deep * (0.12 + 0.75 * roll * (0.4 + curl) + 0.10 * per(c.id, "z" + q) + 0.05 * fine)
+    under = smooth(-0.10, 0, e) * on * (1 - here)
+    col = col * (1 - 0.45 * under)
+    chip = tint(color, 1.10 + per(c.id, "v" + q, -0.10, 0.12) + 0.25 * roll + 0.10 * fine + 0.06 * grit, per(c.id, "w" + q, -0.02, 0.03))
+    col = mix(col, chip, here)
+    rough = mix(rough, 0.80 + 0.06 * fine, here)
+    h = mix(h, max(h, top), here)
+  }
+}
+if stones {
+  for q in 0..3 {
+    n = q == 0 ? 34 : q == 1 ? 20 : 11
+    h, m, id = pebbles("stone" + q, n, (q == 2 ? 0.30 : 0.45) * stones, 0.36, h)
+    rock = tint(mix(#6e4f3c, #978878, per(id, "rc" + q)), per(id, "rv" + q, 0.55, 1.2) * (1 + 0.18 * fine + 0.12 * grit), per(id, "rw" + q, -0.04, 0.05))
+    around = smooth(0, 0.6, blur(m, 0.006)) * (1 - m)
+    col = mix(col * (1 - 0.35 * around), rock, m)
+    rough = mix(rough, 0.75, m)
+  }
+}
+inside = smooth(0.004 / k, -0.004 / k, d)            // 1 in the wide cracks
+if filling == "grass" {
+  near = smooth(0.030 / k, -0.01 / k, d) * smooth(-0.9, 0.0, noise("grow", 4, octaves = 5))
+  col = mix(col, #3a3f1e * (1 + 0.3 * fine), 0.7 * inside)
+  h = mix(h, 0.5 * deep, inside)
+  scatter blades (70, each = 4) {
+    keep = rnd() < at(near) * 1.1
+    shape = "blade"
+    angle = same(0, TAU) + gauss(0.8)
+    length = rnd(0.022, 0.055)
+    width = rnd(0.0010, 0.0017)
+    rise = rnd(0.5, 1.2)
+    droop = rnd(0.4, 1.2)
+    z = at(h)
+    crease = 0.35
+    color = tint(mix(#6a8a35, #a8a052, rnd() < 0.2 ? 1 : 0), rnd(0.6, 1.25), gauss(0.05))
+    rough = 0.75
+  }
+  p = draw(blades)
+  shadow = clamp((blur(mix(h, max(h, p.height), p.cover), 0.007) - h) / 0.008)
+  col = mix(col * (1 - 0.35 * shadow * (1 - inside)), p.color, p.cover)
+  rough = mix(rough, p.rough, p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+}
+if filling == "lava" {
+  hot = smooth(0.002 / k, -0.020 / k, d)
+  hair = smooth(0.006 / k, 0.0, thin) * plate
+  flow = 0.75 + 0.35 * noise("flow", 7, octaves = 5) + 0.15 * fine
+  heat = clamp(hot * flow + 0.55 * hair * flow)
+  fire = ramp(heat, 0, #000000, 0.25, #6a0f04, 0.55, #e0420c, 0.85, #ff9a2a, 1, #ffe08a)
+  near = exp(-max(min(d, max(thin, 0) + 0.010 / k), 0) * k * 22) * (1 - hot)
+  col = mix(col * (0.8 + 0.3 * fine), fire * 0.5, clamp(1.5 * heat))
+  h = mix(h, 0.25 * deep + 0.0015 * flow, hot)
+  rough = mix(rough, 0.6, hot)
+  out glow = fire + rgb(0.35, 0.05, 0.01) * near * 0.8
+}
+if filling == "water" {
+  // With wide cracks some plates have sunk, and puddles stand on them.
+  level = 0.62 * deep
+  h -= deep * smooth(0.5, 1, cracks) * smooth(-0.10, -0.45, cloud + 0.10 * fine) * 0.75
+  under = smooth(0.0004, -0.0004, h - level)
+  damp = smooth(0.05 * deep + 0.050 / k, 0, max(d, 0)) * (1 - under)
+  dim = clamp((level - h) / deep * 2.2)
+  shallow = color * rgb(0.42, 0.50, 0.50)
+  col = mix(col * (1 - 0.40 * damp), mix(shallow, color * rgb(0.06, 0.10, 0.11), dim), under)
+  // The plates are soaked too, so they shine.
+  wet = smooth(-0.5, 0.6, cloud + 0.4 * fine)
+  col = col * (1 - 0.12 * wet * (1 - under))
+  rough = mix(mix(rough, 0.32 + 0.12 * fine, 0.45 + 0.55 * max(damp, wet)), 0.03, under)
+  h = mix(h, level + 0.0004 * cloud, under)
+}
+if filling == "salt" {
+  // Salt grows out of the cracks and builds crumbly ridges.
+  crumb = noise("crumb", 70, octaves = 4, gain = 0.7)
+  far = min(d, 0.6 * max(thin, 0) + 0.010 / k)
+  ridge = exp(-(max(far + 0.012 / k, 0) / (0.030 / k)) ^ 2) * (0.75 + 0.5 * noise("grown", 9, octaves = 4))
+  crust = clamp(1.6 * ridge)
+  h = mix(h, deep + 0.0012 * fine, 0.9) + (0.09 / k) * ridge + 0.0035 * crust * crumb + 0.0010 * crumb
+  col = mix(col * (0.94 + 0.06 * crumb), #f0ece4 * (0.95 + 0.08 * crumb), 0.85 * crust)
+  col = mix(col, color * rgb(0.80, 0.72, 0.62), 0.5 * smooth(0.10 / k, 0.05 / k, d) * (1 - crust))
+  rough = mix(rough, 0.70 + 0.10 * crumb, crust)
+}
+out color = col
+out rough = rough
+out height = h

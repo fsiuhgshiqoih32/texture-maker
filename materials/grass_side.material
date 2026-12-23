@@ -1,0 +1,163 @@
+about "The side of a block with something growing over its upper edge. The tile is 2 x 2 m: two rows of blocks, two blocks wide."
+group "Game"
+color color = #5c7a2e "Colour of the grass, moss or snow."
+color dirt_color = #6a5138 "Earth colour. The earth is the same as in the material dirt."
+choice cover = grass | moss | snow | litter "What hangs over the edge. Litter is fallen leaves and needles."
+choice ground = dirt | none "none leaves everything below see-through, to lay it over any other block."
+dial length = 0.45 "How far it hangs down: 1 is almost half the block."
+dial density = 0.9 "How closed the upper edge is."
+dial dry = 0.2 "Dead blades and brown tips."
+color second = #c8772e "Second colour of the fallen leaves."
+look "Snow on top": cover=snow, color=#e6ebf0, length=0.4
+look "Autumn leaves": cover=litter, color=#b5562a, second=#d6a03a, length=0.5
+look "Moss": cover=moss, color=#5a7a2e, length=0.5
+look "Jungle": color=#2f7424, dry=0, length=0.85
+look "Savanna": color=#b8923c, dry=1, length=0.5, dirt_color=#8f4f30
+look "Only the grass": ground=none, dry=0.05, color=#5f8a2c
+
+// The earth: exactly what the material dirt makes with stones 0.15 and straw 0.1, so that this block and the plain earth below it fit together.
+crumbs = 0.5
+stones = 0.15
+straw = 0.1
+mound = noise("mound", 3, octaves = 4)
+clods = noise("clods", 14, octaves = 7, gain = 0.62)
+grit = noise("grit", 170, octaves = 3, gain = 0.8)
+loose = cover(noise("loose", 5, octaves = 5, gain = 0.6), 0.2 + 0.8 * crumbs, 0.35) * (0.25 + 0.75 * crumbs)
+
+// Crumbs of three sizes, each with its own height.
+fn crumb(tag, k) {
+  a, b = warp(tag + "w", k * 2, 0.22 / k, 3)
+  c = cells(tag, k, u = a, v = b)
+  size = per(c.id, tag + "s") ^ 2
+  return smooth(0, 0.45, c.edge) ^ 0.6 * size, c.id
+}
+one, id1 = crumb("one", 17)
+two, id2 = crumb("two", 38)
+three, id3 = crumb("three", 80)
+h = 0.006 * mound + 0.0035 * clods + loose * (0.017 * one + 0.0085 * two + 0.004 * three) + 0.0006 * grit
+
+low = worn(h, 0.008)
+shade = 0.92 + 0.22 * clods + 0.16 * grit + 0.10 * mound + 0.20 * low + loose * 0.14 * (per(id2, "v", -1, 1) + per(id1, "v", -1, 1))
+col = tint(dirt_color, clamp(shade, 0.18, 2), 0.05 * noise("hue", 6, octaves = 3))
+rough = 0.92 + 0.05 * grit
+
+if stones {
+  for k in 0..3 {
+    tag = "stone" + k
+    across = k == 0 ? 11 : k == 1 ? 24 : 52
+    h, m, id = pebbles(tag, across, stones * (0.35 + 0.15 * k), 0.36, h)
+    grey_ = tint(#8b857a, per(id, tag + "v", 0.55, 1.2) * (1 + 0.25 * grit), per(id, tag + "w", -0.05, 0.12))
+    col = mix(col, mix(grey_, dirt_color, 0.25), m)
+    rough = mix(rough, 0.78, m)
+  }
+}
+if straw {
+  scatter bits (34) {
+    keep = rnd() < 0.6 * straw
+    shape = "stick"
+    angle = rnd(0, TAU)
+    length = rnd(0.012, 0.045)
+    width = rnd(0.0006, 0.0013)
+    bend = gauss(0.25)
+    crease = 0.8
+    z = at(h) + 0.0012
+    color = mix(#a08a5c, #5a4630, rnd())
+    rough = 0.8
+  }
+  p = draw(bits)
+  col = mix(col, p.color, p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+}
+
+// Depth below the upper edge of the block, in tiles. A block is half a tile high.
+deep = v % 0.5
+fray = noise("fray", 5, octaves = 5, gain = 0.6)
+reach = 0.045 + 0.125 * length
+seen = 0 * u
+if cover == "grass" || cover == "litter" {
+  // Dark roots right under the edge close the gaps between the blades.
+  root = smooth(0, 0.012, reach * (0.42 + 0.30 * fray) * density + 0.010 * noise("rag", 40, octaves = 3) - deep)
+  soil = cover == "grass" ? tint(color, 0.42 + 0.10 * grit) : tint(#4a3524, 0.8 + 0.15 * grit)
+  col = mix(col, soil, root)
+  h = h + 0.004 * root
+  seen = root
+}
+if cover == "grass" {
+  // Tufts along the edge: the upper ones fall over the lower ones.
+  for layer in 0..4 {
+    scatter blades (84, each = 3, tag = "l" + layer) {
+      high = (y * 84 + 84) % 1
+      row = floor(y * 84 + 84) % 84
+      y = (row % 2) * 0.5 + 0.004 + (3 - layer + high) * 0.0085
+      keep = row < 26 && rnd() < density * (0.80 + 0.45 * at(fray))
+      angle = PI / 2 + same_gauss(0.20) + gauss(0.22)
+      length = (reach * 0.95 - (3 - layer) * 0.012) * same(0.55, 1.12) * rnd(0.6, 1.1)
+      width = rnd(0.0013, 0.0031)
+      bend = gauss(0.24)
+      rise = rnd(0.05, 0.35)
+      droop = rnd(0.2, 0.7)
+      z = at(h) + 0.004 + layer * 0.0045 + rnd(0, 0.002)
+      crease = 0.55
+      tone = same(0.82, 1.18) * rnd(0.76, 1.24) * (0.74 + 0.10 * layer)
+      own = tint(color, 1.10 * tone, same_gauss(0.05) + gauss(0.045))
+      color = rnd() < 0.42 * dry ? mix(own, #a8935c * tone, rnd(0.6, 1)) : own
+      tip = rnd() < 0.15 + 0.7 * dry ? rnd(0.1, 0.4) : 0
+      tip_color = #8f7446
+      rough = 0.58
+    }
+  }
+}
+if cover == "litter" {
+  for layer in 0..3 {
+    scatter blades (60, each = 2, tag = "l" + layer) {
+      high = (y * 60 + 60) % 1
+      row = floor(y * 60 + 60) % 60
+      y = (row % 2) * 0.5 + 0.012 + (2 - layer + high) * 0.30 * reach
+      keep = row < 30 && rnd() < density * (0.62 + 0.10 * layer + 0.5 * at(fray))
+      shape = "leaf"
+      angle = PI / 2 + gauss(0.9)
+      length = rnd(0.020, 0.038)
+      width = length * rnd(0.28, 0.40)
+      bend = gauss(0.3)
+      rise = rnd(0, 0.5)
+      droop = rnd(0, 0.8)
+      z = at(h) + 0.003 + layer * 0.004 + rnd(0, 0.004)
+      crease = 0.25
+      color = tint(mix(color, second, clamp(rnd(-0.3, 1.3))), rnd(0.70, 1.2), gauss(0.05))
+      rough = 0.68
+    }
+  }
+}
+if cover == "grass" || cover == "litter" {
+  p = draw(blades)
+  top = p.height * p.cover
+  dark = smooth(-0.6, 0.5, (top - blur(top, 0.012)) / 0.006)
+  col = mix(col * (1 - 0.45 * blur(p.cover, 0.010)), p.color * (0.55 + 0.55 * dark), p.cover)
+  rough = mix(rough, p.rough, p.cover)
+  n = mix(normals(h), p.normal, p.cover)
+  h = mix(h, max(h, p.height), p.cover)
+  seen = max(seen, p.cover)
+  out normal = n
+}
+if cover == "moss" || cover == "snow" {
+  is_snow = cover == "snow"
+  // A soft cushion with round drips along its lower rim.
+  c = cells("drip", is_snow ? 9 : 14, 2, jitter = 0.8)
+  lobes = noise("lobe", is_snow ? 7 : 11, 2, octaves = 3, gain = 0.55)
+  low = reach * (0.62 + 0.55 * lobes + 0.18 * fray) * (0.6 + 0.4 * density) + (is_snow ? 0.002 : 0.007) * noise("rag", 46, octaves = 3)
+  in_ = low - deep
+  m = smooth(0, is_snow ? 0.0025 : 0.005, in_)
+  round_ = sqrt(clamp(1 - (1 - clamp(in_ / (is_snow ? 0.030 : 0.022))) ^ 2))
+  tufts = cells("tuft", 62, jitter = 1)
+  soft = is_snow ? noise("soft", 9, octaves = 4) : 0.6 * smooth(0.62, 0, tufts.near) + 0.4 * noise("fuzz", 120, octaves = 3)
+  top = blur(h, 0.01) + (is_snow ? 0.020 : 0.012) * round_ + (is_snow ? 0.0022 : 0.0042) * soft * round_ + (is_snow ? 0.0002 : 0.0010) * grit
+  own = is_snow ? tint(color, 0.93 + 0.07 * round_ + 0.02 * soft + 0.02 * grit) : tint(color, 0.52 + 0.36 * round_ + 0.34 * soft + 0.10 * grit, 0.06 * noise("hue", 8, octaves = 3))
+  col = mix(col * (1 - 0.5 * blur(m, 0.008)), own, m)
+  rough = mix(rough, is_snow ? 0.62 + 0.10 * grit : 0.92, m)
+  h = mix(h, max(h, top), m)
+  seen = m
+}
+out color = col
+out rough = rough
+out height = h
+if ground == "none" { out alpha = smooth(0.35, 0.65, seen) }
