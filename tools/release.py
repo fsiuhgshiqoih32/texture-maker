@@ -60,7 +60,9 @@ For Claude Desktop, open `{files[1]}`. `SHA256SUMS.txt` has the checksums of the
 """
 open(f"{root}/dist/notes.md", "w", encoding="utf8", newline="\n").write(notes)
 print(f"\n{notes}\n{sums}")
-if not publish: sys.exit("Everything is ready. Nothing was published; add --publish for that.")
+if not publish:
+    print("Everything is ready. Nothing was published; add --publish for that.")
+    sys.exit()
 
 run("git", "push", "origin", "main")
 run("gh", "release", "create", f"v{version}", *[f"dist/{f}" for f in files], "dist/SHA256SUMS.txt", "--repo", REPO, "--target", run("git", "rev-parse", "HEAD"), "--title", f"Texture Maker {version}", "--notes-file", "dist/notes.md", "--latest")
