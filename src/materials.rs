@@ -152,8 +152,15 @@ pub fn find(name: &str) -> Result<Arc<Material>, String> {
     if let Some((_, e)) = bad.iter().find(|b| b.0 == name) {
         return Err(format!("your material {name} has a mistake. {e}"));
     }
-    let names: Vec<&str> = built_in().iter().chain(&good).map(|m| m.name.as_str()).collect();
-    Err(format!("There is no material called \"{name}\".{} Available: {}", crate::lang::closest(name, names.iter().copied()), names.join(", ")))
+    // Often it is there under another name, or as a look: "thatch" is straw.
+    let all: Vec<_> = built_in().iter().chain(&good).cloned().collect();
+    let mut like: Vec<String> = vec![];
+    for (m, k) in search(&all, &name.replace(['_', '-'], " ")) {
+        let one = if k == 0 { m.name.clone() } else { format!("{} with the look \"{}\"", m.name, m.program.looks[k - 1].0) };
+        if like.len() < 6 && !like.contains(&one) { like.push(one) }
+    }
+    let like = if like.is_empty() { crate::lang::closest(name, all.iter().map(|m| m.name.as_str())) } else { format!(" These may be what you mean: {}.", like.join(", ")) };
+    Err(format!("There is no material called \"{name}\".{like} list_materials (texmaker list) shows all of them"))
 }
 
 pub fn good_name(name: &str) -> Result<(), String> {

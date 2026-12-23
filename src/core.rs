@@ -5,8 +5,9 @@ use crate::lang::Control;
 use crate::materials::{Entry, Material, SHEET, SHEET_ACROSS, SHEET_SIDE, Values, find, good_name, home, in_sheet};
 use crate::preview;
 use crate::run::{Drawn, Oops};
+use crate::scene::{self, Place, Stand};
 use crate::whole::{blur, normals, occlusion};
-use crate::{VERSION, glb, tiles};
+use crate::{VERSION, glb, real, tiles};
 use image::RgbImage;
 use rayon::prelude::*;
 use serde_json::{Map, Value, json};
@@ -300,11 +301,11 @@ pub fn measure(s: &Surface) -> Value {
     let mut blocks: Vec<(f32, usize)> = (0..cells * cells).map(|b| {
         let (x, y, k) = (b % cells * n / cells, b / cells * n / cells, n / cells);
         let sum: f32 = (y..y + k).step_by(2).map(|y| light[y * n + x..y * n + x + k].iter().sum::<f32>()).sum();
-        ((sum / (k * k.div_ceil(2)) as f32 - mean).abs(), b)
+        (sum / (k * k.div_ceil(2)) as f32 - mean, b)
     }).collect();
-    blocks.sort_by(|a, b| b.0.total_cmp(&a.0));
+    blocks.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
     let (worst, at) = blocks[0];
-    say(!s.sticker && worst > 0.085 && worst > 4.0 * blocks[blocks.len() / 2].0, format!("One spot stands out (around u {:.1}, v {:.1}) and will show as a repeating grid. Try another seed, or make the large patches weaker.",
+    say(!s.sticker && worst.abs() > 0.085 && worst.abs() > 4.0 * blocks[blocks.len() / 2].0.abs(), format!("One place, an eighth of the tile wide, is much {} than the rest (around u {:.2}, v {:.2}) and will show as a repeating grid. Look at it with the close-up, try another seed, or bring its shade closer to the others.", if worst < 0.0 { "darker" } else { "lighter" },
         (at % cells) as f32 / cells as f32 + 0.06, (at / cells) as f32 / cells as f32 + 0.06));
     let jitter = (0..n).into_par_iter().map(|y| (1..n).map(|x| (light[y * n + x] - light[y * n + x - 1]).abs()).sum::<f32>()).sum::<f32>() / (n * n) as f32;
     say(!s.sticker && jitter > 0.085, "The colour is very noisy from pixel to pixel, so it will flicker in a game. Use a lower gain or fewer octaves on the finest noise.".into());
@@ -383,14 +384,92 @@ pub fn read_close(v: &Value) -> Result<[f32; 3], String> {
 
 pub const CLOSE: [f32; 3] = [0.5, 0.5, 0.4];
 
-pub fn preview(r: &Recipe, compare: Option<&str>, close: [f32; 3]) -> Result<(Vec<u8>, Value), String> {
-    let goal = compare.map(reference).transpose()?;
+/// What a preview shows besides the texture itself.
+pub struct Look {
+    /// A picture to compare with.
+    pub compare: Option<String>,
+    pub close: [f32; 3],
+    /// Floor or wall, and how wide one tile is. Nothing: what suits the material.
+    pub stand: Option<Stand>,
+    pub metres: f32,
+    /// What to hold it against: a material of the library, words to search for, or "none".
+    pub beside: Option<String>,
+}
+
+impl Default for Look {
+    fn default() -> Look { Look { compare: None, close: CLOSE, stand: None, metres: scene::METRES, beside: None } }
+}
+
+impl Look {
+    pub fn read(job: &Map<String, Value>) -> Result<Look, String> {
+        let text = |k: &str| job.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let given = |k: &str| job.get(k).filter(|v| !v.is_null());
+        let metres = match given("tile_meters") {
+            None => scene::METRES,
+            Some(v) => match v { Value::Number(n) => n.as_f64(), Value::String(s) => s.trim().parse().ok(), _ => None }.filter(|x| (0.05..=50.0).contains(x))
+                .ok_or_else(|| format!("tile_meters must be a number from 0.05 to 50, got {v}"))? as f32,
+        };
+        Ok(Look { compare: text("compare_with").map(str::to_string), close: given("close_up").map_or(Ok(CLOSE), read_close)?, stand: text("as").map(Stand::read).transpose()?, metres, beside: text("beside").map(str::to_string) })
+    }
+}
+
+/// The finished material of the library that is most like this one. Only something new gets one, unless it is asked for.
+pub fn example(r: &Recipe, wish: Option<&str>) -> Result<Option<Entry>, String> {
+    let list: Vec<_> = crate::materials::built_in().iter().filter(|m| m.name != "from_photo" && (m.program.group == STICKERS) == r.sticker()).cloned().collect();
+    let first = |words: &str| crate::materials::search(&list, words).into_iter().next();
+    if let Some(wish) = wish {
+        if ["none", "no"].contains(&wish.to_lowercase().as_str()) { return Ok(None) }
+        let (name, look) = wish.split_once(':').map_or((wish, ""), |(a, b)| (a.trim(), b.trim()));
+        if let Some(m) = list.iter().find(|m| m.name == name) {
+            let k = if look.is_empty() { 0 } else { 1 + m.program.looks.iter().position(|l| l.0.eq_ignore_ascii_case(look)).ok_or_else(|| format!("{name} has no look called \"{look}\""))? };
+            return Ok(Some((m.clone(), k)));
+        }
+        return first(wish).map(Some).ok_or_else(|| format!("nothing in the library is like \"{wish}\". Give the name of a material from list_materials, or \"none\""));
+    }
+    if r.material.built_in { return Ok(None) }
+    const SMALL: [&str; 24] = ["a", "an", "and", "the", "of", "on", "in", "with", "for", "from", "to", "very", "new", "material", "texture", "my", "test", "between", "or", "its", "by", "at", "under", "over"];
+    let (name, about) = (r.material.name.replace(['_', '-'], " "), &r.material.program.about);
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|w| w.len() > 1 && !SMALL.contains(w)).map(str::to_string).collect::<Vec<_>>();
+    // The words of the name count, then those of the description. Of what they find, the same group goes first.
+    let mut points: Vec<(f32, Entry)> = vec![];
+    for (list_of, weight) in [(words(&name), 2.0), (words(about), 1.0)] {
+        for (at, w) in list_of.iter().enumerate() {
+            for (rank, e) in crate::materials::search(&list, w).into_iter().take(12).enumerate() {
+                let p = weight / (1.0 + rank as f32 * 0.25) / (1.0 + at as f32 * 0.1);
+                match points.iter_mut().find(|x| Arc::ptr_eq(&x.1.0, &e.0)) { Some(x) => x.0 += p, None => points.push((p, e)) }
+            }
+        }
+    }
+    let group = &r.material.program.group;
+    points.retain(|x| (x.1.0.program.group == "Cartoon") == (group == "Cartoon"));
+    points.iter_mut().for_each(|x| if x.1.0.program.group == *group { x.0 *= 1.6 });
+    points.sort_by(|a, b| b.0.total_cmp(&a.0));
+    Ok(points.into_iter().next().filter(|x| x.0 >= 0.8).map(|x| x.1))
+}
+
+fn title_of((m, k): &Entry) -> String { m.look_name(*k).map_or(m.name.clone(), |l| format!("{}: {l}", m.name)) }
+
+pub fn preview(r: &Recipe, look: &Look) -> Result<(Vec<u8>, Value), String> {
+    let close = look.close;
+    let goal = look.compare.as_deref().map(reference).transpose()?;
+    let like = example(r, look.beside.as_deref())?.filter(|_| !r.sticker());
     // A close look needs more pixels to look at.
     let s = r.make(if close[2] < 0.3 { 2048 } else { 1024 })?;
     let many = if r.tiles > 1 { Some(floor(r)?) } else { None };
-    let (picture, mut checks) = rayon::join(|| postable(&preview::sheet(&s, r.in_use(&s).as_ref(), many.as_ref(), &r.title(), goal.as_ref(), close)), || measure(&s));
+    let stand = look.stand.unwrap_or_else(|| Stand::of(&r.material));
+    let finished = like.as_ref().map(|e| Ok::<_, String>((title_of(e), Recipe { controls: e.0.entry(e.1)?, material: e.0.clone(), seed: 1, relief: 1.0, tiles: 1 }.make(1024)?))).transpose()?;
+    let place = (!r.sticker()).then(|| Place { stand, metres: look.metres, example: finished.as_ref().map(|(n, s)| (n.as_str(), s)) });
+    let (picture, mut checks) = rayon::join(|| postable(&preview::sheet(&s, r.in_use(&s).as_ref(), many.as_ref(), &r.title(), goal.as_ref(), close, place.as_ref())), || measure(&s));
     if many.is_some() && !tiles::varies(r) { checks["advice"].as_array_mut().unwrap().push(json!(SAME)) }
+    if let Some(kind) = real::kind(&r.material) {
+        let (facts, more) = real::compare(&s, kind);
+        checks["compared_with_photos"] = facts;
+        checks["advice"].as_array_mut().unwrap().extend(more.into_iter().map(Value::String));
+    }
     let mut report = json!({"recipe": r.json(), "checks": checks});
+    if let Some((name, _)) = &finished {
+        report["example"] = json!({"material": name, "note": "This one is finished. Put yours next to it: which of the two would you use in a game, and why? Go on until yours holds up. read_material shows how it was done."});
+    }
     if let Some(g) = goal {
         let px: Vec<[f32; 3]> = g.pixels().map(|p| p.0.map(|x| x as f32 / 255.0)).collect();
         let (colors, contrast) = palette(&px);
@@ -449,9 +528,9 @@ pub fn gallery(list: &[Entry], across: u32) -> Result<RgbImage, String> {
 }
 
 /// Several versions in one picture.
-pub fn versions(list: &[Recipe]) -> Result<(Vec<u8>, Value), String> {
-    let made = list.iter().enumerate().map(|(i, r)| Ok((format!("{}: {}", i + 1, r.title()).chars().take(if list.len() <= 4 { 105 } else { 70 }).collect(), r.make(512)?, r))).map(|x: Result<_, String>| x.map(|(name, s, r): (String, Surface, &Recipe)| { let shown = r.in_use(&s); (name, s, shown) })).collect::<Result<Vec<_>, String>>()?;
-    let report: Vec<Value> = made.iter().zip(list).map(|((_, s, _), r)| { let m = measure(s); json!({"recipe": r.json(), "average_color": m["average_color"], "seamless": m["seamless"], "advice": m["advice"]}) }).collect();
+pub fn versions(list: &[Recipe], look: &Look) -> Result<(Vec<u8>, Value), String> {
+    let made = list.iter().enumerate().map(|(i, r)| Ok((format!("{}: {}", i + 1, r.title()).chars().take(if list.len() <= 4 { 105 } else { 70 }).collect(), r.make(512)?, r))).map(|x: Result<_, String>| x.map(|(name, s, r): (String, Surface, &Recipe)| { let shown = r.in_use(&s); (name, s, shown, (!r.sticker()).then(|| (look.stand.unwrap_or_else(|| Stand::of(&r.material)), look.metres))) })).collect::<Result<Vec<_>, String>>()?;
+    let report: Vec<Value> = made.iter().zip(list).map(|((_, s, ..), r)| { let m = measure(s); json!({"recipe": r.json(), "average_color": m["average_color"], "seamless": m["seamless"], "advice": m["advice"]}) }).collect();
     Ok((postable(&preview::versions(&made)), json!({"versions": report})))
 }
 
@@ -460,10 +539,13 @@ pub fn default_out() -> PathBuf {
 }
 
 /// Where a texture of this name goes, and whether one is already there.
-pub fn place(name: &str, out_dir: &Path) -> Result<(PathBuf, bool), String> {
+pub fn place(name: &str, out_dir: &Path) -> Result<(PathBuf, bool), String> { good_place(name, out_dir, &format!("{name}_recipe.json")) }
+
+/// The same for anything that leaves a file called `mark` in its folder.
+pub fn good_place(name: &str, out_dir: &Path, mark: &str) -> Result<(PathBuf, bool), String> {
     good_name(name)?;
     let folder = std::path::absolute(out_dir).map_err(|e| e.to_string())?.join(name);
-    let ours = folder.join(format!("{name}_recipe.json")).is_file();
+    let ours = folder.join(mark).is_file();
     if !ours && folder.exists() && (!folder.is_dir() || std::fs::read_dir(&folder).map_err(|e| e.to_string())?.next().is_some()) {
         return Err(format!("{} already holds something this app did not make. Pick another name.", folder.display()));
     }
@@ -528,6 +610,11 @@ fn write(s: &Surface, open: &[f32], engine: &str, folder: &Path, name: &str, (lo
     Ok(files)
 }
 
+/// How a finished texture is shown in use.
+fn usual(r: &Recipe) -> Option<Place<'static>> {
+    (!r.sticker()).then(|| Place { stand: Stand::of(&r.material), metres: scene::METRES, example: None })
+}
+
 const KINDS: [&str; 9] = ["color", "normal", "roughness", "metallic", "ao", "height", "glow", "orm", "mask"];
 
 /// Write the full set of maps to out_dir/name/. Returns the preview and a report.
@@ -549,7 +636,7 @@ pub fn export(r: &Recipe, n: usize, engine: &str, name: Option<&str>, out_dir: &
         if r.tiles > 1 { small.push(r.in_use(s).map_or_else(|| s.small(512), |s| s.small(512))) }
         let stem = if k == 0 { name.to_string() } else { format!("{name}_{}", k + 1) };
         let done = std::fs::create_dir_all(&folder).and_then(|_| if k == 0 && r.tiles == 1 {
-            let (done, (p, c)) = rayon::join(|| write(s, &occlusion(&s.height, n), engine, &folder, &stem, span), || (jpeg(&preview::sheet(s, r.in_use(s).as_ref(), None, &r.title(), None, CLOSE), 90), measure(s)));
+            let (done, (p, c)) = rayon::join(|| write(s, &occlusion(&s.height, n), engine, &folder, &stem, span), || (jpeg(&preview::sheet(s, r.in_use(s).as_ref(), None, &r.title(), None, CLOSE, usual(r).as_ref()), 90), measure(s)));
             (picture, checks) = (p, c);
             done
         } else {
@@ -567,7 +654,7 @@ pub fn export(r: &Recipe, n: usize, engine: &str, name: Option<&str>, out_dir: &
     }).map_err(|e| wrong.take().unwrap_or_else(|| match e { Oops::Fault(f) => format!("The material code of {} has a mistake. {f}", r.material.name), Oops::Stopped => "stopped".into() }))?;
     if r.tiles > 1 {
         let s = r.make(1024.min(n))?;
-        picture = jpeg(&preview::sheet(&s, r.in_use(&s).as_ref(), Some(&tiles::floor(&small, 4)), &r.title(), None, CLOSE), 90);
+        picture = jpeg(&preview::sheet(&s, r.in_use(&s).as_ref(), Some(&tiles::floor(&small, 4)), &r.title(), None, CLOSE, usual(r).as_ref()), 90);
     }
     for k in r.tiles + 1..=tiles::MOST { // tiles that an earlier version had
         for file in KINDS.iter().map(|x| format!("{name}_{k}_{x}.png")).chain([format!("{name}_{k}.glb")]) {

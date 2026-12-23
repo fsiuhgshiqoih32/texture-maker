@@ -4,8 +4,8 @@ Makes seamless textures for games and 3D work: colour, normal, roughness, metal,
 occlusion maps, ready for Blender, Roblox, Unity, Unreal and Godot. You use the window, or you let
 an AI such as Claude do it: it gets the same tools, looks at its own result and improves it.
 
-It is a small Windows program. Nothing is sent online, no account is needed, and there is no AI
-model inside. Every texture is calculated, so the same settings always give the same result.
+It is a small Windows program. No account is needed, nothing about you or your textures is sent
+anywhere, and there is no AI model inside. Every texture is calculated, so the same settings always give the same result.
 
 It is free and open source, and not related to the paid program of the same name.
 
@@ -18,6 +18,10 @@ It is free and open source, and not related to the paid program of the same name
    **More info**, then **Run anyway**.
 
 It needs Windows 10 or 11 and a graphics driver with OpenGL 3.3, which nearly every computer has.
+
+**Updates.** When a new version is out, the window says so and gets it with one click. Your materials,
+favorites and settings stay. For this it asks GitHub for the number of the newest version when it opens;
+that is the only thing it does online, and you can turn it off under **Updates** at the bottom left.
 
 ## The window
 
@@ -79,14 +83,25 @@ The AI gets these tools (it is an [MCP](https://modelcontextprotocol.io) server)
 | Tool | What it does |
 |---|---|
 | `list_materials`, `read_material` | the library, as text or as one picture, and the code of every material |
-| `preview_texture` | a picture of the result with measured facts and advice; up to six versions side by side; a look inside single steps of the code; a close-up of any place |
+| `preview_texture` | a picture of the result, also like in a game and next to a finished texture; measured facts and advice, for ground and rock compared with real photos; up to six versions side by side; a look inside single steps of the code |
+| `preview_set`, `make_set` | textures that belong together, such as everything for an old village, in the same light and saved in one go |
 | `match_photo` | hundreds of tries in a few seconds to come close to a reference photo |
 | `guide`, `save_material` | how to write a new material, and a way to keep it in your library |
 | `make_texture` | the finished files |
 
 What it previews appears in the window, where you can go on by hand.
 
+Ask for a whole place, and it picks textures that go together and looks at all of them in the same light:
+
+> Everything for an old village: house walls, thatched roofs, a path, a barn, a garden wall and a field.
+
+![A set for an old village](docs/village.jpg)
+
+It can also write materials that are not in the library:
+
 ![Written by an AI that had only read the guide](docs/written_by_ai.jpg)
+
+The extension for Claude Desktop does not update itself: after an update, open the new `texture-maker.mcpb` once.
 
 ## Your own materials
 
@@ -141,12 +156,15 @@ texmaker preview rusted_metal -s rust=0.6 -s color=#b8a13a
 texmaker make rusted_metal --look "Shipwreck" --engine roblox --name wreck
 texmaker make cobblestone --tiles 4 --size 2048
 texmaker match brick wall.jpg
+texmaker set village.json
+texmaker update
 texmaker help
 ```
 
 ## Build it yourself
 
-With [Rust](https://rustup.rs) installed: `cargo build --release`. Tests: `cargo test`.
+With [Rust](https://rustup.rs) installed: `cargo build --release`. Tests: `cargo test`. What changed in
+each version is in `CHANGES.md`; `tools/release.py` publishes a new one.
 
 ## Licence
 

@@ -53,7 +53,7 @@ fn protocol() {
     t.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#); // gets no answer
     assert_eq!(t.ask("ping", json!({}))["result"], json!({}));
     let tools = t.ask("tools/list", json!({}))["result"]["tools"].as_array().unwrap().clone();
-    assert_eq!(tools.len(), 7);
+    assert_eq!(tools.len(), 9);
     for tool in &tools { assert_eq!(tool["inputSchema"]["type"], "object"); assert!(tool["annotations"]["readOnlyHint"].is_boolean()) }
     for (line, code) in [("{nope", -32700), ("[1]", -32600), (r#"{"jsonrpc":"2.0","id":1,"method":"no/such"}"#, -32601), (r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}"#, -32602)] {
         t.send(line);
@@ -131,4 +131,64 @@ fn fitting_tiles_and_stickers_for_an_ai() {
     picture(&t.good("preview_texture", json!({"code": code, "tiles": 2})));
     let r = t.good("make_texture", json!({"code": code, "name": "dot", "size": 256}));
     assert!(r["content"][1]["text"].as_str().unwrap().contains("sticker"), "{r}");
+}
+
+fn report(r: &Value) -> Value { serde_json::from_str(r["content"][1]["text"].as_str().unwrap()).unwrap() }
+
+#[test]
+fn a_whole_set_for_an_ai() {
+    let mut t = Talk::new("set");
+    let flat = "about \"Flat.\"\ndial moss = 0.2 \"Moss.\"\nout color = mix(#808080, #406020, moss)";
+    let set = json!([{"material": "brick", "controls": {"dirt": 0.1}}, {"material": "brick", "look": "Old factory"}, {"name": "yard", "material": "dirt"}, {"name": "own", "code": flat, "as": "wall"}]);
+    let args = json!({"textures": set, "shared": {"dirt": 0.7, "moss": 0.6, "banana": 1}});
+    let r = t.good("preview_set", args.clone());
+    assert!(picture(&r).0 > 1000);
+    let r = report(&r);
+    let names: Vec<_> = r["textures"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect();
+    assert_eq!(names, ["brick", "brick_2", "yard", "own"]);
+    // What a texture sets itself goes before what is shared.
+    assert_eq!((&r["textures"][0]["recipe"]["controls"]["dirt"], &r["textures"][1]["recipe"]["controls"]["dirt"], &r["textures"][3]["recipe"]["controls"]["moss"]), (&json!(0.1), &json!(0.7), &json!(0.6)));
+    assert!(r["together"].to_string().contains("banana") && !r["together"].to_string().contains("moss"), "{r}");
+
+    let mut make = args.clone();
+    for (k, v) in [("name", json!("village")), ("size", json!(256)), ("engine", json!("unreal"))] { make[k] = v }
+    let r = report(&t.good("make_set", make.clone()));
+    let folder = t.home.join("textures/village");
+    assert_eq!(PathBuf::from(r["folder"].as_str().unwrap()), t.home.join("textures").join("village"));
+    for one in r["textures"].as_array().unwrap() { for f in one["files"].as_object().unwrap().values() { assert!(folder.join(one["name"].as_str().unwrap()).join(f.as_str().unwrap()).is_file(), "{f}") } }
+    assert!(folder.join("village_set.jpg").is_file() && folder.join("own/own_orm.png").is_file());
+    assert!(t.wrong("make_set", make.clone()).contains("replace"));
+    make["replace"] = json!(true);
+    t.good("make_set", make.clone());
+    // The file it leaves makes the same set again.
+    let again: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("village_set.json")).unwrap()).unwrap();
+    let again = report(&t.good("preview_set", json!({"textures": again["textures"]})));
+    for k in 0..4 { assert_eq!(again["textures"][k]["recipe"]["controls"], r["textures"][k]["recipe"]["controls"]) }
+
+    for (list, word) in [(json!([]), "list"), (json!([{"material": "brik"}]), "brick"), (json!([{"material": "brick", "dirt": 1}]), "inside controls"), (json!([{"name": "../x", "material": "brick"}]), "texture 1"), (json!([{"name": "a", "material": "brick"}, {"name": "A", "material": "dirt"}]), "already")] {
+        assert!(t.wrong("preview_set", json!({"textures": list})).contains(word), "{word}");
+    }
+    assert!(t.wrong("make_set", json!({"textures": [{"material": "brick"}], "name": "village", "size": 256})).contains("replace"));
+}
+
+#[test]
+fn an_example_a_view_like_in_a_game_and_photos() {
+    let mut t = Talk::new("example");
+    let code = "about \"Smooth grey rock.\"\ngroup \"Rock\"\nh = noise(\"h\", 4)\nout color = #77736c * (1 + 0.1 * h)\nout height = 0.02 * h";
+    let r = t.good("preview_texture", json!({"code": code}));
+    let (w, h) = picture(&r);
+    assert!(w > 1000 && h > 1000);
+    let r = report(&r);
+    assert!(r["example"]["material"].is_string(), "{r}");
+    let checks = &r["checks"];
+    assert!(checks["compared_with_photos"]["photos"].as_str().unwrap().contains("of rock"), "{r}");
+    assert!(checks["advice"].to_string().contains("Too smooth"), "{r}");
+    // Without an example, as a wall, or next to a chosen one.
+    let r = report(&t.good("preview_texture", json!({"code": code, "beside": "none", "as": "wall", "tile_meters": 4})));
+    assert!(r["example"].is_null(), "{r}");
+    let r = report(&t.good("preview_texture", json!({"material": "brick", "beside": "bark: Pine"})));
+    assert!(r["example"]["material"].to_string().contains("bark") && r["checks"]["compared_with_photos"].is_null(), "{r}");
+    assert!(t.wrong("preview_texture", json!({"material": "brick", "beside": "zzqxv"})).len() > 5);
+    assert!(t.wrong("preview_texture", json!({"material": "brick", "as": "ceiling"})).contains("floor"));
+    assert!(t.wrong("preview_texture", json!({"material": "brick", "tile_meters": -1})).len() > 5);
 }

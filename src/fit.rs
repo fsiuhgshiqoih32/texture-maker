@@ -30,7 +30,7 @@ fn lit(s: &Surface) -> [Vec<f32>; 3] {
 }
 
 /// Lightness and two colour axes that match how different colours look to people (Oklab).
-fn oklab(c: &[Vec<f32>; 3]) -> [Vec<f32>; 3] {
+pub(crate) fn oklab(c: &[Vec<f32>; 3]) -> [Vec<f32>; 3] {
     let mut out = [vec![0.0; c[0].len()], vec![0.0; c[0].len()], vec![0.0; c[0].len()]];
     for i in 0..c[0].len() {
         let (r, g, b) = (c[0][i], c[1][i], c[2][i]);

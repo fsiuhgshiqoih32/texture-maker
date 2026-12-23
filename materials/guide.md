@@ -156,7 +156,8 @@ One tile shows as a grid when it repeats thirty times. With `tiles: 4` (`--tiles
 8. No single spot may stand out, or it shows as a grid when the tile repeats. Several fitting tiles help, see above.
 9. Light never shines through anything here. Paint honey, wax, resin, ice or dirty water by depth instead: `mix(thin_color, deep_color, 1 - exp(-depth / 0.01))` with a lighter, stronger colour where it is thin; make its height level (a blurred copy of what lies below, never lower than it) and its roughness 0.03 to 0.15. A little `out glow` of the same colour, 5 %, makes it seem lit from inside.
 10. To darken a colour, multiply it: `color * 0.6` keeps its hue, `mix(color, #000000, ...)` does the same, mixing with brown or grey does not.
-11. For a stylised look, leave out the fine grain, use few flat shades with soft light edges, strong colours, and roughness around 0.8.
+11. Measured on 24 photos of ground and rock: their fine grain is two to three times stronger than most people paint it, their hue hardly strays, and their colour goes with the height only by a third. So add stains, dust and grain that have nothing to do with the shape, and give stones another grain than the soil between them. `preview_texture` compares ground and rock with these photos.
+12. For a stylised look, leave out the fine grain, use few flat shades with soft light edges, strong colours, and roughness around 0.8.
 
 ## When it does not look right
 

@@ -1,0 +1,23 @@
+# What is new
+
+## 1.4.0
+
+**Texture Maker now updates itself.** The window says when a new version is out, and one click gets it. Your own materials, favorites and settings stay. If you have 1.3.0, download this version once by hand: 1.3.0 cannot do it yet.
+
+- **AI assistants make better textures.** Their previews now show the texture like in a game, as a long floor or wall in daylight and in the evening sun. A texture they wrote themselves is shown next to a finished one of the library.
+- **A check against real photos** for ground and rock: it measures fine grain, patches and colour, and says what to change.
+- **Sets**: ask for everything for an old village, and walls, roof, path and wood are shown together in the same light and saved in one go. On the command line: `texmaker set FILE`.
+- `texmaker update` gets the newest version without the window.
+
+## 1.3.0
+
+The first public release.
+
+- 1491 ready-made textures from 199 materials, each with its own controls, from 256 to 4096 pixels
+- Colour, normal, roughness, metal, height and occlusion maps, plus a `.glb` file with the finished material
+- Blueprint: build your own material from boxes and wires, and paint by hand where moss or snow goes
+- Stickers: bullet holes, blood, footprints, posters, road lines and more
+- Up to 9 different tiles with the same edges, so that a large floor or wall does not look repeated
+- See a texture on your own 3D model: GLB, glTF, OBJ, STL or FBX
+- Turn a picture into a seamless texture, or find the settings that look most like a photo
+- Works with AI assistants such as Claude through a built-in MCP server

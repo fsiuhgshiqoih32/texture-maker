@@ -13,11 +13,15 @@ pub mod materials;
 pub mod model;
 pub mod photo;
 pub mod preview;
+pub mod real;
 pub mod rng;
 pub mod run;
+pub mod scene;
 pub mod server;
+pub mod set;
 pub mod stamps;
 pub mod tiles;
+pub mod update;
 pub mod whole;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

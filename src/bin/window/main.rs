@@ -5,6 +5,7 @@ mod app;
 mod boxes;
 #[cfg(feature = "drive")]
 mod drive;
+mod fresh;
 mod paint;
 mod parts;
 mod shaders;

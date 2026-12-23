@@ -2,10 +2,10 @@
 //!
 //! Newline-delimited JSON-RPC 2.0. Only protocol messages go to stdout.
 
-use crate::core::{self, ENGINES, Recipe, SIZES};
+use crate::core::{self, ENGINES, Look, Recipe, SIZES};
 use crate::lang::Control;
 use crate::materials::Material;
-use crate::{VERSION, fit, guide, live, materials, tiles};
+use crate::{VERSION, fit, guide, live, materials, set, tiles};
 use base64::Engine;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
@@ -19,13 +19,15 @@ you write yourself in a small language, so you can make any surface.\n\n\
 1. list_materials, with pictures if you want to see them. If one is close, preview_texture with its controls or looks.\n\
 2. If none fits, read guide, then write your own: read_material shows the code of any material, which is the best start for a similar one. \
 Send it to preview_texture as code.\n\
-3. Look at every preview and judge it like an artist: does it read as the material at first glance, does the light bring out its shape, does the wall of \
-2 x 2 tiles repeat visibly? Follow the advice in checks. Improve it several times; the first version is rarely good. Use variants to compare ideas in one picture.\n\
+3. Look at every preview and judge it like an artist: does it read as the material at first glance, does the light bring out its shape, does it repeat visibly \
+in the view like in a game? Your own code is shown next to a finished texture of the library: say honestly which of the two is better and why, then close the gap. \
+Follow the advice in checks; for ground and rock it compares with measured photos. Improve it several times; the first version is rarely good. Use variants to compare ideas in one picture.\n\
 4. When part of your code looks wrong, preview_texture with show draws single steps of it. When the user has a photo to match, look at it, pick or write the material, \
 then let match_photo find the settings.\n\
 5. save_material puts your material in the user's library, with its controls. make_texture writes the finished files.\n\
 6. For a large floor or wall, use tiles: 4, so that it does not look repeated. What a game puts on top of other things, such as blood, cracks or bullet holes, \
-is in the group Stickers.\n\n\
+is in the group Stickers.\n\
+7. When several textures belong together, such as everything for a village, use preview_set until they match, then make_set.\n\n\
 If the user has a picture that should become the texture itself, use the material from_photo.";
 
 fn tools() -> Value {
@@ -44,6 +46,14 @@ fn tools() -> Value {
         Value::Object(m)
     };
     let variant = json!({"type": "object", "properties": recipe, "additionalProperties": false});
+    let mut part = recipe.as_object().unwrap().clone();
+    part.extend(json!({
+        "name": {"type": "string", "description": "Name of its folder and files, e.g. roof. Default: the material's name."},
+        "as": {"type": "string", "enum": ["floor", "wall"], "description": "How the picture shows it. Default: what suits the material."},
+        "tile_meters": {"type": "number", "minimum": 0.05, "maximum": 50, "description": "How wide one tile is in the game. Default 2."},
+    }).as_object().unwrap().clone());
+    let parts = json!({"type": "array", "minItems": 1, "maxItems": set::MOST, "items": {"type": "object", "properties": part, "additionalProperties": false}, "description": "The textures, e.g. [{\"name\": \"wall\", \"material\": \"half_timbered\"}, {\"name\": \"path\", \"material\": \"cobblestone\", \"look\": \"Mossy\"}]. Walls are shown standing on the first floor."});
+    let shared = json!({"type": "object", "description": "Settings for every material that has a control of this name, so that all have the same weather, e.g. {\"moss\": 0.4, \"dirt\": 0.5}. What a texture sets itself goes before."});
     json!([
         {
             "name": "list_materials", "title": "List materials",
@@ -68,12 +78,15 @@ fn tools() -> Value {
         },
         {
             "name": "preview_texture", "title": "Preview a texture",
-            "description": "Draws a texture in about a second and shows it: on a ball, as a wall of 2 x 2 tiles, close up, and as maps. Also returns measured facts and advice. Changes no texture files. \
+            "description": "Draws a texture in about a second and shows it: on a ball, as a wall of 2 x 2 tiles, close up, like in a game, and as maps; code you wrote also next to a finished texture. Also returns measured facts and advice. Changes no texture files. \
 With variants, up to 6 versions appear side by side instead.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "variants": {"type": "array", "maxItems": 6, "items": variant, "description": "Versions to compare. Each one lists only what differs from the settings above, e.g. [{\"seed\": 2}, {\"controls\": {\"rust\": 0.9}}]."},
                 "compare_with": {"type": "string", "description": "Full path of a reference picture. It is shown next to the texture, with its main colours."},
                 "close_up": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Where the close-up looks: x and y of its middle and its width, in tile widths. Default [0.5, 0.5, 0.4]; [0.2, 0.7, 0.1] is a very close look at small detail."},
+                "as": {"type": "string", "enum": ["floor", "wall"], "description": "How the view like in a game shows it: a floor from eye height, or a long wall. Default: what suits the material."},
+                "tile_meters": {"type": "number", "minimum": 0.05, "maximum": 50, "description": "How wide one tile is in that view. Default 2."},
+                "beside": {"type": "string", "description": "Which finished texture of the library to show next to it, e.g. \"tree_bark\", \"bark: Pine\" or a search word. Code you wrote gets the most similar one by itself; \"none\" leaves it out."},
                 "show": {"type": "array", "items": {"type": "string"}, "maxItems": 6, "description": "Look inside instead: names from the code, e.g. [\"crack\", \"rusty\", \"t.edge\"]. Each is drawn as a grey picture with its lowest and highest value. The way to find out which line goes wrong."},
             })), "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
@@ -110,6 +123,25 @@ a .glb with the finished material, a preview and the recipe. Making the same nam
                 "out_dir": {"type": "string", "description": "Full path of the folder to write into. Default: Texture Maker/textures in the user's Documents."},
                 "replace": {"type": "boolean", "description": "Overwrite an earlier texture of this name. Default false."},
             })), "additionalProperties": false},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "preview_set", "title": "Preview a set",
+            "description": "Shows several textures that belong together, such as the walls, roof, path and wood of a village, in the same light and as in a game, and says which one does not fit. Changes no files.",
+            "inputSchema": {"type": "object", "properties": {"textures": parts, "shared": shared}, "required": ["textures"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "make_set", "title": "Make a set",
+            "description": "Writes all textures of a set to out_dir/name/, each into a folder of its own with the same files as make_texture, and one picture of all together. Look at it with preview_set first.",
+            "inputSchema": {"type": "object", "properties": {
+                "name": {"type": "string", "description": "Name of the set and its folder, e.g. old_village."},
+                "textures": parts, "shared": shared,
+                "size": {"type": "integer", "enum": SIZES, "description": "Pixels per side, for all of them. Default 1024. Roblox shows at most 1024."},
+                "engine": {"type": "string", "enum": ENGINES.map(|e| e.0), "description": "As in make_texture. Default blender."},
+                "out_dir": {"type": "string", "description": "Full path of the folder to write into. Default: Texture Maker/textures in the user's Documents."},
+                "replace": {"type": "boolean", "description": "Overwrite an earlier set of this name. Default false."},
+            }, "required": ["name", "textures"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
         },
     ])
@@ -225,12 +257,12 @@ fn call(name: &str, args: &Map<String, Value>, allowed: &Value) -> Result<Vec<Va
                         let v = v.as_object().ok_or("every variant must be an object")?;
                         Recipe::read(&join(args, v)).map_err(|e| format!("variant {}: {e}", i + 1))
                     }).collect::<Result<Vec<_>, String>>()?;
-                    let (jpeg, report) = core::versions(&recipes)?;
+                    let (jpeg, report) = core::versions(&recipes, &Look::read(args)?)?;
                     vec![picture(&jpeg), data(&report)]
                 }
                 None => {
                     let r = Recipe::read(args)?;
-                    let (jpeg, report) = core::preview(&r, get("compare_with"), args.get("close_up").filter(|v| !v.is_null()).map_or(Ok(core::CLOSE), core::read_close)?)?;
+                    let (jpeg, report) = core::preview(&r, &Look::read(args)?)?;
                     live::tell(&r);
                     vec![picture(&jpeg), data(&report)]
                 }
@@ -259,6 +291,14 @@ fn call(name: &str, args: &Map<String, Value>, allowed: &Value) -> Result<Vec<Va
             }
             let (jpeg, report) = core::export(&r, size, get("engine").unwrap_or("blender"), Some(&name), &out)?;
             live::tell(&r);
+            vec![picture(&jpeg), data(&report)]
+        }
+        "preview_set" => { let (jpeg, report) = set::show(args)?; vec![picture(&jpeg), data(&report)] }
+        "make_set" => {
+            let size = args.get("size").filter(|v| !v.is_null()).map_or(Ok(1024), core::read_size)?;
+            let out = get("out_dir").map_or_else(core::default_out, PathBuf::from);
+            if !out.is_absolute() { return Err(format!("out_dir must be a full path, got {}", out.display())) }
+            let (jpeg, report) = set::make(args, need("name")?, size, get("engine").unwrap_or("blender"), &out, yes("replace"))?;
             vec![picture(&jpeg), data(&report)]
         }
         _ => unreachable!(),

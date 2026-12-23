@@ -8,7 +8,7 @@ use std::sync::Arc;
 use texmaker::core::{self, ENGINES, Recipe};
 use texmaker::lang::Control;
 use texmaker::materials::{self, Material};
-use texmaker::{VERSION, guide, server};
+use texmaker::{VERSION, guide, server, update};
 
 const HELP: &str = "Texture Maker without a window.
 
@@ -18,8 +18,10 @@ const HELP: &str = "Texture Maker without a window.
   texmaker preview MATERIAL ...   draw a preview picture (several materials: side by side)
   texmaker match MATERIAL PHOTO   find the settings that come closest to a photo
   texmaker make MATERIAL ...      write all maps and a .glb
+  texmaker set FILE               write several textures that belong together (--draft PICTURE: only show them)
   texmaker add FILE               put a .material file into your library (--replace to overwrite)
   texmaker gallery [MATERIAL ...] all materials in one picture (--looks: every look too, --out FILE)
+  texmaker update                 get the newest version from GitHub (--check: only look)
   texmaker serve                  run as a connector for AI apps (MCP over stdin and stdout)
 
 MATERIAL is a name from the list, or a .material file.
@@ -37,13 +39,18 @@ For preview:
   --seed 1,2,3   --look A,B       compare up to 6 seeds or looks side by side
   --close X,Y,WIDTH               where the close-up looks, in tile widths (default 0.5,0.5,0.4)
   --compare PICTURE               show a reference picture next to it
+  --as floor|wall                 how the view like in a game shows it (default: what suits it)
+  --tile-meters N                 how wide one tile is in that view, default 2
+  --beside MATERIAL               show a finished one of the library next to it; none leaves it out
   --show NAME,NAME                draw up to 6 single steps of the code instead, in grey
 
 For match:
   --seconds N                     how long to search, default 12
   --out FILE                      default preview.jpg
 
-For make:
+For set: a FILE like {\"name\": \"village\", \"shared\": {\"moss\": 0.4}, \"textures\": [{\"name\": \"wall\", \"material\": \"half_timbered\"}, ...]}
+
+For make and set:
   --size N                        256, 512, 1024 (default), 2048 or 4096
   --engine NAME                   blender (default), roblox, unity, unreal or godot
   --name NAME                     name of the folder and files
@@ -71,7 +78,7 @@ struct Args {
     options: Vec<(String, String)>,
 }
 
-const FLAGS: [&str; 2] = ["--replace", "--looks"];
+const FLAGS: [&str; 3] = ["--replace", "--looks", "--check"];
 
 fn read(args: &[String], known: &[&str]) -> Result<Args, String> {
     let mut a = Args { names: vec![], options: vec![] };
@@ -172,7 +179,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(format!("Picture: {out}"))
         }
         "preview" => {
-            let a = read(rest, &[&SHARED[..], &["--compare", "--show", "--close"]].concat())?;
+            let a = read(rest, &[&SHARED[..], &["--compare", "--show", "--close", "--as", "--tile-meters", "--beside"]].concat())?;
             let (picture, report) = if let Some(s) = a.get("--show") {
                 let names: Vec<String> = s.split(',').map(|s| s.trim().to_string()).collect();
                 core::inside(&Recipe::read(&a.job(a.names.first().map(String::as_str))?)?, &names)?
@@ -187,9 +194,9 @@ fn run(args: &[String]) -> Result<String, String> {
                     } }
                 }
                 if list.len() > 6 { return Err(format!("that is {} versions; up to 6 fit in one picture", list.len())) }
-                core::versions(&list)?
+                core::versions(&list, &look(&a)?)?
             } else {
-                core::preview(&Recipe::read(&a.job(a.names.first().map(String::as_str))?)?, a.get("--compare"), a.get("--close").map_or(Ok(core::CLOSE), |c| core::read_close(&json!(c)))?)?
+                core::preview(&Recipe::read(&a.job(a.names.first().map(String::as_str))?)?, &look(&a)?)?
             };
             let out = a.get("--out").unwrap_or("preview.jpg");
             std::fs::write(out, picture).map_err(|e| format!("{out}: {e}"))?;
@@ -217,9 +224,35 @@ fn run(args: &[String]) -> Result<String, String> {
             }
             Ok(pretty(&core::export(&r, size, &engine, Some(&name), &out)?.1))
         }
+        "set" => {
+            let a = read(rest, &["--out", "--name", "--size", "--engine", "--replace", "--draft"])?;
+            let file = one(&a)?;
+            let job: Map<String, Value> = serde_json::from_str(&std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?).map_err(|e| format!("{file} is not a set: {e}"))?;
+            if let Some(picture) = a.get("--draft") {
+                let (jpeg, report) = texmaker::set::show(&job)?;
+                std::fs::write(picture, jpeg).map_err(|e| format!("{picture}: {e}"))?;
+                return Ok(format!("{}\nPicture: {picture}", pretty(&report)));
+            }
+            let given = |k: &str| a.get(&format!("--{k}")).or(job.get(k).and_then(Value::as_str));
+            let name = given("name").ok_or("the set needs a name: --name old_village, or \"name\" in the file")?;
+            let size = a.get("--size").map(|s| json!(s)).or(job.get("size").cloned()).map_or(Ok(1024), |v| core::read_size(&v))?;
+            Ok(pretty(&texmaker::set::make(&job, name, size, given("engine").unwrap_or(ENGINES[0].0), Path::new(a.get("--out").unwrap_or("textures")), a.get("--replace").is_some())?.1))
+        }
+        "update" => {
+            let a = read(rest, &["--check"])?;
+            let Some(new) = update::look()? else { return Ok(format!("{VERSION} is the newest version")) };
+            if a.get("--check").is_some() { return Ok(format!("Version {} is out, this is {VERSION}. texmaker update gets it, or {}", new.version, update::PAGE)) }
+            let folder = update::home().ok_or_else(|| format!("version {} is out, but this program is not in the folder of a release. Get it from {}", new.version, update::PAGE))?;
+            update::put(&update::fetch(&new, |_| true)?, &folder)?;
+            Ok(format!("Version {} is in place. Programs that are still running keep {VERSION} until they start again.", new.version))
+        }
         "serve" => texmaker::server::serve().map(|_| String::new()).map_err(|e| e.to_string()),
         _ => Err(format!("there is no command {command}. Run texmaker help")),
     }
+}
+
+fn look(a: &Args) -> Result<core::Look, String> {
+    core::Look::read(&[("compare_with", "--compare"), ("close_up", "--close"), ("as", "--as"), ("tile_meters", "--tile-meters"), ("beside", "--beside")].iter().filter_map(|(k, o)| Some((k.to_string(), json!(a.get(o)?)))).collect())
 }
 
 fn check(m: &Arc<Material>) -> Result<String, String> {

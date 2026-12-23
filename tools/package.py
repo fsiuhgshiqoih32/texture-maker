@@ -27,7 +27,7 @@ def pack(name, files):
             else: z.write(source, inside)
     print(f"{path}  {os.path.getsize(path) / 1e6:.1f} MB")
 
-papers = [(f, f"{root}/{f}") for f in ("README.md", "LICENSE", "THIRD-PARTY-LICENSES.txt")]
+papers = [(f, f"{root}/{f}") for f in ("README.md", "LICENSE", "CHANGES.md", "THIRD-PARTY-LICENSES.txt")]
 ask = "\n".join(['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"package","version":"1"}}}', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}']) + "\n"
 answer = subprocess.run([f"{built}/texmaker.exe", "serve"], input=ask, capture_output=True, text=True, encoding="utf8", check=True).stdout.splitlines()
 tools = [{"name": t["name"], "description": t["description"]} for t in json.loads(answer[1])["result"]["tools"]]
@@ -41,6 +41,6 @@ manifest = {
 }
 folder = f"Texture Maker {version}/"
 mcpb = f"texture-maker-{version}.mcpb"
-pack(mcpb, [("manifest.json", json.dumps(manifest, indent=2).encode()), ("icon.png", f"{root}/assets/icon.png"), ("server/texmaker.exe", f"{built}/texmaker.exe")] + papers[1:])
+pack(mcpb, [("manifest.json", json.dumps(manifest, indent=2).encode()), ("icon.png", f"{root}/assets/icon.png"), ("server/texmaker.exe", f"{built}/texmaker.exe")] + [papers[1], papers[3]])
 pack(f"texture-maker-{version}-windows.zip", [(folder + "Texture Maker.exe", f"{built}/texture-maker.exe"), (folder + "texmaker.exe", f"{built}/texmaker.exe"), (folder + "texture-maker.mcpb", f"{dist}/{mcpb}")]
      + [(folder + n, s) for n, s in papers] + [(f"{folder}docs/{f}", f"{root}/docs/{f}") for f in sorted(os.listdir(f"{root}/docs"))])

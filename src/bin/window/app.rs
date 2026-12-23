@@ -1,5 +1,6 @@
 //! What the window shows and does.
 
+use crate::fresh::{Fresh, Now};
 use crate::boxes::{Act, Change, Desk, Fit, Shelf};
 use crate::paint::{Brush, Did, Easel, Scene, THINNEST, WIDEST};
 use crate::stick::{self, Hand, Sticker};
@@ -22,6 +23,7 @@ use texmaker::lang::Control;
 use texmaker::materials::{self, Entry, Material, Values};
 use texmaker::rng::Rng;
 use texmaker::live;
+use texmaker::{VERSION, update};
 use texmaker::model::{self, Model};
 
 const SIZE_HINTS: [&str; 5] = ["Retro and pixel-style games.", "Small props and phone games.", "Right for most game objects.", "Sharp walls and floors up close.", "Most detail and big files. Takes a while."];
@@ -120,6 +122,7 @@ pub struct App {
     tint: Color32,
     store_at: Option<Instant>,
     window: ([f32; 2], bool),
+    fresh: Fresh,
     #[cfg(feature = "drive")]
     drive: Option<crate::drive::Drive>,
 }
@@ -191,6 +194,7 @@ impl App {
             out: was.get("out").and_then(Value::as_str).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(core::default_out),
             saving: Saving::No, batch: Batch::No, stars: was.get("stars").and_then(|s| serde_json::from_value(s.clone()).ok()).unwrap_or_default(), matching: None, note: None, live_seen: live::stamp(), waiting: None, dropped: None, help: false, find: true,
             tint: Color32::from_rgb(0x6b, 0x7a, 0x3a), store_at: None, window: ([1420.0, 880.0], false),
+            fresh: Fresh::new(&cc.egui_ctx, was.get("updates").and_then(Value::as_bool).unwrap_or(true)),
             #[cfg(feature = "drive")]
             drive: crate::drive::Drive::new(),
         };
@@ -753,7 +757,7 @@ impl App {
         json!({
             "window": self.window.0, "maximized": self.window.1, "light": LIGHTS[self.shot.light].name, "shape": SHAPES[self.shot.shape], "tiles": self.shot.tiles, "spin": self.spin,
             "page": if self.page == Page::Blueprint { "blueprint" } else { "settings" }, "beside": self.beside, "model": self.model_file, "wrap": self.wrap, "brush": [self.brush.size, self.brush.soft, self.brush.power], "drafts": self.drafts,
-            "shelf": self.shelf, "stars": self.stars, "size": self.size, "engine": ENGINES[self.engine].0, "out": self.out, "rec": rec, "kept": self.kept,
+            "updates": self.fresh.alone, "shelf": self.shelf, "stars": self.stars, "size": self.size, "engine": ENGINES[self.engine].0, "out": self.out, "rec": rec, "kept": self.kept,
         }).as_object().unwrap().clone()
     }
 
@@ -770,6 +774,50 @@ impl App {
         Some((page.id(), Rect::from_min_size(at.to_pos2(), vec2(side, side) / page.resolution_vec2())))
     }
 
+    /// What there is to say about a newer version, above the button for the AI.
+    fn new_version(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
+        match self.fresh.now() {
+            Now::Out(new) => {
+                ui.label(RichText::new(format!("Version {} is out", new.version)).font(head(17.0)));
+                if self.fresh.home.is_some() {
+                    if wide(ui, "Update now", width).on_hover_text("Your own materials, favorites and settings stay").clicked() { self.fresh.get(new) }
+                } else if wide(ui, "Show the download", width).clicked() { explore(&[update::PAGE.as_ref()]) }
+                ui.add_space(6.0);
+            }
+            Now::Getting(x) => {
+                ui.label(RichText::new("Getting the new version").font(head(17.0)));
+                ui.add(egui::ProgressBar::new(x).desired_width(width).fill(INK));
+                ui.add_space(6.0);
+            }
+            Now::Ready(version) => {
+                ui.label(RichText::new(format!("Version {version} is ready")).font(head(17.0)));
+                let busy = matches!(self.saving, Saving::Busy(_)) || matches!(self.batch, Batch::Busy { .. });
+                if ui.add_enabled_ui(!busy, |ui| wide(ui, "Restart now", width)).inner.on_hover_text("Everything is as it was afterwards").on_disabled_hover_text("As soon as all textures are saved").clicked() { self.restart(ui.ctx()) }
+                ui.add_space(6.0);
+            }
+            Now::Failed(e) => {
+                ui.add(egui::Label::new(RichText::new(format!("No update: {e}")).color(BAD)).wrap());
+                ui.horizontal(|ui| {
+                    if ui.button("Try again").clicked() { self.fresh.look(true) }
+                    if ui.button("Show the download").clicked() { explore(&[update::PAGE.as_ref()]) }
+                });
+                ui.add_space(6.0);
+            }
+            Now::Quiet | Now::Looking | Now::Newest => {}
+        }
+    }
+
+    /// Open the new version with all that is on the table, and close this one.
+    fn restart(&mut self, ctx: &egui::Context) {
+        store::save(self.keep());
+        let Some(home) = &self.fresh.home else { return };
+        match std::process::Command::new(home.join("Texture Maker.exe")).spawn() {
+            Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Err(e) => self.say(format!("The new version did not start: {e}. Close this window and open it yourself."), true),
+        }
+    }
+
     fn library(&mut self, ui: &mut Ui) {
         let mut enter = false;
         ui.add_space(14.0);
@@ -780,7 +828,18 @@ impl App {
             enter = e.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         });
         egui::Panel::bottom("ai").frame(Frame::new().inner_margin(Margin::symmetric(14, 12))).show_separator_line(true).show(ui, |ui| {
+            self.new_version(ui);
             if wide(ui, "Use with Claude or another AI", ui.available_width()).clicked() { self.help = true }
+            ui.horizontal(|ui| {
+                let now = self.fresh.now();
+                let text = match &now { Now::Looking => "Looking for a new version".into(), Now::Newest => format!("Version {VERSION}, the newest"), _ => format!("Version {VERSION}") };
+                ui.label(RichText::new(text).small().color(SOFT));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.menu_button(RichText::new("Updates").small(), |ui| {
+                    ui.set_width(250.0);
+                    if ui.add_enabled(!matches!(now, Now::Looking | Now::Getting(_) | Now::Ready(_)), egui::Button::new("Look for a new version")).clicked() { self.fresh.look(true); ui.close() }
+                    if ui.checkbox(&mut self.fresh.alone, "Look every time it opens").on_hover_text("Asks GitHub for the number of the newest version. Nothing about you or your textures is sent.").changed() { self.store_at = Some(Instant::now()) }
+                }));
+            });
         });
 
         // What there is to see: all of it by group, or what the search found, best first.
@@ -1424,6 +1483,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.hear(&ctx);
         self.look_around();
+        self.fresh.tick();
         let before = self.rec.clone();
         // Words typed into a box are one step too.
         // The last bit of a drag comes with the release, and a wheel runs on for a while.

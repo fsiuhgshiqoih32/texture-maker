@@ -5,22 +5,23 @@
 
 use crate::core::Surface;
 use crate::graph::{exp, to_srgb};
+use crate::scene::{Far, Place, Stand, game};
 use crate::whole::{normals, occlusion};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use image::{Rgb, RgbImage, imageops};
 use rayon::prelude::*;
 
-type V3 = [f32; 3];
+pub(crate) type V3 = [f32; 3];
 const PAD: u32 = 12;
 const BIG: usize = 500;
 const BACKDROP: Rgb<u8> = Rgb([30, 31, 34]);
 
-fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
-fn cross(a: V3, b: V3) -> V3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
-fn unit(a: V3) -> V3 { let l = 1.0 / dot(a, a).sqrt().max(1e-9); a.map(|x| x * l) }
-fn each(f: impl FnMut(usize) -> f32) -> V3 { std::array::from_fn(f) }
-fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
-fn smooth(lo: f32, hi: f32, x: f32) -> f32 { let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+pub(crate) fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+pub(crate) fn cross(a: V3, b: V3) -> V3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
+pub(crate) fn unit(a: V3) -> V3 { let l = 1.0 / dot(a, a).sqrt().max(1e-9); a.map(|x| x * l) }
+pub(crate) fn each(f: impl FnMut(usize) -> f32) -> V3 { std::array::from_fn(f) }
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+pub(crate) fn smooth(lo: f32, hi: f32, x: f32) -> f32 { let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
 /// Average down to `size` when the picture is a whole multiple larger.
 pub fn shrink(img: &[f32], n: usize, size: usize) -> Vec<f32> {
@@ -41,6 +42,20 @@ pub struct Maps {
     height: Vec<f32>,
     top: f32,
     span: f32,
+}
+
+impl Maps {
+    /// Half as many pixels a side: what an engine shows from further away.
+    pub(crate) fn half(&self) -> Maps {
+        let (n, k) = (self.n / 2, self.n);
+        let four = |i: usize| { let at = i / n * 2 * k + i % n * 2; [at, at + 1, at + k, at + k + 1] };
+        let all = (0..n * n).into_par_iter().map(|i| { let f = four(i); std::array::from_fn(|c| f.iter().map(|p| self.all[*p][c]).sum::<f32>() * 0.25) }).collect();
+        let height: Vec<f32> = (0..n * n).into_par_iter().map(|i| four(i).iter().map(|p| self.height[*p]).sum::<f32>() * 0.25).collect();
+        let (low, top) = height.iter().fold((f32::MAX, f32::MIN), |(a, b), h| (a.min(*h), b.max(*h)));
+        Maps { n, all, height, top, span: top - low }
+    }
+
+    pub(crate) fn side(&self) -> usize { self.n }
 }
 
 impl Maps {
@@ -92,20 +107,27 @@ impl Maps {
 
 struct Lamp { z: V3, x: V3, y: V3, w: f32, h: f32, color: V3 }
 
-struct Studio { lamps: [Lamp; 3], key: V3 }
+/// The light around a texture: soft lamps, one strong light (`key`), and what comes from all sides.
+pub(crate) struct Studio { lamps: Vec<Lamp>, key: V3, key_color: V3, below: V3, above: V3, side: V3, ground: V3, sky: V3 }
 
 const KEY_COLOR: V3 = [2.15, 2.07, 1.95];
 
 fn studio() -> Studio {
     let lamp = |to: V3, up: V3, w, h, color| { let z = unit(to); let x = unit(cross(up, z)); Lamp { z, x, y: cross(z, x), w, h, color } };
     Studio {
-        lamps: [
+        lamps: vec![
             lamp([-0.75, 0.75, 0.75], [0.0, 1.0, 0.0], 0.42, 0.42, [2.7, 2.6, 2.45]),
             lamp([1.0, 0.15, 0.10], [0.0, 1.0, 0.0], 0.16, 0.95, [1.7, 1.85, 2.1]),
             lamp([0.25, 1.0, 0.05], [0.0, 0.0, 1.0], 0.9, 0.12, [1.2, 1.2, 1.2]),
         ],
         key: unit([-0.62, 0.62, 0.72]),
+        key_color: KEY_COLOR, below: [0.17, 0.165, 0.16], above: [0.45, 0.475, 0.51], side: [0.20, 0.23, 0.28], ground: [0.13, 0.12, 0.115], sky: [0.50, 0.53, 0.58],
     }
+}
+
+/// Out of doors: the sun, the sky, and light thrown back by the ground.
+pub(crate) fn outside(sun: V3, sun_color: V3, below: V3, above: V3, ground: V3, sky: V3) -> Studio {
+    Studio { lamps: vec![], key: unit(sun), key_color: sun_color, below, above, side: [0.0; 3], ground, sky }
 }
 
 impl Studio {
@@ -114,7 +136,7 @@ impl Studio {
         let blur = 0.12 + 0.9 * rough;
         let sky = smooth(-blur, blur, r[1]);
         let base = 0.75 + 0.35 * r[1].abs();
-        let mut out = [lerp(0.13, 0.50, sky) * base, lerp(0.12, 0.53, sky) * base, lerp(0.115, 0.58, sky) * base];
+        let mut out = each(|k| lerp(self.ground[k], self.sky[k], sky) * base);
         let edge = 0.02 + 1.5 * rough * rough;
         for l in &self.lamps {
             let f = dot(r, l.z);
@@ -129,7 +151,7 @@ impl Studio {
 
     /// Light leaving a point with tangent frame (t, b, n) toward `view`. The last value is how solid it is.
     #[allow(clippy::too_many_arguments)]
-    fn shade(&self, m: &Maps, mut u: f32, mut v: f32, t: V3, b: V3, n: V3, view: V3) -> (V3, f32) {
+    pub(crate) fn shade(&self, m: &Maps, mut u: f32, mut v: f32, t: V3, b: V3, n: V3, view: V3) -> (V3, f32) {
         // Slide the lookup toward the eye until it meets the height field.
         let vz = dot(view, n).max(0.3);
         let (su, sv) = (dot(view, t) / vz, -dot(view, b) / vz);
@@ -179,7 +201,7 @@ impl Studio {
         let vis = 1.0 / (4.0 * (nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
         let glance = (1.0 - vh).powi(5);
         let up = 0.5 + 0.5 * nn[1];
-        let side = dot(nn, self.lamps[1].z).max(0.0);
+        let side = self.lamps.get(1).map_or(0.0, |l| dot(nn, l.z).max(0.0));
         let r = each(|k| 2.0 * dot(nn, view) * nn[k] - view[k]);
         // Fit of the split-sum BRDF integral (Karis).
         let q = [1.0 - rough, 0.0425 - 0.0275 * rough, 1.04 - 0.572 * rough, 0.022 * rough - 0.04];
@@ -190,8 +212,8 @@ impl Studio {
             let base = s[c];
             let f0 = lerp(0.04, base, metal);
             let albedo = base * (1.0 - metal);
-            let direct = (albedo / std::f32::consts::PI + (f0 + (1.0 - f0) * glance) * (ggx * vis).min(30.0)) * nl * shadow * KEY_COLOR[c];
-            let ambient = lerp([0.17, 0.165, 0.16][c], [0.45, 0.475, 0.51][c], up) + side * [0.20, 0.23, 0.28][c];
+            let direct = (albedo / std::f32::consts::PI + (f0 + (1.0 - f0) * glance) * (ggx * vis).min(30.0)) * nl * shadow * self.key_color[c];
+            let ambient = lerp(self.below[c], self.above[c], up) + side * self.side[c];
             direct + albedo * ambient * open + sky[c] * (f0 * s1 + s2) * open * lerp(1.0, shadow, 0.3) + s[9 + c] * 1.6
         });
         (out, s[12])
@@ -199,7 +221,7 @@ impl Studio {
 }
 
 /// Leaves colours alone up to 0.76, then rolls off highlights toward white.
-fn tonemap(c: V3) -> V3 {
+pub(crate) fn tonemap(c: V3) -> V3 {
     let peak = c[0].max(c[1]).max(c[2]).max(1e-6);
     if peak < 0.76 { return c }
     let new = 1.0 - 0.24 * 0.24 / (peak + 0.24 - 0.76);
@@ -297,13 +319,18 @@ fn flat(m: &Maps, size: u32, f: impl Fn(&[f32; 13], f32) -> V3 + Sync) -> RgbIma
 /// The preview of one texture. With a reference picture, that one comes first.
 /// `close` is what the close-up shows: its middle, and how much of the tile.
 /// `used` is a sticker on its ground, and `many` are fitting tiles, four by four.
-pub fn sheet(s: &Surface, used: Option<&Surface>, many: Option<&Surface>, title: &str, reference: Option<&RgbImage>, close: [f32; 3]) -> RgbImage {
+/// `place` adds how it looks in a game: by day and in the evening, or next to a finished example.
+#[allow(clippy::too_many_arguments)]
+pub fn sheet(s: &Surface, used: Option<&Surface>, many: Option<&Surface>, title: &str, reference: Option<&RgbImage>, close: [f32; 3], place: Option<&Place>) -> RgbImage {
     let lit = used.unwrap_or(s);
     let (near, far) = rayon::join(|| Maps::new(lit, if close[2] < 0.3 && s.n >= 2048 { 2048 } else { 1024 }), || Maps::new(s, 512));
     let big = BIG as u32;
     let thumb = (3 * big + 2 * PAD - 5 * PAD) / 6;
-    let mut out = RgbImage::from_pixel(3 * big + 4 * PAD, PAD + 24 + 20 + big + PAD + 20 + thumb + PAD, BACKDROP);
+    let (half, high) = ((3 * big + PAD) / 2, 420);
+    let more = if place.is_some() { 20 + high + PAD } else { 0 };
+    let mut out = RgbImage::from_pixel(3 * big + 4 * PAD, PAD + 24 + 20 + big + PAD + more + 20 + thumb + PAD, BACKDROP);
     write(&mut out, PAD, 8, 15.0, [225, 225, 228], title);
+    let all = many.map(|m| Maps::new(m, 2048));
     let round = |size| ball(&near, size);
     let mut panels: Vec<(&str, RgbImage)> = vec![];
     match reference {
@@ -311,7 +338,7 @@ pub fn sheet(s: &Surface, used: Option<&Surface>, many: Option<&Surface>, title:
         None => panels.push(("on a ball", round(BIG))),
     }
     panels.push(match (many, used) {
-        (Some(m), _) => (if used.is_some() { "different ones" } else { "4 x 4 tiles that fit together" }, wall(&Maps::new(m, 2048), BIG, [0.0; 2], 1.0)),
+        (Some(_), _) => (if used.is_some() { "different ones" } else { "4 x 4 tiles that fit together" }, wall(all.as_ref().unwrap(), BIG, [0.0; 2], 1.0)),
         (None, Some(_)) => ("on a wall", wall(&near, BIG, [0.0; 2], 1.0)),
         (None, None) => ("2 x 2 tiles", wall(&far, BIG, [0.0; 2], 2.0)),
     });
@@ -332,12 +359,34 @@ pub fn sheet(s: &Surface, used: Option<&Surface>, many: Option<&Surface>, title:
         ("roughness (white = matte)", flat(&far, thumb, |p, _| grey(p[6]))),
         ("height", flat(&far, thumb, |_, h| grey((h - low) / far.span.max(1e-9)))),
     ];
+    let example = place.and_then(|p| p.example).map(|(name, s)| (name, Maps::new(s, 1024)));
+    if let Some((_, m)) = &example {
+        if s.metal.iter().filter(|x| **x > 0.5).count() * 20 > s.metal.len() { small[1] = ("metallic", flat(&far, thumb, |p, _| grey(p[7]))) }
+        small.push(("example: on a ball", ball(m, thumb as usize)));
+        small.push(("example: close-up", wall(m, thumb as usize, [0.3; 2], 0.4)));
+    }
     if reference.is_some() { small.insert(0, ("on a ball", round(thumb as usize))) }
     if s.glow.is_some() { small.push(("glow", flat(&far, thumb, |p, _| [to_srgb(p[9]), to_srgb(p[10]), to_srgb(p[11])]))) }
     if s.alpha.is_some() { small.push(("alpha", flat(&far, thumb, |p, _| grey(p[12])))) }
     small.push(("metallic", flat(&far, thumb, |p, _| grey(p[7]))));
     small.push(("occlusion", flat(&far, thumb, |p, _| grey(p[8]))));
-    let y = top + 20 + big + PAD;
+    let mut y = top + 20 + big + PAD;
+    if let Some(p) = place {
+        let (own, wide) = match all { Some(m) => (Far::new(m), 4.0), None => (Far::new(near), 1.0) };
+        let view = |far: &Far, metres, evening| game(far, p.stand, metres, evening, half as usize, high as usize);
+        let first = view(&own, p.metres * wide, false);
+        let second = match example {
+            Some((name, m)) => (format!("the finished example from the library: {name}"), view(&Far::new(m), p.metres, false)),
+            None => ("the same in the evening, low sun".to_string(), view(&own, p.metres * wide, true)),
+        };
+        let what = if p.stand == Stand::Floor { "as a floor" } else { "as a wall" };
+        for (i, (name, img)) in [(format!("in a game, {what}, one tile is {} m wide", p.metres), first), second].iter().enumerate() {
+            let x = PAD + i as u32 * (half + PAD);
+            write(&mut out, x, y, 13.0, [170, 171, 176], &fitting(name, 13.0, half as f32));
+            imageops::replace(&mut out, img, x as i64, y as i64 + 20);
+        }
+        y += more;
+    }
     for (i, (name, img)) in small.iter().take(6).enumerate() {
         let x = PAD + i as u32 * (thumb + PAD);
         write(&mut out, x, y, 13.0, [170, 171, 176], name);
@@ -347,18 +396,20 @@ pub fn sheet(s: &Surface, used: Option<&Surface>, many: Option<&Surface>, title:
 }
 
 /// Several versions side by side: each as a ball and as a wall.
-pub fn versions(list: &[(String, Surface, Option<Surface>)]) -> RgbImage {
+pub fn versions(list: &[(String, Surface, Option<Surface>, Option<(Stand, f32)>)]) -> RgbImage {
     let cols = if list.len() <= 4 { 2 } else { 3 };
     let half: u32 = if cols == 2 { 378 } else { 250 };
     let rows = list.len().div_ceil(cols) as u32;
-    let (w, h) = (half * 2 + PAD, half + 22 + PAD);
+    let high = if list.iter().any(|x| x.3.is_some()) { half * 3 / 4 } else { 0 };
+    let (w, h) = (half * 2 + PAD, half + high + 22 + PAD);
     let mut out = RgbImage::from_pixel(cols as u32 * w + PAD, rows * h + PAD, BACKDROP);
-    for (i, (name, s, used)) in list.iter().enumerate() {
+    for (i, (name, s, used, place)) in list.iter().enumerate() {
         let m = Maps::new(used.as_ref().unwrap_or(s), 512);
         let (x, y) = (PAD + (i % cols) as u32 * w, PAD + (i / cols) as u32 * h);
         write(&mut out, x, y - 2, 14.0, [225, 225, 228], name);
         imageops::replace(&mut out, &ball(&m, half as usize), x as i64, y as i64 + 20);
         imageops::replace(&mut out, &wall(&m, half as usize, [0.0; 2], if used.is_some() { 1.0 } else { 2.0 }), (x + half) as i64, y as i64 + 20);
+        if let Some((stand, metres)) = place { imageops::replace(&mut out, &game(&Far::new(m), *stand, *metres, false, half as usize * 2, high as usize), x as i64, (y + 20 + half) as i64) }
     }
     out
 }
@@ -391,6 +442,18 @@ pub fn row(list: &[(String, RgbImage)]) -> RgbImage {
         let x = PAD + i as u32 * (side + PAD);
         write(&mut out, x, PAD - 2, 14.0, [225, 225, 228], name);
         imageops::replace(&mut out, &imageops::resize(img, side, side, imageops::FilterType::Triangle), x as i64, PAD as i64 + 22);
+    }
+    out
+}
+
+/// Pictures of the same size in rows, each with its name above.
+pub fn cells(list: &[(String, RgbImage)], across: u32, w: u32, h: u32) -> RgbImage {
+    let rows = (list.len() as u32).div_ceil(across);
+    let mut out = RgbImage::from_pixel(across.min(list.len() as u32) * (w + PAD) + PAD, rows * (h + 22 + PAD) + PAD, BACKDROP);
+    for (i, (name, img)) in list.iter().enumerate() {
+        let (x, y) = (PAD + i as u32 % across * (w + PAD), PAD + i as u32 / across * (h + 22 + PAD));
+        write(&mut out, x, y - 2, 14.0, [225, 225, 228], &fitting(&name.replace('_', " "), 14.0, w as f32));
+        imageops::replace(&mut out, img, x as i64, y as i64 + 20);
     }
     out
 }
