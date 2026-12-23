@@ -8,7 +8,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-pub struct Drive { steps: VecDeque<String>, next: Instant, queue: VecDeque<Event>, busy: Arc<AtomicBool>, files: Vec<egui::DroppedFileHandle> }
+pub struct Drive { steps: VecDeque<String>, next: Instant, queue: VecDeque<Event>, busy: Arc<AtomicBool>, files: Vec<egui::DroppedFileHandle>,
+    /// Since when nothing asks for another picture from here, and how many there were by then.
+    idle: Option<(Instant, u64)>,
+    /// Another window is in front.
+    blur: bool }
+
 
 #[derive(Debug)]
 struct Dropped(PathBuf);
@@ -25,13 +30,18 @@ pub fn place(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
 impl Drive {
     pub fn new() -> Option<Drive> {
         let text = std::fs::read_to_string(std::env::var_os("TEXMAKER_DRIVE")?).unwrap();
-        Some(Drive { steps: text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect(), next: Instant::now(), queue: VecDeque::new(), busy: Arc::default(), files: vec![] })
+        Some(Drive { steps: text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect(), next: Instant::now(), queue: VecDeque::new(), busy: Arc::default(), files: vec![], idle: None, blur: false })
     }
 
     pub fn play(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        input.focused = !self.blur;
+        if let Some((since, frames)) = self.idle {
+            if Instant::now() < self.next { ctx.request_repaint_after(self.next - Instant::now()); return }
+            println!("{} pictures in {:.1} s without anybody doing anything", ctx.cumulative_frame_nr() - frames, since.elapsed().as_secs_f32());
+            self.idle = None;
+        }
         ctx.request_repaint_after(Duration::from_millis(10));
         input.events.retain(|e| !matches!(e, Event::PointerMoved(_) | Event::PointerGone | Event::WindowFocused(_)));
-        input.focused = true;
         if !self.files.is_empty() { input.dropped_files = std::mem::take(&mut self.files) }
         // One event a frame, so that every step is seen on its own.
         if let Some(e) = self.queue.pop_front() { input.events.push(e); return }
@@ -41,6 +51,8 @@ impl Drive {
         let n: Vec<f32> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         let button = |at: Pos2, down: bool| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: down, modifiers: Modifiers::NONE };
         match what {
+            "idle" => { self.next = Instant::now() + Duration::from_secs_f32(n[0]); self.idle = Some((Instant::now(), ctx.cumulative_frame_nr())) }
+            "blur" => self.blur = true,
             "wait" => self.next = Instant::now() + Duration::from_secs_f32(n[0]),
             "move" => self.queue.push_back(Event::PointerMoved(pos2(n[0], n[1]))),
             "click" => { let p = pos2(n[0], n[1]); self.queue.extend([Event::PointerMoved(p), Event::PointerMoved(p + vec2(0.1, 0.0)), button(p, true), button(p, false)]) }

@@ -920,8 +920,10 @@ impl App {
             let origin = ui.min_rect().min + vec2(14.0, 0.0);
             // One row more on both sides, so that the keyboard finds its way on.
             let (from, to) = (view.top() - step, view.bottom() + step);
+            // The last group that begins above is the one in view. Its name stands in the list on top, which is already
+            // drawn: once more then, but only if it is another one.
+            if !searching && let Some(((name, _), _)) = groups.iter().zip(&tops).rfind(|(_, top)| **top <= view.top() + 1.0) && self.group != *name { self.group = name.clone(); ui.ctx().request_repaint() }
             for ((name, cells), top) in groups.iter().zip(&tops) {
-                if !searching && *top <= view.top() + 1.0 && self.group != *name { self.group = name.clone(); ui.ctx().request_repaint() }
                 let start = top + if name.is_empty() { 8.0 } else { HEAD };
                 if !name.is_empty() && *top < to && start > from { ui.painter().text(origin + vec2(0.0, top + 26.0), Align2::LEFT_CENTER, name, head(17.0), INK); }
                 if name == FAVORITES && *top < to && start > from { bar = Some((Rect::from_min_max(origin + vec2(90.0, top + 11.0), origin + vec2(room, top + 41.0)), ui.clip_rect())) }
@@ -1015,10 +1017,12 @@ impl App {
                 if ui.input(|i| keys.iter().any(|k| i.key_pressed(*k))) { self.turn(a, b); self.zoom(z) }
             }
         }
-        if self.spin && self.shot.show == 0 && !hit.dragged() {
-            self.shot.yaw += ui.input(|i| i.stable_dt).min(0.05) * 0.35;
-            ui.ctx().request_repaint();
+        // Only while somebody may be looking, and not as often as the screen can: a game wants the graphics card too.
+        if self.spin && self.shot.show == 0 && !hit.dragged() && ui.input(|i| i.focused) {
+            self.shot.yaw += ui.input(|i| i.unstable_dt).min(0.05) * 0.35;
+            ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
+
         match &self.view {
             Ok(v) => {
                 let mut shot = self.shot;
