@@ -9,6 +9,7 @@
 - **Blueprint:** the 3D preview can leave its place. Press the button with the two squares, then move it and make it any size.
 - The new **Layout** menu makes everything larger or smaller, from 80% to 175% (also with Ctrl and + or -), swaps the sides, and brings back the usual layout.
 - All of it is remembered.
+- There is an installer now, with an entry in the Start menu. The zip is still there for those who want no installation.
 - Fixed: once the library was scrolled down, the window drew itself again and again without a pause, which took a fifth of a graphics card away from games. An idle window now does next to nothing, and **Spin** rests while another window is in front.
 
 

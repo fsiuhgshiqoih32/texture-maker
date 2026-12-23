@@ -13,9 +13,13 @@ It is free and open source, and not related to the paid program of the same name
 
 ## Start
 
-1. Download the zip from the [releases page](https://github.com/fsiuhgshiqoih32/texture-maker/releases/latest) and unpack it.
-2. Open `Texture Maker.exe`. Windows may warn you, because the program is not signed: press
-   **More info**, then **Run anyway**.
+1. Download the file that ends in `setup.exe` from the [releases page](https://github.com/fsiuhgshiqoih32/texture-maker/releases/latest)
+   and open it. Windows may warn you, because the program is not signed: press **More info**, then **Run anyway**.
+2. Afterwards you find Texture Maker in the Start menu.
+
+It installs just for you and needs no administrator. To remove it, use **Installed apps** in the Windows settings;
+your textures, materials and settings stay. If you would rather not install anything, take the zip instead: unpack it and
+open `Texture Maker.exe`.
 
 It needs Windows 10 or 11 and a graphics driver with OpenGL 3.3, which nearly every computer has.
 

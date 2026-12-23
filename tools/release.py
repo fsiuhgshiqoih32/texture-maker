@@ -36,13 +36,13 @@ stop_if(run("git", "rev-list", "HEAD..origin/main"), "GitHub has changes that ar
 print(f"Building version {version} (the newest one out is {live}) ...", flush=True)
 r = subprocess.run([sys.executable, f"{root}/tools/package.py", *places[:1]], cwd=root)
 stop_if(r.returncode, "it could not be built")
-files = [f"texture-maker-{version}-windows.zip", f"texture-maker-{version}.mcpb"]
+files = [f"texture-maker-{version}-setup.exe", f"texture-maker-{version}-windows.zip", f"texture-maker-{version}.mcpb"]
 sums = "".join(f"{hashlib.sha256(open(f'{root}/dist/{f}', 'rb').read()).hexdigest()}  {f}\n" for f in files)
 # Every copy that is out there reads this file to learn about new versions, so its form must stay.
 open(f"{root}/dist/SHA256SUMS.txt", "w", encoding="ascii", newline="\n").write(sums)
 
 # The zip must be what an older version can put in its place.
-with tempfile.TemporaryDirectory() as t, zipfile.ZipFile(f"{root}/dist/{files[0]}") as z:
+with tempfile.TemporaryDirectory() as t, zipfile.ZipFile(f"{root}/dist/{files[1]}") as z:
     names = z.namelist()
     stop_if({n.split("/")[0] for n in names} != {f"Texture Maker {version}"}, "the zip has more than one folder")
     for p in ("Texture Maker.exe", "texmaker.exe"): stop_if(f"Texture Maker {version}/{p}" not in names, f"{p} is missing in the zip")
@@ -54,9 +54,9 @@ notes = f"""{news[1].strip()}
 
 ---
 
-**New here?** Download `{files[0]}`, unpack it and open `Texture Maker.exe`. It runs on Windows 10 and 11 and needs no installation. Windows may warn you, because the program is not signed: press **More info**, then **Run anyway**.
+**New here?** Download `{files[0]}` and open it. It runs on Windows 10 and 11 and needs no administrator. Windows may warn you, because the program is not signed: press **More info**, then **Run anyway**.
 
-For Claude Desktop, open `{files[1]}`. `SHA256SUMS.txt` has the checksums of the files.
+Without installing: unpack `{files[1]}` and open `Texture Maker.exe`. For Claude Desktop, open `{files[2]}`. `SHA256SUMS.txt` has the checksums of the files.
 """
 open(f"{root}/dist/notes.md", "w", encoding="utf8", newline="\n").write(notes)
 print(f"\n{notes}\n{sums}")

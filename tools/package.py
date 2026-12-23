@@ -1,7 +1,10 @@
-"""Builds a release and packs it in dist/: the zip for people and the .mcpb file for Claude Desktop.
+"""Builds a release and packs it in dist/: the installer, the zip and the .mcpb file for Claude Desktop.
 Usage: python tools/package.py [FOLDER_FOR_BUILDING]"""
 import json, os, re, subprocess, sys, zipfile
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, f"{root}/tools/installer")
+import make
+make.nsis() # better to miss it now than after building
 target = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else f"{root}/target")
 built = f"{target}/release"
 # Without this, the names of folders on the builder's computer would end up inside the programs.
@@ -44,3 +47,4 @@ mcpb = f"texture-maker-{version}.mcpb"
 pack(mcpb, [("manifest.json", json.dumps(manifest, indent=2).encode()), ("icon.png", f"{root}/assets/icon.png"), ("server/texmaker.exe", f"{built}/texmaker.exe")] + [papers[1], papers[3]])
 pack(f"texture-maker-{version}-windows.zip", [(folder + "Texture Maker.exe", f"{built}/texture-maker.exe"), (folder + "texmaker.exe", f"{built}/texmaker.exe"), (folder + "texture-maker.mcpb", f"{dist}/{mcpb}")]
      + [(folder + n, s) for n, s in papers] + [(f"{folder}docs/{f}", f"{root}/docs/{f}") for f in sorted(os.listdir(f"{root}/docs"))])
+make.make(f"{dist}/texture-maker-{version}-windows.zip")
