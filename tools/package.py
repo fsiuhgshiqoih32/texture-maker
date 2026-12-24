@@ -38,7 +38,7 @@ manifest = {
     "manifest_version": "0.4", "name": "texture-maker", "display_name": "Texture Maker", "version": version,
     "description": "Makes seamless game textures: Claude picks or writes a material, looks at the result, and saves all maps.",
     "long_description": "1491 ready-made textures from 199 materials, a language for new ones, photo matching, and files for Blender, Roblox, Unity, Unreal and Godot. Works offline.",
-    "author": {"name": "Texture Maker"}, "license": "MIT", "icon": "icon.png", "keywords": ["textures", "materials", "pbr", "games", "blender", "roblox"],
+    "author": {"name": "PCL Studios"}, "license": "MIT", "icon": "icon.png", "keywords": ["textures", "materials", "pbr", "games", "blender", "roblox"],
     "server": {"type": "binary", "entry_point": "server/texmaker.exe", "mcp_config": {"command": "${__dirname}/server/texmaker.exe", "args": ["serve"], "env": {}}},
     "tools": tools, "compatibility": {"platforms": ["win32"]},
 }

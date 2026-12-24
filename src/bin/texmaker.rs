@@ -139,7 +139,7 @@ fn run(args: &[String]) -> Result<String, String> {
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap();
     match command.as_str() {
         "help" | "-h" | "--help" | "/?" => Ok(HELP.into()),
-        "version" | "-V" | "--version" => Ok(format!("Texture Maker {VERSION}")),
+        "version" | "-V" | "--version" => Ok(format!("Texture Maker {VERSION}, made by PCL Studios")),
         "list" => Ok(server::library(&rest.join(" "))),
         "guide" => Ok(guide::text()),
         "show" => {

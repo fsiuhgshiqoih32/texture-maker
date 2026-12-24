@@ -1,5 +1,10 @@
 # What is new
 
+## 1.5.1
+
+- The program, its installer and the list of installed apps now say who makes it: **PCL Studios**.
+- Nothing else has changed since 1.5.0, which brought the layout you can arrange and the installer.
+
 ## 1.5.0
 
 **The window is yours to arrange.**

@@ -849,6 +849,7 @@ impl App {
                     if ui.checkbox(&mut self.fresh.alone, "Look every time it opens").on_hover_text("Asks GitHub for the number of the newest version. Nothing about you or your textures is sent.").changed() { self.store_at = Some(Instant::now()) }
                 }); self.layout_menu(ui, true) });
             });
+            ui.label(RichText::new("Made by PCL Studios").small().color(SOFT));
         });
 
         // What there is to see: all of it by group, or what the search found, best first.

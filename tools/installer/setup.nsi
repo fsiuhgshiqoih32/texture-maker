@@ -19,6 +19,7 @@ SetCompressorDictSize 32
 !include Win\COM.nsh
 
 !define APP "Texture Maker"
+!define MAKER "PCL Studios"
 !define PAGE "https://github.com/fsiuhgshiqoih32/texture-maker"
 !define LIST "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 
@@ -33,7 +34,8 @@ VIAddVersionKey ProductName "${APP}"
 VIAddVersionKey FileDescription "${APP} Setup"
 VIAddVersionKey FileVersion "${VERSION}"
 VIAddVersionKey ProductVersion "${VERSION}"
-VIAddVersionKey LegalCopyright "MIT License"
+VIAddVersionKey CompanyName "${MAKER}"
+VIAddVersionKey LegalCopyright "Copyright (c) 2026 ${MAKER}. MIT License."
 
 Var Stamp ; the end of the name of a file that was moved aside: digits, as in src/update.rs, which removes them later
 Var Busy  ; an older copy is running
@@ -51,7 +53,7 @@ Var Last  ; what the last page says
 !define MUI_ABORTWARNING_TEXT "Stop here? ${APP} is not installed yet."
 
 !define MUI_WELCOMEPAGE_TITLE "${APP} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Seamless textures for games and 3D: 1491 ready-made ones, and the tools to make your own.$\r$\n$\r$\nThis puts it on your computer, just for you. No administrator is needed.$\r$\n$\r$\nPress Next to go on."
+!define MUI_WELCOMEPAGE_TEXT "Seamless textures for games and 3D: 1491 ready-made ones, and the tools to make your own.$\r$\n$\r$\nThis puts it on your computer, just for you. No administrator is needed.$\r$\n$\r$\nPress Next to go on.$\r$\n$\r$\nMade by ${MAKER}."
 !insertmacro MUI_PAGE_WELCOME
 
 !define MUI_PAGE_HEADER_TEXT "Where should it go?"
@@ -212,7 +214,7 @@ Section
   ; No DisplayVersion: it would be wrong as soon as the program has updated itself.
   WriteRegStr HKCU "${LIST}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${LIST}" "DisplayIcon" "$INSTDIR\${APP}.exe"
-  WriteRegStr HKCU "${LIST}" "Publisher" "the makers of ${APP}"
+  WriteRegStr HKCU "${LIST}" "Publisher" "${MAKER}"
   WriteRegStr HKCU "${LIST}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${LIST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${LIST}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
