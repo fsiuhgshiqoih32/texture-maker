@@ -1,5 +1,7 @@
 # Texture Maker
 
+**Made by PCL Studios**
+
 Makes seamless textures for games and 3D work: colour, normal, roughness, metal, height and
 occlusion maps, ready for Blender, Roblox, Unity, Unreal and Godot. You use the window, or you let
 an AI such as Claude do it: it gets the same tools, looks at its own result and improves it.
